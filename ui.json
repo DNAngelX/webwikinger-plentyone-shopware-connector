@@ -3,7 +3,7 @@
   "namespace": "WebwikingerShopware",
   "menuEntries": [{
     "label": "Shopware",
-    "menu": "settings/markets/Shopware",
+    "menu": "system/markets/Shopware",
     "urlKey": "webwikinger-shopware",
     "entryPoint": "index.html"
   }]

@@ -5,49 +5,30 @@
 namespace WebwikingerShopware\Controllers;
 
 use InvalidArgumentException;
-use Plenty\Modules\Authorization\Contracts\AuthorizedUserRepositoryContract;
-use Plenty\Modules\User\Contracts\UserRepositoryContract;
 use Plenty\Plugin\Application;
 use Plenty\Plugin\Controller;
 use Plenty\Plugin\Http\Request;
 use Plenty\Plugin\Http\Response;
 use WebwikingerShopware\Catalogue\CatalogueService;
+use WebwikingerShopware\Setup\Administrator;
 use WebwikingerShopware\Setup\DraftRepository;
 use WebwikingerShopware\Setup\SetupConfiguration;
 
 class SetupController extends Controller
 {
-    private AuthorizedUserRepositoryContract $users;
-    private UserRepositoryContract $userRecords;
     private DraftRepository $drafts;
+    private Administrator $administrator;
 
-    public function __construct(
-        AuthorizedUserRepositoryContract $users,
-        UserRepositoryContract $userRecords,
-        DraftRepository $drafts
-    ) {
-        $this->users = $users;
-        $this->userRecords = $userRecords;
+    public function __construct(DraftRepository $drafts, Administrator $administrator)
+    {
         $this->drafts = $drafts;
+        $this->administrator = $administrator;
     }
 
     public function health(Request $request, Response $response)
     {
-        if (!$this->isAdministrator()) {
-            $user = $this->users->getCurrentAuthorizedUser()->user;
-            $attributes = $user?->toArray() ?? [];
-            $record = $this->userRecords->getCurrentUser()?->toArray() ?? [];
-            return $response->json([
-                'error' => 'administrator_required',
-                'checks' => [
-                    'authorizationHeader' => $request->hasHeader('Authorization'),
-                    'identity' => $user !== null,
-                    'identityType' => isset($attributes['userType']),
-                    'identityClass' => isset($attributes['userClass']),
-                    'record' => $record !== [],
-                    'recordType' => isset($record['userType']),
-                ],
-            ], 403);
+        if (!$this->administrator->allows($request)) {
+            return $this->forbidden($response);
         }
 
         return $response->json([
@@ -59,7 +40,7 @@ class SetupController extends Controller
 
     public function preview(Request $request, Response $response)
     {
-        if (!$this->isAdministrator()) {
+        if (!$this->administrator->allows($request)) {
             return $this->forbidden($response);
         }
 
@@ -74,7 +55,7 @@ class SetupController extends Controller
 
     public function saveDraft(Request $request, Response $response)
     {
-        if (!$this->isAdministrator()) {
+        if (!$this->administrator->allows($request)) {
             return $this->forbidden($response);
         }
 
@@ -89,9 +70,9 @@ class SetupController extends Controller
         return $response->json($this->report($draft->configuration));
     }
 
-    public function draft(string $revision, Response $response)
+    public function draft(string $revision, Request $request, Response $response)
     {
-        if (!$this->isAdministrator()) {
+        if (!$this->administrator->allows($request)) {
             return $this->forbidden($response);
         }
         $draft = $this->drafts->get($revision);
@@ -104,7 +85,7 @@ class SetupController extends Controller
 
     public function listDrafts(Request $request, Response $response)
     {
-        if (!$this->isAdministrator()) {
+        if (!$this->administrator->allows($request)) {
             return $this->forbidden($response);
         }
 
@@ -129,7 +110,7 @@ class SetupController extends Controller
         Response $response
     )
     {
-        if (!$this->isAdministrator()) {
+        if (!$this->administrator->allows($request)) {
             return $this->forbidden($response);
         }
         $draft = $this->drafts->get($revision);
@@ -156,26 +137,6 @@ class SetupController extends Controller
             'configuration' => $configuration,
             'warnings' => SetupConfiguration::warnings($configuration),
         ];
-    }
-
-    private function isAdministrator(): bool
-    {
-        $identity = $this->users->getCurrentAuthorizedUser();
-        $user = $identity->user;
-        $attributes = $user?->toArray() ?? [];
-        $type = $attributes['userType'] ?? null;
-        if ($type !== null) {
-            return $type === 'admin';
-        }
-        $id = $attributes['userId'] ?? $attributes['id'] ?? $user?->userId;
-        $userClass = $attributes['userClass'] ?? $user?->userClass;
-        if ((int)$id > 0 && ($userClass === 1 || $userClass === '1')) {
-            return true;
-        }
-
-        $record = $this->userRecords->getCurrentUser()?->toArray() ?? [];
-
-        return ($record['userType'] ?? null) === 'admin';
     }
 
     private function forbidden(Response $response)

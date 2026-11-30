@@ -9,6 +9,7 @@ use Plenty\Modules\Catalog\Containers\TemplateGroupContainer;
 use Plenty\Modules\Catalog\Models\SimpleTemplateField;
 use Plenty\Modules\Catalog\Models\TemplateGroup;
 use Plenty\Modules\Catalog\Templates\Providers\AbstractGroupedTemplateProvider;
+use Plenty\Modules\Item\Catalog\ExportTypes\Variation\Filters\Builders\VariationFilterBuilderFactory;
 
 class ProductTemplate extends AbstractGroupedTemplateProvider
 {
@@ -58,7 +59,13 @@ class ProductTemplate extends AbstractGroupedTemplateProvider
 
     public function getCustomFilterContainer(): CatalogFilterBuilderContainer
     {
-        return pluginApp(CatalogFilterBuilderContainer::class);
+        $container = pluginApp(CatalogFilterBuilderContainer::class);
+        $filters = pluginApp(VariationFilterBuilderFactory::class);
+        $container->addFilterBuilder($filters->itemHasIds());
+        $container->addFilterBuilder($filters->variationIsActive());
+        $container->addFilterBuilder($filters->variationIsVisibleForAtLeastOneMarket());
+
+        return $container;
     }
 
     public function isPreviewable(): bool
