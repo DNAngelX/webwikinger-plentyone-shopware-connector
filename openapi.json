@@ -348,9 +348,10 @@
             "maxLength": 120
           },
           "shopwareUrl": {
-            "type": "string",
+            "type": ["string", "null"],
             "format": "uri",
-            "maxLength": 250
+            "maxLength": 250,
+            "description": "Required for direct transport. LAN relay installations can configure the target address on the relay."
           },
           "transport": {
             "type": "string",
@@ -461,9 +462,16 @@
         "required": [
           "connectionKey",
           "label",
-          "shopwareUrl",
           "plentyClientId"
-        ]
+        ],
+        "if": {
+          "properties": { "transport": { "const": "lanRelay" } },
+          "required": ["transport"]
+        },
+        "else": {
+          "properties": { "shopwareUrl": { "type": "string" } },
+          "required": ["shopwareUrl"]
+        }
       },
       "ChannelAssignment": {
         "type": "object",

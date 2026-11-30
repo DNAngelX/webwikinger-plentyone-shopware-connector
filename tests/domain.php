@@ -63,6 +63,10 @@ rejected(fn () => SetupConfiguration::normalize(array_replace($draft, ['shopware
 rejected(fn () => SetupConfiguration::normalize(array_replace($draft, ['shopwareUrl' => 'http://192.168.10.2'])), 'shopwareUrl');
 $relay = SetupConfiguration::normalize(array_replace($draft, ['shopwareUrl' => 'http://192.168.10.2:80/', 'transport' => 'lanRelay']));
 same('http://192.168.10.2', $relay['shopwareUrl'], 'LAN relay URL');
+$localRelay = SetupConfiguration::normalize(array_replace($draft, ['shopwareUrl' => null, 'transport' => 'lanRelay']));
+same(null, $localRelay['shopwareUrl'], 'The LAN relay can keep its target address locally');
+same($localRelay, SetupConfiguration::normalize($localRelay), 'Locally configured relay round trip');
+rejected(fn () => SetupConfiguration::normalize(array_replace($draft, ['shopwareUrl' => null])), 'shopwareUrl');
 rejected(fn () => SetupConfiguration::normalize(array_replace($draft, ['shopwareUrl' => 'http://localhost', 'transport' => 'lanRelay'])), 'shopwareUrl');
 rejected(fn () => SetupConfiguration::normalize(array_replace($draft, ['jobs' => ['images' => 'false']])), 'jobs');
 rejected(fn () => SetupConfiguration::normalize(array_replace($draft, ['plentyClientId' => 0])), 'plentyClientId');

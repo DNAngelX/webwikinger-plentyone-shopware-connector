@@ -14,12 +14,22 @@ const paging = document.querySelector('.pagination');
 const previous = document.getElementById('previous');
 const next = document.getElementById('next');
 const pageLabel = document.getElementById('page');
+const transport = form.elements.namedItem('transport');
+const target = form.elements.namedItem('shopwareUrl');
+const relayHelp = document.getElementById('relay-address-help');
 const warningLabels = {
     catalogue_required: 'Für den Produktjob fehlt ein Katalog.',
     channel_assignment_required: 'Es fehlt eine Zuordnung von Verkaufskanal und Herkunft.',
     media_folder_mapping_required: 'Für den Bilderjob fehlt die Zuordnung eines Medienordners.',
 };
 let page = 1;
+
+function showTransportOptions() {
+    const usesRelay = transport.value === 'lanRelay';
+    target.required = !usesRelay;
+    relayHelp.hidden = !usesRelay;
+}
+transport.addEventListener('change', showTransportOptions);
 
 function backendToken() {
     for (const storage of [window.sessionStorage, window.localStorage]) {
@@ -64,7 +74,7 @@ function configuration() {
     return {
         label: fields.get('label'),
         connectionKey: fields.get('connectionKey'),
-        shopwareUrl: fields.get('shopwareUrl'),
+        shopwareUrl: fields.get('shopwareUrl') || null,
         transport: fields.get('transport'),
         plentyClientId: Number(fields.get('plentyClientId')),
         catalogueId: fields.get('catalogueId') || null,
@@ -93,6 +103,7 @@ async function openDraft(revision) {
         for (const key of ['label', 'connectionKey', 'shopwareUrl', 'transport', 'plentyClientId', 'catalogueId']) {
             form.elements.namedItem(key).value = config[key] ?? '';
         }
+        showTransportOptions();
         for (const checkbox of form.querySelectorAll('input[name=jobs]')) {
             checkbox.checked = config.jobs[checkbox.value] === true;
         }

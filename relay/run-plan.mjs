@@ -61,7 +61,13 @@ try {
     const draft = await plenty(plentyBase, plentyAccess, 'setup/drafts/' + revision);
     const allowPrivateHttp = draft.configuration?.transport === 'lanRelay';
     const shopwareBase = origin('SHOPWARE_CONNECTOR_URL', { allowHttp: allowPrivateHttp });
-    if (shopwareBase !== draft.configuration?.shopwareUrl) throw new Error('unexpected_shopware_target');
+    if (allowPrivateHttp && draft.configuration.shopwareUrl === null) {
+        if (required('SHOPWARE_CONNECTOR_CONNECTION_KEY') !== draft.configuration.connectionKey) {
+            throw new Error('unexpected_relay_connection');
+        }
+    } else if (shopwareBase !== draft.configuration?.shopwareUrl) {
+        throw new Error('unexpected_shopware_target');
+    }
     const currency = required('SHOPWARE_CURRENCY_ID');
     if (!shopwareId.test(currency)) throw new Error('invalid_SHOPWARE_CURRENCY_ID');
     const preview = await plenty(plentyBase, plentyAccess,

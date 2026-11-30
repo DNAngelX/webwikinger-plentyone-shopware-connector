@@ -18,7 +18,7 @@ const mappingList = z.array(mapping).max(250).optional();
 const configuration = z.strictObject({
     connectionKey: key,
     label: z.string().trim().min(1).max(120),
-    shopwareUrl: z.url(),
+    shopwareUrl: z.url().nullable().optional(),
     transport: z.enum(["direct", "lanRelay"]).optional(),
     plentyClientId: z.number().int().positive(),
     catalogueId: key.nullable().optional(),

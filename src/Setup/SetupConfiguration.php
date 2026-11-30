@@ -55,8 +55,11 @@ final class SetupConfiguration
         return $warnings;
     }
 
-    private static function url($value, string $transport): string
+    private static function url($value, string $transport): ?string
     {
+        if ($value === null && $transport === 'lanRelay') {
+            return null;
+        }
         $value = self::text($value, 'shopwareUrl', 250);
         $url = parse_url($value);
         if (!is_array($url) || empty($url['host']) || filter_var($value, FILTER_VALIDATE_URL) === false

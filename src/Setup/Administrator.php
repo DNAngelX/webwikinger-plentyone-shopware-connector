@@ -5,24 +5,17 @@
 namespace WebwikingerShopware\Setup;
 
 use Plenty\Modules\Authorization\Contracts\AuthorizedUserRepositoryContract;
-use Plenty\Modules\Plugin\Libs\Contracts\LibraryCallContract;
 use Plenty\Plugin\Application;
 use Plenty\Plugin\Http\Request;
-use Throwable;
 
 class Administrator
 {
     private AuthorizedUserRepositoryContract $users;
-    private LibraryCallContract $library;
     private Application $application;
 
-    public function __construct(
-        AuthorizedUserRepositoryContract $users,
-        LibraryCallContract $library,
-        Application $application
-    ) {
+    public function __construct(AuthorizedUserRepositoryContract $users, Application $application)
+    {
         $this->users = $users;
-        $this->library = $library;
         $this->application = $application;
     }
 
@@ -53,17 +46,27 @@ class Administrator
             || preg_match('/\ABearer [a-zA-Z0-9._~+\/=\-]{20,8192}\z/i', $authorization) !== 1) {
             return 'bearer_required';
         }
-        try {
-            $result = $this->library->call('WebwikingerShopware::verify_admin', [
-                'plentyId' => $plentyId,
-                'authorization' => $authorization,
-            ]);
-        } catch (Throwable $exception) {
+        $http = curl_init('https://p' . $plentyId . '.my.plentysystems.com/rest/user');
+        if ($http === false) {
             return 'identity_service_unavailable';
         }
-        $status = $result['status'] ?? $result['lib_call_response']['status'] ?? null;
+        curl_setopt($http, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($http, CURLOPT_FOLLOWLOCATION, false);
+        curl_setopt($http, CURLOPT_CONNECTTIMEOUT, 3);
+        curl_setopt($http, CURLOPT_TIMEOUT, 5);
+        curl_setopt($http, CURLOPT_HTTPHEADER, ['Accept: application/json', 'Authorization: ' . $authorization]);
+        $body = curl_exec($http);
+        $status = curl_getinfo($http, CURLINFO_HTTP_CODE);
+        curl_close($http);
+        if (!is_string($body) || $status === 0) {
+            return 'identity_service_unavailable';
+        }
+        if ($status !== 200) {
+            return 'identity_response_rejected';
+        }
+        $identity = json_decode($body, true);
+        $administrator = ($identity['userType'] ?? null) === 'admin' && (int) ($identity['id'] ?? 0) > 0;
 
-        return in_array($status, ['administrator', 'role_denied', 'identity_response_rejected', 'identity_service_unavailable'], true)
-            ? $status : 'identity_service_unavailable';
+        return $administrator ? 'administrator' : 'role_denied';
     }
 }

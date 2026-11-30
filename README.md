@@ -49,8 +49,8 @@ Example setup request body:
 ```
 
 Connection drafts contain no credentials. Direct transport uses HTTPS. A
-LAN relay draft can also describe a private HTTP target for a worker in the
-shop network. Scheduled jobs, continuous product export, order synchronization,
+LAN relay runs in the shop network and can keep the target address locally.
+Scheduled jobs, continuous product export, order synchronization,
 and migration are still under development.
 
 ## MCP
@@ -87,5 +87,7 @@ Pass `currencyId` to also receive prepared product payloads.
 `SHOPWARE_CURRENCY_ID` in the runner environment. Use a Shopware integration
 key and secret in `SHOPWARE_INTEGRATION_KEY` and `SHOPWARE_INTEGRATION_SECRET`,
 or set `SHOPWARE_ACCESS_TOKEN` for a short test. The configured Shopware URL
-must match the saved draft. Use the LAN relay only on a trusted network
-for a private test target; a direct connection uses HTTPS.
+must match a saved draft that specifies a URL. For a LAN relay draft with no
+URL, set `SHOPWARE_CONNECTOR_CONNECTION_KEY` to its connection key and set the
+private target in `SHOPWARE_CONNECTOR_URL` on the relay host. A direct
+connection uses HTTPS.

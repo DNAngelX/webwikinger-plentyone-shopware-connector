@@ -7,13 +7,12 @@
     "en": "Webwikinger Shopware Connector"
   },
   "description": "Shopware 6 connector for PlentyONE",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "type": "integration",
   "isClosedSource": false,
   "authorIcon": "webwikinger.png",
   "pluginIcon": "webwikinger.png",
   "platform": { "php": ">=8.0 <9.0" },
-  "dependencies": { "guzzlehttp/guzzle": "^7.17" },
   "serviceProvider": "WebwikingerShopware\\Providers\\ConnectorServiceProvider",
   "runOnBuild": ["WebwikingerShopware\\Migrations\\CreateSetupDraftTable"]
 }

@@ -21,7 +21,7 @@
           <div class="fields">
             <label>Anzeigename<input name="label" required maxlength="120" placeholder="Shopware Test"></label>
             <label>Interner Schlüssel<input name="connectionKey" required maxlength="80" placeholder="shopware-test" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]*"></label>
-            <label>Shopware-Adresse<input name="shopwareUrl" type="url" required maxlength="250" placeholder="https://shop.example.org"></label>
+            <label>Shopware-Adresse<input name="shopwareUrl" type="url" required maxlength="250" placeholder="https://shop.example.org" aria-describedby="relay-address-help"><small id="relay-address-help" hidden>Die interne Adresse kann direkt am Relay hinterlegt werden.</small></label>
             <label>Verbindungsweg<select name="transport"><option value="direct">Direkt über HTTPS</option><option value="lanRelay">Über LAN-Relay</option></select></label>
             <label>PlentyONE-Mandanten-ID<input name="plentyClientId" type="number" min="1" step="1" required></label>
             <label>Katalog-ID<input name="catalogueId" maxlength="80"></label>
