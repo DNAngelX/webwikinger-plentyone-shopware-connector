@@ -116,7 +116,7 @@ final class ProductPreview
 
     private static function nonNegativeNumber($value): bool
     {
-        return is_numeric($value) && is_finite((float)$value) && (float)$value >= 0;
+        return is_numeric($value) && (float)$value >= 0 && (float)$value <= PHP_FLOAT_MAX;
     }
 
     private static function options($value): array

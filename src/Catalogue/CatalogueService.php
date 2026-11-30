@@ -61,7 +61,7 @@ class CatalogueService
                     if ($currencyId !== null && $sourceKey !== null && $diagnostic['issues'] === []) {
                         $product = ProductPreview::prepare($row, $taxes, $currencyId, $sourceKey);
                         if ($product['parentId'] === null) {
-                            $parents[] = $product;
+                            $parents[$product['id']] = $product;
                         } else {
                             $variants[] = $product;
                         }
@@ -74,11 +74,30 @@ class CatalogueService
             }
         }
 
+        foreach ($variants as $variant) {
+            $parentId = $variant['parentId'];
+            if (!isset($parents[$parentId])) {
+                continue;
+            }
+            foreach ($variant['options'] as $option) {
+                $optionId = $option['id'];
+                $parents[$parentId]['configuratorSettings'][$optionId] = [
+                    'id' => substr(hash('sha256', $parentId . ':option:' . $optionId), 0, 32),
+                    'optionId' => $optionId,
+                ];
+            }
+        }
+        foreach ($parents as $id => $parent) {
+            if (isset($parent['configuratorSettings'])) {
+                $parents[$id]['configuratorSettings'] = array_values($parent['configuratorSettings']);
+            }
+        }
+
         return [
             'catalogueId' => $id,
             'entries' => $rows,
             'validCount' => count(array_filter($rows, static fn (array $row): bool => $row['issues'] === [])),
-            'products' => array_merge($parents, $variants),
+            'products' => array_merge(array_values($parents), $variants),
         ];
     }
 }

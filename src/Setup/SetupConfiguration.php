@@ -93,7 +93,7 @@ final class SetupConfiguration
             self::assertKeys($row, ['shopwareSalesChannelId', 'plentyReferrerId']);
             $channel = self::key($row['shopwareSalesChannelId'] ?? null, 'shopwareSalesChannelId');
             $referrer = $row['plentyReferrerId'] ?? null;
-            if (!(is_int($referrer) || is_float($referrer)) || !is_finite($referrer) || $referrer <= 0
+            if (!(is_int($referrer) || is_float($referrer)) || !($referrer > 0 && $referrer <= PHP_FLOAT_MAX)
                 || isset($assignments[$channel]) || isset($referrers[(string)$referrer])) {
                 throw new InvalidArgumentException('channelAssignments');
             }
