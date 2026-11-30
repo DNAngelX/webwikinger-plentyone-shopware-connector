@@ -29,7 +29,7 @@ async function api(page, path, method = 'GET', body) {
         const headers = { Accept: 'application/json' };
         const access = localStorage.getItem('accessToken');
         if (access) headers.Authorization = 'Bearer ' + access;
-        const params = { method, headers, redirect: 'error' };
+        const params = { method, headers, redirect: 'error', cache: 'no-store' };
         if (body !== undefined) {
             headers['Content-Type'] = 'application/json';
             params.body = JSON.stringify(body);
@@ -136,14 +136,20 @@ async function preparePlugin(page, source) {
     return row;
 }
 
-async function build(page, row) {
+async function build(page, source) {
     await assertDetachedSet(page);
-    const deployed = row.locator('td').nth(3);
     const buildPath = 'plugin_sets/' + setId + '/plugins/build';
+    const installedPath = 'plugin_sets/' + setId + '/plugins';
+    const deployedVersion = async () => {
+        const reply = await api(page, installedPath);
+        if (reply.status !== 200 || !Array.isArray(reply.data)) return null;
+        const plugin = reply.data.find(item => Number(item.id) === source.pluginId && item.name === manifest.name);
+        return plugin?.activeProductive === true ? plugin.version : null;
+    };
     const before = await api(page, buildPath);
     if (before.status !== 200) throw new Error('Test build status unavailable');
     const previousBuild = before.data?.productive ?? {};
-    if ((await deployed.innerText()).trim() === manifest.version && process.env.PLENTY_REBUILD !== '1'
+    if (await deployedVersion() === manifest.version && process.env.PLENTY_REBUILD !== '1'
         && previousBuild.in_progress === false && previousBuild.failed === false) {
         console.log('Version', manifest.version, 'was already deployed in test set', setId);
         return;
@@ -176,9 +182,7 @@ async function build(page, row) {
                 if (current.failed || current.error) {
                     throw new Error('PlentyONE reported an error. Open build details in the test set.');
                 }
-                await page.reload({ waitUntil: 'domcontentloaded' });
-                await row.waitFor({ timeout: 25000 });
-                const value = (await deployed.innerText()).trim();
+                const value = await deployedVersion();
                 if (value === manifest.version) {
                     console.log('Deployed version', value, 'in test set', setId);
                     return;
@@ -200,8 +204,8 @@ try {
     await page.getByText('Webhook-Token', { exact: true }).first().waitFor();
     await assertDetachedSet(page);
     const source = await registerRepository(page);
-    const pluginRow = await preparePlugin(page, source);
-    await build(page, pluginRow);
+    await preparePlugin(page, source);
+    await build(page, source);
 } catch (error) {
     const message = error.constructor === Error && /^[ A-Za-z0-9.-]{1,160}$/.test(error.message)
         ? error.message : error.name;
