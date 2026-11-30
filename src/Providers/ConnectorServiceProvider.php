@@ -14,6 +14,6 @@ class ConnectorServiceProvider extends ServiceProvider
     {
         $this->getApplication()->register(ConnectorRouteServiceProvider::class);
         $templates = pluginApp(TemplateContainerContract::class);
-        $templates->register(ProductTemplate::NAME, ProductTemplate::TYPE, ProductTemplate::class);
+        ProductTemplate::register($templates);
     }
 }

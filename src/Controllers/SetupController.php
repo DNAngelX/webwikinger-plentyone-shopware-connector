@@ -5,11 +5,13 @@
 namespace WebwikingerShopware\Controllers;
 
 use InvalidArgumentException;
+use Plenty\Modules\Catalog\Contracts\TemplateContainerContract;
 use Plenty\Plugin\Application;
 use Plenty\Plugin\Controller;
 use Plenty\Plugin\Http\Request;
 use Plenty\Plugin\Http\Response;
 use WebwikingerShopware\Catalogue\CatalogueService;
+use WebwikingerShopware\Catalogue\ProductTemplate;
 use WebwikingerShopware\Setup\Administrator;
 use WebwikingerShopware\Setup\DraftRepository;
 use WebwikingerShopware\Setup\SetupConfiguration;
@@ -35,7 +37,21 @@ class SetupController extends Controller
         return $response->json([
             'plugin' => 'WebwikingerShopware',
             'api' => 'v1',
-            'operations' => ['setup.preview', 'setup.draft.list', 'setup.draft.get', 'setup.draft.save', 'catalogue.preview'],
+            'operations' => ['setup.preview', 'setup.draft.list', 'setup.draft.get', 'setup.draft.save', 'catalogue.template', 'catalogue.preview'],
+        ]);
+    }
+
+    public function catalogueTemplate(Request $request, Response $response, TemplateContainerContract $container)
+    {
+        if (!$this->administrator->allows($request)) {
+            return $this->forbidden($response);
+        }
+        $template = ProductTemplate::register($container);
+
+        return $response->json([
+            'id' => $template->getIdentifier(),
+            'type' => $template->getType(),
+            'name' => $template->getName(),
         ]);
     }
 

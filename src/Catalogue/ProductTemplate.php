@@ -6,6 +6,8 @@ namespace WebwikingerShopware\Catalogue;
 
 use Plenty\Modules\Catalog\Containers\Filters\CatalogFilterBuilderContainer;
 use Plenty\Modules\Catalog\Containers\TemplateGroupContainer;
+use Plenty\Modules\Catalog\Contracts\TemplateContainerContract;
+use Plenty\Modules\Catalog\Contracts\TemplateContract;
 use Plenty\Modules\Catalog\Models\SimpleTemplateField;
 use Plenty\Modules\Catalog\Models\TemplateGroup;
 use Plenty\Modules\Catalog\Templates\Providers\AbstractGroupedTemplateProvider;
@@ -15,6 +17,11 @@ class ProductTemplate extends AbstractGroupedTemplateProvider
 {
     public const TYPE = 'WebwikingerShopware';
     public const NAME = 'shopware-products';
+
+    public static function register(TemplateContainerContract $container): TemplateContract
+    {
+        return $container->register(self::NAME, self::TYPE, self::class);
+    }
 
     public function getTemplateGroupContainer(): TemplateGroupContainer
     {

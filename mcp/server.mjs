@@ -90,6 +90,11 @@ server.registerTool("setup_list_drafts", {
     return call("setup/drafts?" + query);
 });
 
+server.registerTool("catalogue_template", {
+    description: "Get the PlentyONE template ID for the Shopware product catalogue.",
+    annotations: { readOnlyHint: true },
+}, () => call("catalogue/template"));
+
 server.registerTool("catalogue_preview", {
     description: "Check the first 25 records of the catalogue referenced by a setup draft.",
     inputSchema: { revision: z.string().regex(/^[a-f0-9]{64}$/) },

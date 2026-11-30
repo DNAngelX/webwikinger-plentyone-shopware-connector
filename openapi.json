@@ -39,6 +39,32 @@
         }
       }
     },
+    "/catalogue/template": {
+      "get": {
+        "operationId": "getCatalogueTemplate",
+        "summary": "Get the PlentyONE Shopware product catalogue template",
+        "responses": {
+          "200": {
+            "description": "The template ID can be used to create a PlentyONE catalogue",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": { "type": "string" },
+                    "type": { "const": "WebwikingerShopware" },
+                    "name": { "const": "shopware-products" }
+                  },
+                  "required": ["id", "type", "name"]
+                }
+              }
+            }
+          },
+          "401": { "description": "Authentication required" },
+          "403": { "description": "Administrator required" }
+        }
+      }
+    },
     "/setup/preview": {
       "post": {
         "operationId": "previewSetup",

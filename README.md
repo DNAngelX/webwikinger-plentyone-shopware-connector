@@ -30,6 +30,7 @@ and verifies the deployed manifest version after the build.
 | Method and suffix | Result |
 | --- | --- |
 | `GET /health` | Identifies the running plugin API and operations |
+| `GET /catalogue/template` | Native PlentyONE template ID to create a product catalogue |
 | `POST /setup/preview` | Normalized configuration, revision and prerequisites |
 | `POST /setup/drafts` | Save an immutable revision of the configuration |
 | `GET /setup/drafts` | Paginated draft list, optionally filtered by connection key |
@@ -60,7 +61,7 @@ and migration are still under development.
 Set `PLENTY_CONNECTOR_URL` to the HTTPS origin of the PlentyONE system and
 provide a current OAuth token as `PLENTY_CONNECTOR_TOKEN` through the client's
 secret configuration. The tools cover setup preview, save, get, list and
-catalogue preview.
+catalogue template discovery and preview.
 
 ## Development
 
