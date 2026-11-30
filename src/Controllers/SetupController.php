@@ -46,7 +46,7 @@ class SetupController extends Controller
         }
 
         try {
-            $configuration = SetupConfiguration::normalize($request->all());
+            $configuration = $this->configurationFromBody($request);
         } catch (InvalidArgumentException $exception) {
             return $response->json(['error' => 'invalid_configuration', 'field' => $exception->getMessage()], 422);
         }
@@ -61,7 +61,7 @@ class SetupController extends Controller
         }
 
         try {
-            $configuration = SetupConfiguration::normalize($request->all());
+            $configuration = $this->configurationFromBody($request);
         } catch (InvalidArgumentException $exception) {
             return $response->json(['error' => 'invalid_configuration', 'field' => $exception->getMessage()], 422);
         }
@@ -138,6 +138,17 @@ class SetupController extends Controller
             'configuration' => $configuration,
             'warnings' => SetupConfiguration::warnings($configuration),
         ];
+    }
+
+    private function configurationFromBody(Request $request): array
+    {
+        $body = $request->getContent();
+        $configuration = json_decode($body, true);
+        if (!is_array($configuration)) {
+            throw new InvalidArgumentException('invalid_json_body');
+        }
+
+        return SetupConfiguration::normalize($configuration);
     }
 
     private function forbidden(Response $response)
