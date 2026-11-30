@@ -4,9 +4,11 @@
 
 use WebwikingerShopware\Media\ImageWork;
 use WebwikingerShopware\Setup\SetupConfiguration;
+use WebwikingerShopware\Catalogue\ProductPreview;
 
 require __DIR__ . '/../src/Setup/SetupConfiguration.php';
 require __DIR__ . '/../src/Media/ImageWork.php';
+require __DIR__ . '/../src/Catalogue/ProductPreview.php';
 
 function same($expected, $actual, string $test): void
 {
@@ -79,4 +81,22 @@ same($confirmed, ImageWork::reconcile($confirmed, [$image], 'product-id'), 'Reco
 same('detach_ready', ImageWork::reconcile($confirmed, [], 'product-id')[4]['state'], 'Detach previously owned attachment');
 same('ready', ImageWork::reconcile($confirmed, [$image], 'replacement-id')[4]['state'], 'Refresh attachment after target changes');
 
-echo "Setup and image-work domain tests passed.\n";
+$taxes = ['4' => str_repeat('2', 32)];
+$currency = str_repeat('a', 32);
+$variant = ['variationId' => '90', 'productNumber' => 'WW-90', 'name' => 'Test product',
+    'plentyTaxId' => '4', 'stock' => '3', 'priceGross' => '12.00', 'priceNet' => '10.00'];
+$firstProduct = ProductPreview::prepare($variant, $taxes, $currency, '1:demo');
+$secondProduct = ProductPreview::prepare($variant, $taxes, $currency, '1:demo');
+same($firstProduct, $secondProduct, 'Same catalogue data yields the same Shopware product ID');
+same(3, $firstProduct['stock'], 'Numeric stock from catalogue');
+same(null, $firstProduct['parentId'], 'Standalone product');
+same(false, $firstProduct['active'], 'New catalogue product defaults to inactive');
+$child = array_replace($variant, ['variationId' => '91', 'parentVariationId' => '90', 'productNumber' => 'WW-91']);
+same(['variant_options_required'], ProductPreview::check($child, $taxes)['issues'], 'Reject variant without target options');
+$child['optionIds'] = [str_repeat('b', 32)];
+$childProduct = ProductPreview::prepare($child, $taxes, $currency, '1:demo');
+same($firstProduct['id'], $childProduct['parentId'], 'Link variant with its deterministic parent ID');
+same([['id' => str_repeat('b', 32)]], $childProduct['options'], 'Transfer known option references');
+same(['tax_mapping_required'], ProductPreview::check($variant, [])['issues'], 'Reject unmapped tax');
+
+echo "Setup, catalogue and image domain tests passed.\n";

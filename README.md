@@ -1,8 +1,9 @@
 # Webwikinger Shopware Connector for PlentyONE
 
 A GPLv3 connector for PlentyONE and Shopware 6. The current development
-snapshot contains administrative setup drafts and the image preparation
-rules. The setup flow can validate and store multiple immutable revisions
+snapshot contains administrative setup drafts, a product catalogue template,
+a bounded catalogue preview and Shopware product and image operations for
+the relay. The setup flow can validate and store multiple immutable revisions
 through the PlentyONE UI, REST API or MCP. A draft can be inspected before
 it is used to configure a live connection.
 
@@ -23,6 +24,7 @@ The REST prefix is `/rest/webwikinger-shopware/v1`.
 | `POST /setup/drafts` | Save an immutable revision of the configuration |
 | `GET /setup/drafts` | Paginated draft list, optionally filtered by connection key |
 | `GET /setup/drafts/{revision}` | Retrieve the full configuration for one revision |
+| `GET /setup/drafts/{revision}/catalogue-preview` | Check the first 25 products of the linked catalogue |
 
 Example setup request body:
 
@@ -38,7 +40,7 @@ Example setup request body:
 
 Connection drafts contain no credentials. Direct transport uses HTTPS. A
 LAN relay draft can also describe a private HTTP target for a worker in the
-shop network. Live connections, relay jobs, product and order synchronization,
+shop network. Scheduled jobs, continuous product export, order synchronization,
 and migration are still under development.
 
 ## MCP
@@ -47,7 +49,8 @@ and migration are still under development.
 `node /absolute/path/to/mcp/server.mjs` as a stdio server from your MCP client.
 Set `PLENTY_CONNECTOR_URL` to the HTTPS origin of the PlentyONE system and
 provide a current OAuth token as `PLENTY_CONNECTOR_TOKEN` through the client's
-secret configuration. Four tools cover preview, save, get and list.
+secret configuration. The tools cover setup preview, save, get, list and
+catalogue preview.
 
 ## Development
 
@@ -57,3 +60,22 @@ browser-side code and MCP adapter respectively. PlentyONE's full plugin build
 is required to validate the platform integrations.
 
 The source is licensed under GNU GPL version 3. See [LICENSE](LICENSE).
+
+## Catalogue and local Shopware relay
+
+The plugin registers **shopware-products** as a PlentyONE catalogue template.
+Map the variation ID, number, name, stock, tax ID, gross and net price. A
+variant also needs its main variation ID and the target Shopware option IDs.
+The saved draft must reference the catalogue and its tax mappings.
+
+`GET /setup/drafts/{revision}/catalogue-preview` reports up to 25 export rows.
+Pass `currencyId` to also receive prepared product payloads.
+
+`node relay/run-plan.mjs <revision>` previews the plan. A deliberate run with
+`--apply` writes this batch and reads each product back to confirm it. Set
+`PLENTY_CONNECTOR_URL`, `PLENTY_CONNECTOR_TOKEN`, `SHOPWARE_CONNECTOR_URL` and
+`SHOPWARE_CURRENCY_ID` in the runner environment. Use a Shopware integration
+key and secret in `SHOPWARE_INTEGRATION_KEY` and `SHOPWARE_INTEGRATION_SECRET`,
+or set `SHOPWARE_ACCESS_TOKEN` for a short test. The configured Shopware URL
+must match the saved draft. Use the LAN relay only on a trusted network
+for a private test target; a direct connection uses HTTPS.

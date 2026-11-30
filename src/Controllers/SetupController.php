@@ -6,9 +6,11 @@ namespace WebwikingerShopware\Controllers;
 
 use InvalidArgumentException;
 use Plenty\Modules\Authorization\Contracts\AuthorizedUserRepositoryContract;
+use Plenty\Plugin\Application;
 use Plenty\Plugin\Controller;
 use Plenty\Plugin\Http\Request;
 use Plenty\Plugin\Http\Response;
+use WebwikingerShopware\Catalogue\CatalogueService;
 use WebwikingerShopware\Setup\DraftRepository;
 use WebwikingerShopware\Setup\SetupConfiguration;
 
@@ -32,7 +34,7 @@ class SetupController extends Controller
         return $response->json([
             'plugin' => 'WebwikingerShopware',
             'api' => 'v1',
-            'operations' => ['setup.preview', 'setup.draft.list', 'setup.draft.get', 'setup.draft.save'],
+            'operations' => ['setup.preview', 'setup.draft.list', 'setup.draft.get', 'setup.draft.save', 'catalogue.preview'],
         ]);
     }
 
@@ -98,6 +100,33 @@ class SetupController extends Controller
             'page' => $page,
             'entries' => $this->drafts->list($connectionKey, $page),
         ]);
+    }
+
+    public function cataloguePreview(
+        string $revision,
+        Request $request,
+        CatalogueService $catalogues,
+        Application $application,
+        Response $response
+    )
+    {
+        if (!$this->isAdministrator()) {
+            return $this->forbidden($response);
+        }
+        $draft = $this->drafts->get($revision);
+        if ($draft === null) {
+            return $response->json(['error' => 'draft_not_found'], 404);
+        }
+        $currencyId = $request->get('currencyId');
+        if ($currencyId !== null && (!is_string($currencyId) || !preg_match('/\A[0-9a-f]{32}\z/', $currencyId))) {
+            return $response->json(['error' => 'currency_id_invalid'], 422);
+        }
+        $sourceKey = $application->getPlentyId() . ':' . $draft->connectionKey;
+        try {
+            return $response->json($catalogues->preview($draft->configuration, $currencyId, $sourceKey));
+        } catch (InvalidArgumentException $exception) {
+            return $response->json(['error' => $exception->getMessage()], 422);
+        }
     }
 
     private function report(array $configuration): array

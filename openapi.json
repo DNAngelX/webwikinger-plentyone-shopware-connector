@@ -223,6 +223,108 @@
           }
         ]
       }
+    },
+    "/setup/drafts/{revision}/catalogue-preview": {
+      "get": {
+        "operationId": "previewCatalogue",
+        "summary": "Preview the first 25 records of the linked product catalogue",
+        "parameters": [
+          {
+            "name": "revision",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          },
+          {
+            "name": "currencyId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{32}$"
+            },
+            "description": "When supplied, return proposed Shopware product payloads for this currency."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Catalogue diagnostics and optional payloads",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "catalogueId",
+                    "entries",
+                    "validCount",
+                    "products"
+                  ],
+                  "properties": {
+                    "catalogueId": {
+                      "type": "string"
+                    },
+                    "entries": {
+                      "type": "array",
+                      "maxItems": 25,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "variationId": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "parentVariationId": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "productNumber": {
+                            "type": "string"
+                          },
+                          "issues": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "validCount": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 25
+                    },
+                    "products": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Administrator required"
+          },
+          "404": {
+            "description": "Draft revision not found"
+          },
+          "422": {
+            "description": "Invalid catalogue or currency identifier"
+          }
+        }
+      }
     }
   },
   "components": {

@@ -1,0 +1,68 @@
+<?php
+
+// SPDX-License-Identifier: GPL-3.0-only
+
+namespace WebwikingerShopware\Catalogue;
+
+use Plenty\Modules\Catalog\Containers\Filters\CatalogFilterBuilderContainer;
+use Plenty\Modules\Catalog\Containers\TemplateGroupContainer;
+use Plenty\Modules\Catalog\Models\SimpleTemplateField;
+use Plenty\Modules\Catalog\Models\TemplateGroup;
+use Plenty\Modules\Catalog\Templates\Providers\AbstractGroupedTemplateProvider;
+
+class ProductTemplate extends AbstractGroupedTemplateProvider
+{
+    public const TYPE = 'WebwikingerShopware';
+    public const NAME = 'shopware-products';
+
+    public function getTemplateGroupContainer(): TemplateGroupContainer
+    {
+        $container = pluginApp(TemplateGroupContainer::class);
+        $fields = [
+            'product' => [
+                'variationId' => 'Varianten-ID / Variation ID',
+                'parentVariationId' => 'Hauptvarianten-ID / Parent variation ID',
+                'productNumber' => 'Artikelnummer / Product number',
+                'name' => 'Produktname / Product name',
+                'description' => 'Beschreibung / Description',
+                'active' => 'Aktiv / Active',
+                'stock' => 'Bestand / Stock',
+                'ean' => 'EAN',
+                'optionIds' => 'Shopware-Variantenoptionen / Shopware variation options',
+            ],
+            'prices' => [
+                'plentyTaxId' => 'Steuersatz-ID / Tax rate ID',
+                'priceGross' => 'Bruttopreis / Gross price',
+                'priceNet' => 'Nettopreis / Net price',
+            ],
+        ];
+
+        foreach ($fields as $groupKey => $groupFields) {
+            $group = pluginApp(TemplateGroup::class, [
+                'identifier' => $groupKey,
+                'label' => $groupKey === 'product' ? 'Produkt / Product' : 'Preise / Prices',
+            ]);
+            foreach ($groupFields as $key => $label) {
+                $group->addGroupField(pluginApp(SimpleTemplateField::class, [$key, $key, $label]));
+            }
+            $container->addGroup($group);
+        }
+
+        return $container;
+    }
+
+    public function getFilterContainer(): CatalogFilterBuilderContainer
+    {
+        return pluginApp(CatalogFilterBuilderContainer::class);
+    }
+
+    public function getCustomFilterContainer(): CatalogFilterBuilderContainer
+    {
+        return pluginApp(CatalogFilterBuilderContainer::class);
+    }
+
+    public function isPreviewable(): bool
+    {
+        return true;
+    }
+}
