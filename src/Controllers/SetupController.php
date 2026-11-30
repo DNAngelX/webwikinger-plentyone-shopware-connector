@@ -31,10 +31,23 @@ class SetupController extends Controller
         $this->drafts = $drafts;
     }
 
-    public function health(Response $response)
+    public function health(Request $request, Response $response)
     {
         if (!$this->isAdministrator()) {
-            return $this->forbidden($response);
+            $user = $this->users->getCurrentAuthorizedUser()->user;
+            $attributes = $user?->toArray() ?? [];
+            $record = $this->userRecords->getCurrentUser()?->toArray() ?? [];
+            return $response->json([
+                'error' => 'administrator_required',
+                'checks' => [
+                    'authorizationHeader' => $request->hasHeader('Authorization'),
+                    'identity' => $user !== null,
+                    'identityType' => isset($attributes['userType']),
+                    'identityClass' => isset($attributes['userClass']),
+                    'record' => $record !== [],
+                    'recordType' => isset($record['userType']),
+                ],
+            ], 403);
         }
 
         return $response->json([
@@ -153,6 +166,11 @@ class SetupController extends Controller
         $type = $attributes['userType'] ?? null;
         if ($type !== null) {
             return $type === 'admin';
+        }
+        $id = $attributes['userId'] ?? $attributes['id'] ?? $user?->userId;
+        $userClass = $attributes['userClass'] ?? $user?->userClass;
+        if ((int)$id > 0 && ($userClass === 1 || $userClass === '1')) {
+            return true;
         }
 
         $record = $this->userRecords->getCurrentUser()?->toArray() ?? [];

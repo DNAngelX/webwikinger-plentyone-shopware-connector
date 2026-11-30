@@ -13,7 +13,7 @@ class ConnectorRouteServiceProvider extends RouteServiceProvider
     {
         $apiRouter->version(
             ['v1'],
-            ['namespace' => 'WebwikingerShopware\\Controllers', 'middleware' => 'oauth'],
+            ['namespace' => 'WebwikingerShopware\\Controllers', 'middleware' => ['oauth']],
             function ($router) {
                 $base = 'webwikinger-shopware/v1';
                 $router->get($base . '/health', 'SetupController@health');
