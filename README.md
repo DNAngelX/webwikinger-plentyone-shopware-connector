@@ -17,6 +17,16 @@ The API uses the PlentyONE OAuth bearer token of a backend administrator.
 
 The REST prefix is `/rest/webwikinger-shopware/v1`.
 
+For repeatable test deployments, install Playwright with `npm --prefix ops ci`
+and run `npx --prefix ops playwright install chromium` or set `PLENTY_CHROME_PATH`
+to an existing Chromium executable. Provide `PLENTY_ID`, `PLENTY_USER` and
+`PLENTY_PASSWORD` through the process environment or a protected environment
+file. Set `PLENTY_TEST_SET_ID`, `PLENTY_TEST_SET_NAME`, `PLENTY_GIT_URL` and,
+for a branch other than `main`, `PLENTY_GIT_BRANCH`. Then run
+`node ops/deploy-test-set.mjs`. The script requires a set without client links,
+registers and installs the public repository if needed, enables the plugin,
+and verifies the deployed manifest version after the build.
+
 | Method and suffix | Result |
 | --- | --- |
 | `GET /health` | Identifies the running plugin API and operations |

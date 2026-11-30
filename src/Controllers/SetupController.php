@@ -6,6 +6,7 @@ namespace WebwikingerShopware\Controllers;
 
 use InvalidArgumentException;
 use Plenty\Modules\Authorization\Contracts\AuthorizedUserRepositoryContract;
+use Plenty\Modules\User\Contracts\UserRepositoryContract;
 use Plenty\Plugin\Application;
 use Plenty\Plugin\Controller;
 use Plenty\Plugin\Http\Request;
@@ -17,11 +18,16 @@ use WebwikingerShopware\Setup\SetupConfiguration;
 class SetupController extends Controller
 {
     private AuthorizedUserRepositoryContract $users;
+    private UserRepositoryContract $userRecords;
     private DraftRepository $drafts;
 
-    public function __construct(AuthorizedUserRepositoryContract $users, DraftRepository $drafts)
-    {
+    public function __construct(
+        AuthorizedUserRepositoryContract $users,
+        UserRepositoryContract $userRecords,
+        DraftRepository $drafts
+    ) {
         $this->users = $users;
+        $this->userRecords = $userRecords;
         $this->drafts = $drafts;
     }
 
@@ -142,8 +148,16 @@ class SetupController extends Controller
     private function isAdministrator(): bool
     {
         $identity = $this->users->getCurrentAuthorizedUser();
+        $user = $identity->user;
+        $attributes = $user?->toArray() ?? [];
+        $type = $attributes['userType'] ?? null;
+        if ($type !== null) {
+            return $type === 'admin';
+        }
 
-        return ($identity->user->userType ?? null) === 'admin';
+        $record = $this->userRecords->getCurrentUser()?->toArray() ?? [];
+
+        return ($record['userType'] ?? null) === 'admin';
     }
 
     private function forbidden(Response $response)
