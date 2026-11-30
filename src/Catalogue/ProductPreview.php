@@ -18,7 +18,11 @@ final class ProductPreview
         $id = self::identifier($row['variationId'] ?? null);
         $number = is_string($row['productNumber'] ?? null) ? trim($row['productNumber']) : '';
         $name = is_string($row['name'] ?? null) ? trim($row['name']) : '';
-        $parent = self::identifier($row['parentVariationId'] ?? null);
+        $parentValue = $row['parentVariationId'] ?? null;
+        $parent = self::identifier($parentValue);
+        if ($parent === null && !in_array($parentValue, [null, '', 0, '0'], true)) {
+            $issues[] = 'parent_variation_id_invalid';
+        }
         if ($parent === $id) {
             $parent = null;
         }
@@ -90,6 +94,74 @@ final class ProductPreview
         }
 
         return $product;
+    }
+
+    public static function batch(array $rows, array $taxMappings, ?string $currencyId, ?string $sourceKey): array
+    {
+        $entries = [];
+        $identifiers = [];
+        $numbers = [];
+        foreach ($rows as $index => $row) {
+            $entry = self::check($row, $taxMappings);
+            $id = $entry['variationId'];
+            $number = strtolower($entry['productNumber']);
+            if ($id !== null) {
+                $identifiers[$id] = ($identifiers[$id] ?? 0) + 1;
+            }
+            if ($number !== '') {
+                $numbers[$number] = ($numbers[$number] ?? 0) + 1;
+            }
+            $entries[$index] = $entry;
+        }
+
+        $valid = 0;
+        $parents = [];
+        $variants = [];
+        foreach ($entries as $index => $entry) {
+            $id = $entry['variationId'];
+            $number = strtolower($entry['productNumber']);
+            if (($identifiers[$id] ?? 0) > 1 || ($numbers[$number] ?? 0) > 1) {
+                $entries[$index]['issues'][] = 'duplicate_catalogue_entry';
+            }
+            if ($entries[$index]['issues'] !== []) {
+                continue;
+            }
+            ++$valid;
+            if ($currencyId === null || $sourceKey === null) {
+                continue;
+            }
+            $product = self::prepare($rows[$index], $taxMappings, $currencyId, $sourceKey);
+            if ($product['parentId'] === null) {
+                $parents[$product['id']] = $product;
+            } else {
+                $variants[] = $product;
+            }
+        }
+
+        foreach ($variants as $variant) {
+            $parentId = $variant['parentId'];
+            if (!isset($parents[$parentId])) {
+                continue;
+            }
+            foreach ($variant['options'] as $option) {
+                $optionId = $option['id'];
+                $parents[$parentId]['configuratorSettings'][$optionId] = [
+                    'id' => substr(hash('sha256', $parentId . ':option:' . $optionId), 0, 32),
+                    'optionId' => $optionId,
+                ];
+            }
+        }
+        foreach ($parents as $id => $parent) {
+            if (isset($parent['configuratorSettings'])) {
+                $parents[$id]['configuratorSettings'] = array_values($parent['configuratorSettings']);
+            }
+        }
+
+        return [
+            'entries' => array_values($entries),
+            'validCount' => $valid,
+            'products' => array_merge(array_values($parents), $variants),
+        ];
     }
 
     private static function shopwareId(string $connectionKey, int $variationId): string

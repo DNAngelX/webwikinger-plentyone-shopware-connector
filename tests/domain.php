@@ -98,5 +98,16 @@ $childProduct = ProductPreview::prepare($child, $taxes, $currency, '1:demo');
 same($firstProduct['id'], $childProduct['parentId'], 'Link variant with its deterministic parent ID');
 same([['id' => str_repeat('b', 32)]], $childProduct['options'], 'Transfer known option references');
 same(['tax_mapping_required'], ProductPreview::check($variant, [])['issues'], 'Reject unmapped tax');
+$invalidParent = array_replace($variant, ['parentVariationId' => 'unknown']);
+same(['parent_variation_id_invalid'], ProductPreview::check($invalidParent, $taxes)['issues'],
+    'An invalid parent cannot turn a variation into a standalone product');
+$duplicate = array_replace($variant, ['variationId' => '92', 'productNumber' => 'ww-90', 'plentyTaxId' => '7']);
+$duplicatePlan = ProductPreview::batch([$variant, $duplicate], $taxes, $currency, '1:demo');
+same([], $duplicatePlan['products'], 'Both ambiguous product numbers are withheld');
+same(['duplicate_catalogue_entry'], $duplicatePlan['entries'][0]['issues'], 'Report the first duplicate as well');
+$reorderedPlan = ProductPreview::batch([$child, $variant], $taxes, $currency, '1:demo');
+same($firstProduct['id'], $reorderedPlan['products'][0]['id'], 'Prepare the main product before its variants');
+same($childProduct['options'][0]['id'], $reorderedPlan['products'][0]['configuratorSettings'][0]['optionId'],
+    'Prepare the main product with its child option');
 
 echo "Setup, catalogue and image domain tests passed.\n";

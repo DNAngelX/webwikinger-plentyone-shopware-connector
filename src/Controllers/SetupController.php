@@ -27,8 +27,9 @@ class SetupController extends Controller
 
     public function health(Request $request, Response $response)
     {
-        if (!$this->administrator->allows($request)) {
-            return $this->forbidden($response);
+        $authorization = $this->administrator->status($request);
+        if ($authorization !== 'administrator') {
+            return $response->json(['error' => 'administrator_required', 'reason' => $authorization], 403);
         }
 
         return $response->json([
