@@ -1,0 +1,10 @@
+{
+  "defaultEntryPoint": "index.html",
+  "namespace": "WebwikingerShopware",
+  "menuEntries": [{
+    "label": "Shopware",
+    "menu": "settings/markets/Shopware",
+    "urlKey": "webwikinger-shopware",
+    "entryPoint": "index.html"
+  }]
+}

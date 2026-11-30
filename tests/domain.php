@@ -1,0 +1,82 @@
+<?php
+
+// SPDX-License-Identifier: GPL-3.0-only
+
+use WebwikingerShopware\Media\ImageWork;
+use WebwikingerShopware\Setup\SetupConfiguration;
+
+require __DIR__ . '/../src/Setup/SetupConfiguration.php';
+require __DIR__ . '/../src/Media/ImageWork.php';
+
+function same($expected, $actual, string $test): void
+{
+    if ($expected !== $actual) {
+        throw new RuntimeException($test);
+    }
+}
+
+function rejected(callable $run, string $field): void
+{
+    try {
+        $run();
+    } catch (InvalidArgumentException $exception) {
+        same($field, $exception->getMessage(), 'Wrong error field');
+
+        return;
+    }
+
+    throw new RuntimeException('Unexpected acceptance of ' . $field);
+}
+
+$draft = [
+    'connectionKey' => 'demo',
+    'label' => ' Demo ',
+    'shopwareUrl' => 'https://SHOPWARE.example.org:443/',
+    'plentyClientId' => 1,
+    'jobs' => ['products' => true, 'images' => true],
+];
+$normalized = SetupConfiguration::normalize($draft);
+same('https://shopware.example.org', $normalized['shopwareUrl'], 'Normalize shop URL');
+same('Demo', $normalized['label'], 'Normalize shop name');
+same('direct', $normalized['transport'], 'Default is a direct connection');
+same(['catalogue_required', 'channel_assignment_required', 'media_folder_mapping_required'],
+    SetupConfiguration::warnings($normalized), 'Produce setup warnings');
+same(SetupConfiguration::revision($normalized),
+    SetupConfiguration::revision(SetupConfiguration::normalize(array_reverse($draft, true))),
+    'Canonical revision stable across reordered keys');
+same($normalized, SetupConfiguration::normalize($normalized), 'Round trip');
+$orderedDraft = array_replace($draft, [
+    'channelAssignments' => [
+        ['shopwareSalesChannelId' => 'b', 'plentyReferrerId' => 2.45],
+        ['shopwareSalesChannelId' => 'a', 'plentyReferrerId' => 2.46],
+    ],
+    'mappings' => ['tax' => [['plentyId' => 'a', 'shopwareId' => 'c'], ['plentyId' => 'b', 'shopwareId' => 'd']]],
+]);
+$shuffled = $orderedDraft;
+$shuffled['channelAssignments'] = array_reverse($shuffled['channelAssignments']);
+$shuffled['mappings']['tax'] = array_reverse($shuffled['mappings']['tax']);
+same(SetupConfiguration::normalize($orderedDraft), SetupConfiguration::normalize($shuffled), 'Canonical mapping order');
+rejected(fn () => SetupConfiguration::normalize($draft + ['clientSecret' => 'placeholder']), 'unexpected_field');
+rejected(fn () => SetupConfiguration::normalize(array_replace($draft, ['shopwareUrl' => 'https://user:pass@shopware.example.org'])), 'shopwareUrl');
+rejected(fn () => SetupConfiguration::normalize(array_replace($draft, ['shopwareUrl' => 'http://192.168.10.2'])), 'shopwareUrl');
+$relay = SetupConfiguration::normalize(array_replace($draft, ['shopwareUrl' => 'http://192.168.10.2:80/', 'transport' => 'lanRelay']));
+same('http://192.168.10.2', $relay['shopwareUrl'], 'LAN relay URL');
+rejected(fn () => SetupConfiguration::normalize(array_replace($draft, ['shopwareUrl' => 'http://localhost', 'transport' => 'lanRelay'])), 'shopwareUrl');
+rejected(fn () => SetupConfiguration::normalize(array_replace($draft, ['jobs' => ['images' => 'false']])), 'jobs');
+rejected(fn () => SetupConfiguration::normalize(array_replace($draft, ['plentyClientId' => 0])), 'plentyClientId');
+
+$image = ['id' => 4, 'source' => 'https://assets.example.org/1.jpg', 'sourceVersion' => 'r1',
+    'position' => 0, 'isCover' => true, 'title' => 'Front view', 'alt' => 'Product from the front'];
+$waiting = ImageWork::reconcile([], [$image], null);
+same('waiting_for_product', $waiting[4]['state'], 'Remember image before product exists');
+same([], ImageWork::reconcile($waiting, [], null), 'Drop never attached image that is no longer needed');
+$ready = ImageWork::reconcile($waiting, [$image], 'product-id');
+same('ready', $ready[4]['state'], 'Release only after product confirmation');
+same($ready, ImageWork::reconcile($ready, [$image], 'product-id'), 'Do not duplicate image work');
+rejected(fn () => ImageWork::confirm($ready[4], 'stale-revision', 'attachment-id', 'media-id'), 'stale_image_work');
+$confirmed = [4 => ImageWork::confirm($ready[4], $ready[4]['revision'], 'attachment-id', 'media-id')];
+same($confirmed, ImageWork::reconcile($confirmed, [$image], 'product-id'), 'Reconcile confirmed attachment');
+same('detach_ready', ImageWork::reconcile($confirmed, [], 'product-id')[4]['state'], 'Detach previously owned attachment');
+same('ready', ImageWork::reconcile($confirmed, [$image], 'replacement-id')[4]['state'], 'Refresh attachment after target changes');
+
+echo "Setup and image-work domain tests passed.\n";

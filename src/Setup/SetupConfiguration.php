@@ -1,0 +1,203 @@
+<?php
+
+// SPDX-License-Identifier: GPL-3.0-only
+
+namespace WebwikingerShopware\Setup;
+
+use InvalidArgumentException;
+
+final class SetupConfiguration
+{
+    private const MAP_TYPES = ['payment', 'shipping', 'tax', 'mediaFolder', 'customerGroup', 'price'];
+    private const JOBS = ['products', 'images', 'orders', 'stocks', 'prices', 'referenceData'];
+
+    public static function normalize(array $input): array
+    {
+        $allowed = ['connectionKey', 'label', 'shopwareUrl', 'transport', 'plentyClientId', 'catalogueId',
+            'channelAssignments', 'mappings', 'jobs'];
+        self::assertKeys($input, $allowed);
+        $transport = $input['transport'] ?? 'direct';
+        if (!in_array($transport, ['direct', 'lanRelay'], true)) {
+            throw new InvalidArgumentException('transport');
+        }
+
+        return [
+            'connectionKey' => self::key($input['connectionKey'] ?? null, 'connectionKey'),
+            'label' => self::text($input['label'] ?? null, 'label', 120),
+            'shopwareUrl' => self::url($input['shopwareUrl'] ?? null, $transport),
+            'transport' => $transport,
+            'plentyClientId' => self::positiveInteger($input['plentyClientId'] ?? null, 'plentyClientId'),
+            'catalogueId' => self::optionalReference($input['catalogueId'] ?? null, 'catalogueId'),
+            'channelAssignments' => self::channelAssignments($input['channelAssignments'] ?? []),
+            'mappings' => self::mappings($input['mappings'] ?? []),
+            'jobs' => self::jobs($input['jobs'] ?? []),
+        ];
+    }
+
+    public static function revision(array $configuration): string
+    {
+        return hash('sha256', json_encode($configuration, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
+    }
+
+    public static function warnings(array $configuration): array
+    {
+        $warnings = [];
+        if ($configuration['jobs']['products'] && $configuration['catalogueId'] === null) {
+            $warnings[] = 'catalogue_required';
+        }
+        if ($configuration['channelAssignments'] === []) {
+            $warnings[] = 'channel_assignment_required';
+        }
+        if ($configuration['jobs']['images'] && $configuration['mappings']['mediaFolder'] === []) {
+            $warnings[] = 'media_folder_mapping_required';
+        }
+
+        return $warnings;
+    }
+
+    private static function url($value, string $transport): string
+    {
+        $value = self::text($value, 'shopwareUrl', 250);
+        $url = parse_url($value);
+        if (!is_array($url) || empty($url['host']) || filter_var($value, FILTER_VALIDATE_URL) === false
+            || isset($url['user']) || isset($url['pass']) || isset($url['query']) || isset($url['fragment'])
+            || str_contains($value, '\\')) {
+            throw new InvalidArgumentException('shopwareUrl');
+        }
+        $scheme = strtolower($url['scheme'] ?? '');
+        $host = strtolower($url['host']);
+        $plainLan = $scheme === 'http' && $transport === 'lanRelay' && self::isLanAddress($host);
+        if ($scheme !== 'https' && !$plainLan) {
+            throw new InvalidArgumentException('shopwareUrl');
+        }
+        $defaultPort = $plainLan ? 80 : 443;
+
+        return $scheme . '://' . $host
+            . (isset($url['port']) && $url['port'] !== $defaultPort ? ':' . $url['port'] : '')
+            . rtrim($url['path'] ?? '', '/');
+    }
+
+    private static function isLanAddress(string $address): bool
+    {
+        return filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false
+            && preg_match('/\A(?:10\.|192\.168\.|172\.(?:1[6-9]|2[0-9]|3[01])\.)/', $address) === 1;
+    }
+
+    private static function channelAssignments($value): array
+    {
+        $rows = self::arrayValue($value, 'channelAssignments');
+        $assignments = [];
+        $referrers = [];
+        foreach ($rows as $row) {
+            $row = self::arrayValue($row, 'channelAssignments');
+            self::assertKeys($row, ['shopwareSalesChannelId', 'plentyReferrerId']);
+            $channel = self::key($row['shopwareSalesChannelId'] ?? null, 'shopwareSalesChannelId');
+            $referrer = $row['plentyReferrerId'] ?? null;
+            if (!(is_int($referrer) || is_float($referrer)) || !is_finite($referrer) || $referrer <= 0
+                || isset($assignments[$channel]) || isset($referrers[(string)$referrer])) {
+                throw new InvalidArgumentException('channelAssignments');
+            }
+
+            $assignments[$channel] = [
+                'shopwareSalesChannelId' => $channel,
+                'plentyReferrerId' => (float)$referrer,
+            ];
+            $referrers[(string)$referrer] = true;
+        }
+
+        ksort($assignments, SORT_STRING);
+
+        return array_values($assignments);
+    }
+
+    private static function mappings($value): array
+    {
+        $map = self::arrayValue($value, 'mappings');
+        self::assertKeys($map, self::MAP_TYPES);
+        $result = [];
+        foreach (self::MAP_TYPES as $type) {
+            $entries = [];
+            foreach (self::arrayValue($map[$type] ?? [], 'mappings') as $entry) {
+                $entry = self::arrayValue($entry, 'mappings');
+                self::assertKeys($entry, ['plentyId', 'shopwareId']);
+                $plenty = self::key($entry['plentyId'] ?? null, 'plentyId');
+                if (isset($entries[$plenty])) {
+                    throw new InvalidArgumentException('mappings');
+                }
+                $entries[$plenty] = [
+                    'plentyId' => $plenty,
+                    'shopwareId' => self::key($entry['shopwareId'] ?? null, 'shopwareId'),
+                ];
+            }
+            ksort($entries, SORT_STRING);
+            $result[$type] = array_values($entries);
+        }
+
+        return $result;
+    }
+
+    private static function jobs($value): array
+    {
+        $jobs = self::arrayValue($value, 'jobs');
+        self::assertKeys($jobs, self::JOBS);
+        $result = [];
+        foreach (self::JOBS as $job) {
+            $enabled = $jobs[$job] ?? false;
+            if (!is_bool($enabled)) {
+                throw new InvalidArgumentException('jobs');
+            }
+            $result[$job] = $enabled;
+        }
+
+        return $result;
+    }
+
+    private static function assertKeys(array $input, array $allowed): void
+    {
+        if (array_diff(array_keys($input), $allowed) !== []) {
+            throw new InvalidArgumentException('unexpected_field');
+        }
+    }
+
+    private static function arrayValue($value, string $field): array
+    {
+        if (!is_array($value) || count($value) > 250) {
+            throw new InvalidArgumentException($field);
+        }
+
+        return $value;
+    }
+
+    private static function key($value, string $field): string
+    {
+        if (!is_string($value) || !preg_match('/\A[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}\z/', $value)) {
+            throw new InvalidArgumentException($field);
+        }
+
+        return $value;
+    }
+
+    private static function positiveInteger($value, string $field): int
+    {
+        if (!is_int($value) || $value < 1) {
+            throw new InvalidArgumentException($field);
+        }
+
+        return $value;
+    }
+
+    private static function optionalReference($value, string $field): ?string
+    {
+        return $value === null ? null : self::key($value, $field);
+    }
+
+    private static function text($value, string $field, int $maxLength): string
+    {
+        if (!is_string($value) || strlen(trim($value)) < 1 || strlen(trim($value)) > $maxLength
+            || preg_match('/[\x00-\x1f\x7f]/', $value)) {
+            throw new InvalidArgumentException($field);
+        }
+
+        return trim($value);
+    }
+}

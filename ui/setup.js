@@ -1,0 +1,164 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+'use strict';
+
+const base = '/rest/webwikinger-shopware/v1';
+const form = document.getElementById('setup');
+const status = document.getElementById('api-status');
+const result = document.getElementById('result');
+const warnings = document.getElementById('warnings');
+const mappingInput = document.getElementById('assignments');
+const draftList = document.getElementById('drafts');
+const draftState = document.getElementById('drafts-state');
+const paging = document.querySelector('.pagination');
+const previous = document.getElementById('previous');
+const next = document.getElementById('next');
+const pageLabel = document.getElementById('page');
+const warningLabels = {
+    catalogue_required: 'Für den Produktjob fehlt ein Katalog.',
+    channel_assignment_required: 'Es fehlt eine Zuordnung von Verkaufskanal und Herkunft.',
+    media_folder_mapping_required: 'Für den Bilderjob fehlt die Zuordnung eines Medienordners.',
+};
+let page = 1;
+
+function backendToken() {
+    for (const storage of [window.sessionStorage, window.localStorage]) {
+        const token = storage.getItem('accessToken');
+        if (token && /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token)) {
+            return token;
+        }
+    }
+    return null;
+}
+
+async function api(path, body) {
+    const headers = { Accept: 'application/json' };
+    const token = backendToken();
+    if (token) headers.Authorization = 'Bearer ' + token;
+    const options = { headers, mode: 'same-origin', credentials: 'same-origin', redirect: 'error' };
+    if (body !== undefined) {
+        headers['Content-Type'] = 'application/json';
+        options.method = 'POST';
+        options.body = JSON.stringify(body);
+    }
+    const response = await fetch(base + path, options);
+    if (response.status === 401 || response.status === 403) {
+        throw new Error('Für diese Einrichtung ist eine PlentyONE-Administratorsitzung erforderlich.');
+    }
+    if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        const field = typeof data.field === 'string' && /^[a-zA-Z_]{1,60}$/.test(data.field)
+            ? ' · ' + data.field : '';
+        throw new Error('Anfrage fehlgeschlagen (' + response.status + ')' + field);
+    }
+    return response.json();
+}
+
+function configuration() {
+    const fields = new FormData(form);
+    const assignments = JSON.parse(mappingInput.value);
+    if (assignments === null || typeof assignments !== 'object' || Array.isArray(assignments)
+        || Object.keys(assignments).some(key => !['channelAssignments', 'mappings'].includes(key))) {
+        throw new Error('Erwartet werden channelAssignments und mappings als JSON-Objekt.');
+    }
+    return {
+        label: fields.get('label'),
+        connectionKey: fields.get('connectionKey'),
+        shopwareUrl: fields.get('shopwareUrl'),
+        transport: fields.get('transport'),
+        plentyClientId: Number(fields.get('plentyClientId')),
+        catalogueId: fields.get('catalogueId') || null,
+        channelAssignments: assignments.channelAssignments ?? [],
+        mappings: assignments.mappings ?? {},
+        jobs: Object.fromEntries([...fields.getAll('jobs')].map(name => [name, true])),
+    };
+}
+
+function showReport(report, message) {
+    result.textContent = message + ' · Revision ' + report.revision.slice(0, 12);
+    result.hidden = false;
+    warnings.replaceChildren();
+    for (const key of report.warnings) {
+        const row = document.createElement('li');
+        row.textContent = warningLabels[key] ?? key;
+        warnings.append(row);
+    }
+    warnings.hidden = report.warnings.length === 0;
+}
+
+async function openDraft(revision) {
+    try {
+        const report = await api('/setup/drafts/' + encodeURIComponent(revision));
+        const config = report.configuration;
+        for (const key of ['label', 'connectionKey', 'shopwareUrl', 'transport', 'plentyClientId', 'catalogueId']) {
+            form.elements.namedItem(key).value = config[key] ?? '';
+        }
+        for (const checkbox of form.querySelectorAll('input[name=jobs]')) {
+            checkbox.checked = config.jobs[checkbox.value] === true;
+        }
+        const mappings = Object.fromEntries(Object.entries(config.mappings).filter(([, values]) => values.length > 0));
+        mappingInput.value = JSON.stringify({ channelAssignments: config.channelAssignments, mappings }, null, 2);
+        showReport(report, 'Entwurf geladen');
+    } catch (error) {
+        draftState.textContent = error.message;
+    }
+}
+
+async function loadDrafts(requestedPage) {
+    try {
+        const response = await api('/setup/drafts?page=' + requestedPage);
+        draftList.replaceChildren();
+        for (const entry of response.entries) {
+            const row = document.createElement('li');
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = entry.label;
+            const key = document.createElement('span');
+            key.textContent = entry.connectionKey + ' · ' + entry.revision.slice(0, 12);
+            button.append(key);
+            button.addEventListener('click', () => openDraft(entry.revision));
+            row.append(button);
+            draftList.append(row);
+        }
+        page = response.page;
+        previous.disabled = page <= 1;
+        next.disabled = response.entries.length < 25;
+        pageLabel.textContent = 'Seite ' + page;
+        paging.hidden = page === 1 && next.disabled;
+        draftState.textContent = response.entries.length ? '' : 'Auf dieser Seite gibt es keine Entwürfe.';
+    } catch (error) {
+        draftState.textContent = error.message;
+    }
+}
+
+form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const actions = form.querySelectorAll('button[type=submit]');
+    for (const action of actions) action.disabled = true;
+    const save = event.submitter?.value === 'save';
+    result.hidden = false;
+    result.textContent = save ? 'Entwurf wird gespeichert …' : 'Entwurf wird geprüft …';
+    warnings.hidden = true;
+    try {
+        const report = await api(save ? '/setup/drafts' : '/setup/preview', configuration());
+        showReport(report, save ? 'Entwurf gespeichert' : 'Entwurf geprüft');
+        if (save) await loadDrafts(1);
+    } catch (error) {
+        result.textContent = error instanceof SyntaxError ? 'Die Zuordnungen enthalten ungültiges JSON.' : error.message;
+    } finally {
+        for (const action of actions) action.disabled = false;
+    }
+});
+previous.addEventListener('click', () => loadDrafts(page - 1));
+next.addEventListener('click', () => loadDrafts(page + 1));
+
+api('/health').then(
+    () => {
+        status.textContent = 'PlentyONE verbunden';
+        loadDrafts(1);
+    },
+    error => {
+        status.textContent = 'Einrichtungs-API nicht erreichbar';
+        draftState.textContent = error.message;
+    }
+);

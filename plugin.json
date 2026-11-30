@@ -1,0 +1,18 @@
+{
+  "name": "WebwikingerShopware",
+  "namespace": "WebwikingerShopware",
+  "author": "Webwikinger",
+  "marketplaceName": {
+    "de": "Webwikinger Shopware Connector",
+    "en": "Webwikinger Shopware Connector"
+  },
+  "description": "Shopware 6 connector for PlentyONE",
+  "version": "0.1.0",
+  "type": "integration",
+  "isClosedSource": false,
+  "authorIcon": "webwikinger.png",
+  "pluginIcon": "webwikinger.png",
+  "platform": { "php": ">=8.0 <9.0" },
+  "serviceProvider": "WebwikingerShopware\\Providers\\ConnectorServiceProvider",
+  "runOnBuild": ["WebwikingerShopware\\Migrations\\CreateSetupDraftTable"]
+}

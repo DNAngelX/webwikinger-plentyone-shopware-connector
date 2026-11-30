@@ -1,0 +1,509 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Webwikinger Shopware Connector",
+    "version": "0.1.0"
+  },
+  "servers": [
+    {
+      "url": "/rest/webwikinger-shopware/v1"
+    }
+  ],
+  "security": [
+    {
+      "PlentyBearer": []
+    }
+  ],
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "health",
+        "summary": "Check connector API availability",
+        "responses": {
+          "200": {
+            "description": "Request succeeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Administrator required"
+          }
+        }
+      }
+    },
+    "/setup/preview": {
+      "post": {
+        "operationId": "previewSetup",
+        "summary": "Validate a proposed configuration",
+        "responses": {
+          "200": {
+            "description": "Request succeeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupReport"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Administrator required"
+          },
+          "422": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupConfiguration"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/setup/drafts": {
+      "get": {
+        "operationId": "listDrafts",
+        "summary": "List saved draft revisions",
+        "responses": {
+          "200": {
+            "description": "Request succeeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Drafts"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Administrator required"
+          },
+          "422": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "connectionKey",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000,
+              "default": 1
+            }
+          }
+        ]
+      },
+      "post": {
+        "operationId": "saveDraft",
+        "summary": "Save a draft revision",
+        "responses": {
+          "200": {
+            "description": "Request succeeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupReport"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Administrator required"
+          },
+          "422": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupConfiguration"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/setup/drafts/{revision}": {
+      "get": {
+        "operationId": "getDraft",
+        "summary": "Read an immutable draft revision",
+        "responses": {
+          "200": {
+            "description": "Request succeeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupReport"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Administrator required"
+          },
+          "404": {
+            "description": "Draft revision not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "revision",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "PlentyBearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "schemas": {
+      "SetupConfiguration": {
+        "type": "object",
+        "properties": {
+          "connectionKey": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "shopwareUrl": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 250
+          },
+          "transport": {
+            "type": "string",
+            "enum": [
+              "direct",
+              "lanRelay"
+            ],
+            "default": "direct"
+          },
+          "plentyClientId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "catalogueId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"
+          },
+          "channelAssignments": {
+            "type": "array",
+            "maxItems": 250,
+            "items": {
+              "$ref": "#/components/schemas/ChannelAssignment"
+            }
+          },
+          "mappings": {
+            "type": "object",
+            "properties": {
+              "payment": {
+                "type": "array",
+                "maxItems": 250,
+                "items": {
+                  "$ref": "#/components/schemas/Mapping"
+                }
+              },
+              "shipping": {
+                "type": "array",
+                "maxItems": 250,
+                "items": {
+                  "$ref": "#/components/schemas/Mapping"
+                }
+              },
+              "tax": {
+                "type": "array",
+                "maxItems": 250,
+                "items": {
+                  "$ref": "#/components/schemas/Mapping"
+                }
+              },
+              "mediaFolder": {
+                "type": "array",
+                "maxItems": 250,
+                "items": {
+                  "$ref": "#/components/schemas/Mapping"
+                }
+              },
+              "customerGroup": {
+                "type": "array",
+                "maxItems": 250,
+                "items": {
+                  "$ref": "#/components/schemas/Mapping"
+                }
+              },
+              "price": {
+                "type": "array",
+                "maxItems": 250,
+                "items": {
+                  "$ref": "#/components/schemas/Mapping"
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "jobs": {
+            "type": "object",
+            "properties": {
+              "products": {
+                "type": "boolean",
+                "default": false
+              },
+              "images": {
+                "type": "boolean",
+                "default": false
+              },
+              "orders": {
+                "type": "boolean",
+                "default": false
+              },
+              "stocks": {
+                "type": "boolean",
+                "default": false
+              },
+              "prices": {
+                "type": "boolean",
+                "default": false
+              },
+              "referenceData": {
+                "type": "boolean",
+                "default": false
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "connectionKey",
+          "label",
+          "shopwareUrl",
+          "plentyClientId"
+        ]
+      },
+      "ChannelAssignment": {
+        "type": "object",
+        "properties": {
+          "shopwareSalesChannelId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"
+          },
+          "plentyReferrerId": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "shopwareSalesChannelId",
+          "plentyReferrerId"
+        ]
+      },
+      "Mapping": {
+        "type": "object",
+        "properties": {
+          "plentyId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"
+          },
+          "shopwareId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "plentyId",
+          "shopwareId"
+        ]
+      },
+      "SetupReport": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "state": {
+            "const": "draft"
+          },
+          "configuration": {
+            "$ref": "#/components/schemas/SetupConfiguration"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "revision",
+          "state",
+          "configuration",
+          "warnings"
+        ]
+      },
+      "Drafts": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "revision": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                },
+                "connectionKey": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "revision",
+                "connectionKey",
+                "label"
+              ]
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "page",
+          "entries"
+        ]
+      },
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "error"
+        ]
+      },
+      "Health": {
+        "type": "object",
+        "properties": {
+          "plugin": {
+            "type": "string"
+          },
+          "api": {
+            "type": "string"
+          },
+          "operations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "plugin",
+          "api",
+          "operations"
+        ]
+      }
+    }
+  }
+}

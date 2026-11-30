@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Shopware · Webwikinger</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="setup.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <div><p>Einrichtung / Märkte</p><h1>Shopware</h1></div>
+      <span id="api-status">Verbindung wird geprüft</span>
+    </header>
+    <div class="workspace">
+      <section class="panel" aria-labelledby="setup-heading">
+        <h2 id="setup-heading">Verbindung vorbereiten</h2>
+        <form id="setup">
+          <div class="fields">
+            <label>Anzeigename<input name="label" required maxlength="120" placeholder="Shopware Test"></label>
+            <label>Interner Schlüssel<input name="connectionKey" required maxlength="80" placeholder="shopware-test" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]*"></label>
+            <label>Shopware-Adresse<input name="shopwareUrl" type="url" required maxlength="250" placeholder="https://shop.example.org"></label>
+            <label>Verbindungsweg<select name="transport"><option value="direct">Direkt über HTTPS</option><option value="lanRelay">Über LAN-Relay</option></select></label>
+            <label>PlentyONE-Mandanten-ID<input name="plentyClientId" type="number" min="1" step="1" required></label>
+            <label>Katalog-ID<input name="catalogueId" maxlength="80"></label>
+          </div>
+          <fieldset>
+            <legend>Vorgesehene Jobs</legend>
+            <div class="checks">
+              <label><input name="jobs" type="checkbox" value="products"> Produkte</label>
+              <label><input name="jobs" type="checkbox" value="images"> Bilder</label>
+              <label><input name="jobs" type="checkbox" value="orders"> Bestellungen</label>
+              <label><input name="jobs" type="checkbox" value="stocks"> Bestände</label>
+              <label><input name="jobs" type="checkbox" value="prices"> Preise</label>
+              <label><input name="jobs" type="checkbox" value="referenceData"> Stammdaten</label>
+            </div>
+          </fieldset>
+          <details>
+            <summary>Verkaufskanäle und Zuordnungen</summary>
+            <label>Zuordnungen als JSON<textarea id="assignments" rows="7" spellcheck="false">{
+  "channelAssignments": [],
+  "mappings": {}
+}</textarea></label>
+          </details>
+          <div class="actions">
+            <button type="submit" value="preview">Prüfen</button>
+            <button type="submit" value="save" class="primary">Entwurf speichern</button>
+          </div>
+          <p id="result" role="status" hidden></p>
+          <ul id="warnings" hidden></ul>
+        </form>
+      </section>
+      <section class="panel drafts" aria-labelledby="drafts-heading">
+        <h2 id="drafts-heading">Gespeicherte Entwürfe</h2>
+        <p id="drafts-state" role="status">Entwürfe werden geladen</p>
+        <ul id="drafts"></ul>
+        <nav class="pagination" aria-label="Entwurfsseiten" hidden>
+          <button type="button" id="previous">Zurück</button>
+          <span id="page"></span>
+          <button type="button" id="next">Weiter</button>
+        </nav>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

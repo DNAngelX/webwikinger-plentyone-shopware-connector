@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { z } from "zod";
+
+const endpoint = new URL(process.env.PLENTY_CONNECTOR_URL ?? "");
+const token = process.env.PLENTY_CONNECTOR_TOKEN;
+if (endpoint.protocol !== "https:" || endpoint.username || endpoint.password
+    || endpoint.hash || endpoint.search || endpoint.pathname !== "/" || !token) {
+    throw new Error("Provide an HTTPS PlentyONE origin and an OAuth access token in the environment.");
+}
+const apiRoot = new URL("/rest/webwikinger-shopware/v1/", endpoint);
+const server = new McpServer({ name: "webwikinger-plentyone-shopware", version: "0.1.0" });
+const key = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/);
+const mapping = z.strictObject({ plentyId: key, shopwareId: key });
+const mappingList = z.array(mapping).max(250).optional();
+const configuration = z.strictObject({
+    connectionKey: key,
+    label: z.string().trim().min(1).max(120),
+    shopwareUrl: z.url(),
+    transport: z.enum(["direct", "lanRelay"]).optional(),
+    plentyClientId: z.number().int().positive(),
+    catalogueId: key.nullable().optional(),
+    channelAssignments: z.array(z.strictObject({
+        shopwareSalesChannelId: key,
+        plentyReferrerId: z.number().positive(),
+    })).max(250).optional(),
+    mappings: z.strictObject({
+        payment: mappingList, shipping: mappingList, tax: mappingList,
+        mediaFolder: mappingList, customerGroup: mappingList, price: mappingList,
+    }).optional(),
+    jobs: z.strictObject({
+        products: z.boolean().optional(), images: z.boolean().optional(), orders: z.boolean().optional(),
+        stocks: z.boolean().optional(), prices: z.boolean().optional(), referenceData: z.boolean().optional(),
+    }).optional(),
+});
+
+async function call(path, body) {
+    try {
+        const headers = { Authorization: "Bearer " + token, Accept: "application/json" };
+        const options = { headers, redirect: "error", signal: AbortSignal.timeout(15000) };
+        if (body !== undefined) {
+            options.method = "POST";
+            headers["Content-Type"] = "application/json";
+            options.body = JSON.stringify(body);
+        }
+        const response = await fetch(new URL(path, apiRoot), options);
+        const data = await response.json().catch(() => null);
+        const result = response.ok && data && typeof data === "object" ? data : {
+            status: response.status,
+            error: typeof data?.error === "string" && /^[a-z_]{1,60}$/.test(data.error) ? data.error : "request_failed",
+            ...(typeof data?.field === "string" && /^[a-zA-Z_]{1,60}$/.test(data.field) ? { field: data.field } : {}),
+        };
+        return {
+            content: [{ type: "text", text: JSON.stringify(result) }],
+            structuredContent: result,
+            isError: !response.ok || data === null,
+        };
+    } catch {
+        return { isError: true, content: [{ type: "text", text: "PlentyONE did not return a usable response." }] };
+    }
+}
+
+server.registerTool("setup_preview", {
+    description: "Validate a proposed configuration without saving it or connecting to Shopware.",
+    inputSchema: { configuration },
+    annotations: { readOnlyHint: true },
+}, input => call("setup/preview", input.configuration));
+
+server.registerTool("setup_save_draft", {
+    description: "Save a revision of a configuration draft. This action does not activate a connection.",
+    inputSchema: { configuration },
+    annotations: { destructiveHint: false, idempotentHint: true },
+}, input => call("setup/drafts", input.configuration));
+
+server.registerTool("setup_get_draft", {
+    description: "Read a saved configuration draft by its revision.",
+    inputSchema: { revision: z.string().regex(/^[a-f0-9]{64}$/) },
+    annotations: { readOnlyHint: true },
+}, input => call("setup/drafts/" + input.revision));
+
+server.registerTool("setup_list_drafts", {
+    description: "List draft revisions, optionally for a specific connection.",
+    inputSchema: { connectionKey: key.optional(), page: z.number().int().min(1).max(10000).optional() },
+    annotations: { readOnlyHint: true },
+}, ({ connectionKey, page }) => {
+    const query = new URLSearchParams({ page: String(page ?? 1) });
+    if (connectionKey) query.set("connectionKey", connectionKey);
+    return call("setup/drafts?" + query);
+});
+
+await server.connect(new StdioServerTransport());

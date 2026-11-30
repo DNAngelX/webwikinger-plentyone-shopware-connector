@@ -1,0 +1,28 @@
+<?php
+
+// SPDX-License-Identifier: GPL-3.0-only
+
+namespace WebwikingerShopware\Providers;
+
+use Plenty\Plugin\RouteServiceProvider;
+use Plenty\Plugin\Routing\ApiRouter;
+
+class ConnectorRouteServiceProvider extends RouteServiceProvider
+{
+    public function map(ApiRouter $apiRouter): void
+    {
+        $apiRouter->version(
+            ['v1'],
+            ['namespace' => 'WebwikingerShopware\\Controllers', 'middleware' => 'oauth'],
+            function ($router) {
+                $base = 'webwikinger-shopware/v1';
+                $router->get($base . '/health', 'SetupController@health');
+                $router->post($base . '/setup/preview', 'SetupController@preview');
+                $router->get($base . '/setup/drafts', 'SetupController@listDrafts');
+                $router->post($base . '/setup/drafts', 'SetupController@saveDraft');
+                $router->get($base . '/setup/drafts/{revision}', 'SetupController@draft')
+                    ->where('revision', '[0-9a-f]{64}');
+            }
+        );
+    }
+}
