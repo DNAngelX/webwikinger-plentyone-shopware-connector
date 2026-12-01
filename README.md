@@ -288,6 +288,45 @@ Reuse that key to recover the existing request after a missing response.
 release or a pause and resume invalidates the previously queued revision.
 A worker claims a renewable lease and must still hold it before writing.
 
+### Run the job scheduler
+
+Open **Automatisierung** for a saved connection. Set an interval in minutes
+for products, prices and stock, images or orders. The first recurring start
+is due after one interval. A manual start is eligible on the next poll and
+resets the cadence when the job has an interval. Pausing an interval leaves
+manual starts available. Pausing the connection or changing its released
+revision invalidates work bound to the previous release.
+
+Run `node relay/run-automation.mjs --apply` periodically with the same PlentyONE
+and Shopware connection credentials as the other relay commands. One invocation
+claims one due job and links its result to the corresponding run report.
+When no regular job is due, it checks for a queued catalogue retry. The product
+schedule handles products only. The image schedule handles media and uses the
+image journal. For orders, the worker requires both `PLENTY_SCHEDULE_ORDER_WRITES=1`
+and `PLENTY_ORDER_JOURNAL`. It processes only the sales channels in the
+released configuration.
+
+The Linux templates in `ops/systemd` poll once a minute after the previous invocation.
+Install the checkout at `/opt/webwikinger-plentyone-shopware-connector` or adjust
+`WorkingDirectory`, and install the two units in `/etc/systemd/system`. Use a
+service account named `webwikinger-shopware` and provide Node.js 22.13 or more
+recent where image or order journals use `node:sqlite`. Put connection-specific
+settings in `/etc/webwikinger-shopware/<connection-key>.env` with restricted access.
+The service provides the connection key and an image-journal path.
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now 'webwikinger-shopware@<connection-key>.timer'
+systemctl status 'webwikinger-shopware@<connection-key>.timer'
+```
+
+In REST and MCP, read the current job `version` and send it as `expectedVersion`
+when configuring an interval or scheduling a manual start. For the latter,
+reuse the same `requestKey` if a response was lost. MCP exposes
+`automation_status`, `automation_configure` and `automation_start`. The
+automation screen shows the last relay contact, next due time and per-job
+outcomes.
+
 Release or pause the saved configuration in the UI, through REST or over
 MCP. Scheduled invocations can use `--apply --require-active` to check the
 released revision before starting. Pausing blocks new guarded runs. Use the

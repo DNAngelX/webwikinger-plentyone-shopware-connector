@@ -35,7 +35,7 @@ class AutomationRepository
     {
         $model = $this->find($key);
         $connection = $this->connections->status($key);
-        $schedule = new AutomationSchedule($model?->schedule ?? []);
+        $schedule = pluginApp(AutomationSchedule::class, ['data' => $model?->schedule ?? []]);
 
         return ['connectionKey' => $key] + $schedule->status($connection, $this->available($connection), time());
     }
@@ -49,7 +49,7 @@ class AutomationRepository
         }
         try {
             $model = $this->find($key);
-            $schedule = new AutomationSchedule($model?->schedule ?? []);
+            $schedule = pluginApp(AutomationSchedule::class, ['data' => $model?->schedule ?? []]);
             $previous = $schedule->data();
             $connection = $this->connections->status($key);
             $now = time();
