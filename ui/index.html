@@ -49,6 +49,15 @@
             <div id="price-context-rows"></div>
             <div class="actions reference-actions"><button type="button" id="add-price-context">Preisregel hinzufügen</button></div>
           </details>
+          <details id="advanced-prices">
+            <summary>Staffel- und Regelpreise</summary>
+            <label><input name="manageAdvancedPrices" type="checkbox"> Staffel- und Regelpreise abgleichen</label>
+            <div id="advanced-price-editor" hidden>
+              <p>Ordne einer Shopware-Regel je Staffel und Währung einen PlentyONE-Verkaufspreis zu. Ein leeres Mengenfeld steht für eine offene obere Grenze. Eine leere Liste entfernt die Preisstaffeln dieses Connectors aus den abgeglichenen Produkten.</p>
+              <div id="advanced-price-rows"></div>
+              <div class="actions reference-actions"><button type="button" id="add-advanced-price">Preisstufe hinzufügen</button></div>
+            </div>
+          </details>
           <details>
             <summary>Produktempfehlungen</summary>
             <label><input name="exportCrossSelling" type="checkbox"> Cross-Selling bei Produktläufen übertragen</label>

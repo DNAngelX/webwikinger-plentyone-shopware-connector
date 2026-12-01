@@ -20,6 +20,11 @@ const addDynamicProperty = document.getElementById('add-dynamic-property');
 const priceContextPanel = document.getElementById('price-contexts');
 const priceContextRows = document.getElementById('price-context-rows');
 const addPriceContext = document.getElementById('add-price-context');
+const advancedPricePanel = document.getElementById('advanced-prices');
+const advancedPriceEditor = document.getElementById('advanced-price-editor');
+const advancedPriceRows = document.getElementById('advanced-price-rows');
+const manageAdvancedPrices = form.elements.namedItem('manageAdvancedPrices');
+const addAdvancedPrice = document.getElementById('add-advanced-price');
 const draftList = document.getElementById('drafts');
 const draftState = document.getElementById('drafts-state');
 const paging = document.querySelector('.pagination');
@@ -96,6 +101,11 @@ function productDetailIssue(code) {
     const [reason, field] = code.split(':');
     if (reason === 'sales_price_missing') return 'PlentyONE hat für ' + field + ' keinen passenden Verkaufspreis. Prüfe die Preisregel und die Preisfreigabe der Variante.';
     if (reason === 'sales_price_lookup_failed') return 'PlentyONE konnte den Verkaufspreis für ' + field + ' nicht ermitteln. Prüfe die Preisregel und wiederhole den Lauf.';
+    if (reason === 'advanced_price_rule_incomplete') return 'Für die Shopware-Regel ' + field + ' fehlen Verkaufspreise in mindestens einer Staffel.';
+    if (reason === 'advanced_price_source_mismatch') return 'Der PlentyONE-Preis ' + field + ' ist für diese Währung nicht eindeutig.';
+    if (code === 'advanced_price_lookup_failed' || code === 'advanced_price_source_invalid') {
+        return 'PlentyONE konnte die Staffelpreise nicht vollständig ermitteln. Prüfe die Verkaufspreis-IDs und wiederhole den Lauf.';
+    }
     if (reason === 'variant_option_unmapped') return 'Dem PlentyONE-Attributwert ' + field + ' fehlt eine Shopware-Variantenoption.';
     if (reason === 'variant_option_mapping_conflict') return 'Mehrere Werte dieser Variante teilen sich dieselbe Shopware-Option. Prüfe die Zuordnung für Attributwert ' + field + '.';
     if (code === 'variant_option_source_missing' || code === 'variant_option_source_invalid') {
@@ -141,6 +151,7 @@ const runLabels = {
 const runDate = new Intl.DateTimeFormat('de-DE', { dateStyle: 'short', timeStyle: 'short' });
 const mappings = Object.fromEntries([...mappingKind.options].map(option => [option.value, []]));
 let priceContexts = [];
+let advancedPrices = [];
 const mappingTitles = {
     channel: ['PlentyONE-Auftragsherkunft', 'Shopware-Verkaufskanal'],
     payment: ['PlentyONE-Zahlungsart', 'Shopware-Zahlungsart'],
@@ -234,6 +245,10 @@ async function api(path, body) {
         if (data.field === 'priceContexts') {
             priceContextPanel.open = true;
             throw new Error('Verwende jede Kombination aus Verkaufskanal, Land und Währung nur einmal. Pro Währungscode ist eine Shopware-Währungs-ID möglich.');
+        }
+        if (data.field === 'advancedPrices') {
+            advancedPricePanel.open = true;
+            throw new Error('Prüfe Mengen, IDs und Währungen. Jede Kombination aus Regel, Staffelgrenze und Währung ist einmal möglich.');
         }
         const field = typeof data.field === 'string' && /^[a-zA-Z_]{1,60}$/.test(data.field)
             ? ' · ' + data.field : '';
@@ -392,6 +407,73 @@ function normalizedPriceContexts(channels) {
     });
 }
 
+const advancedPriceFields = {
+    ruleId: ['Shopware-Regel-ID', 32],
+    quantityEnd: ['Bis Menge', 10],
+    currencyCode: ['Währungscode, z. B. EUR', 3],
+    shopwareCurrencyId: ['Shopware-Währungs-ID', 32],
+    salesPriceId: ['PlentyONE-Verkaufspreis-ID', 10],
+    listPriceId: ['PlentyONE-UVP-ID (optional)', 10],
+};
+
+function showAdvancedPrices() {
+    advancedPriceEditor.hidden = !manageAdvancedPrices.checked;
+    advancedPriceRows.replaceChildren();
+    for (const [index, rule] of advancedPrices.entries()) {
+        const group = document.createElement('fieldset');
+        const legend = document.createElement('legend');
+        legend.textContent = 'Preisstufe ' + (index + 1);
+        const fields = document.createElement('div');
+        fields.className = 'fields';
+        for (const [key, [title, length]] of Object.entries(advancedPriceFields)) {
+            fields.append(dynamicInput(key, title, length, rule));
+        }
+        const actions = document.createElement('div');
+        actions.className = 'actions reference-actions';
+        actions.append(dynamicButton('Preisstufe entfernen', () => {
+            advancedPrices.splice(index, 1);
+            showAdvancedPrices();
+            addAdvancedPrice.focus();
+        }));
+        group.append(legend, fields, actions);
+        advancedPriceRows.append(group);
+    }
+    addAdvancedPrice.disabled = advancedPrices.length >= 100;
+}
+
+manageAdvancedPrices.addEventListener('change', showAdvancedPrices);
+addAdvancedPrice.addEventListener('click', () => {
+    advancedPrices.push(Object.fromEntries(Object.keys(advancedPriceFields).map(key => [key, ''])));
+    showAdvancedPrices();
+    advancedPriceRows.lastElementChild.querySelector('input').focus();
+});
+
+function normalizedAdvancedPrices() {
+    const uuid = /^[a-f0-9]{32}$/;
+    const positive = (text, max) => /^[1-9][0-9]{0,9}$/.test(text) && Number(text) <= max;
+    return advancedPrices.map((row, index) => {
+        const { ruleId, quantityEnd, currencyCode, shopwareCurrencyId, salesPriceId, listPriceId } =
+            Object.fromEntries(Object.entries(row).map(([key, value]) => [key, String(value ?? '').trim()]));
+        const code = currencyCode.toUpperCase();
+        const fields = {
+            ruleId: uuid.test(ruleId),
+            quantityEnd: quantityEnd === '' || positive(quantityEnd, 2147483646),
+            currencyCode: /^[A-Z]{3}$/.test(code),
+            shopwareCurrencyId: uuid.test(shopwareCurrencyId),
+            salesPriceId: positive(salesPriceId, 2147483647),
+            listPriceId: listPriceId === '' || positive(listPriceId, 2147483647),
+        };
+        const invalid = Object.keys(fields).find(key => !fields[key]);
+        if (invalid) {
+            advancedPricePanel.open = true;
+            advancedPriceRows.children[index].querySelector('[data-field=' + invalid + ']').focus();
+            throw new Error('Prüfe die markierte Angabe in der Preisstufe.');
+        }
+        return { ruleId, quantityEnd: quantityEnd ? Number(quantityEnd) : null, currencyCode: code,
+            shopwareCurrencyId, salesPriceId: Number(salesPriceId), listPriceId: listPriceId ? Number(listPriceId) : null };
+    });
+}
+
 function showDynamicProperties() {
     dynamicPropertyRules.replaceChildren();
     for (const [index, rule] of dynamicProperties.entries()) {
@@ -513,6 +595,7 @@ function configuration() {
         catalogueId: fields.get('catalogueId') || null,
         priceCurrencyId: fields.get('priceCurrencyId') || null,
         ...(priceContexts.length ? { priceContexts: normalizedPriceContexts(channel) } : {}),
+        ...(fields.has('manageAdvancedPrices') ? { advancedPrices: normalizedAdvancedPrices() } : {}),
         ...(fields.has('exportCrossSelling') ? { exportCrossSelling: true } : {}),
         channelAssignments: channel.map(row => ({ plentyReferrerId: Number(row.plentyId), shopwareSalesChannelId: row.shopwareId })),
         mappings: typedMappings,
@@ -596,8 +679,10 @@ function refreshMaintenanceConnection(key, status) {
     form.reset();
     for (const kind of Object.keys(mappings)) mappings[kind] = [];
     priceContexts = [];
+    advancedPrices = [];
     dynamicProperties = [];
     showPriceContexts();
+    showAdvancedPrices();
     showDynamicProperties();
     showMappings();
     showTransportOptions();
@@ -671,6 +756,9 @@ async function openDraft(revision) {
         showMappings();
         priceContexts = structuredClone(config.priceContexts ?? []);
         showPriceContexts();
+        manageAdvancedPrices.checked = Array.isArray(config.advancedPrices);
+        advancedPrices = structuredClone(config.advancedPrices ?? []);
+        showAdvancedPrices();
         dynamicProperties = structuredClone(config.dynamicProperties ?? []);
         showDynamicProperties();
         showReport(report, 'Entwurf geladen', true);

@@ -51,6 +51,14 @@ const configuration = z.strictObject({
         currencyCode: z.string().regex(/^[A-Z]{3}$/),
         shopwareCurrencyId: shopwareId,
     })).max(25).optional(),
+    advancedPrices: z.array(z.strictObject({
+        ruleId: shopwareId,
+        quantityEnd: z.number().int().min(1).max(2147483646).nullable(),
+        currencyCode: z.string().regex(/^[A-Z]{3}$/),
+        shopwareCurrencyId: shopwareId,
+        salesPriceId: z.number().int().min(1).max(2147483647),
+        listPriceId: z.number().int().min(1).max(2147483647).nullable().optional(),
+    })).max(100).optional(),
     exportCrossSelling: z.boolean().optional(),
     channelAssignments: z.array(z.strictObject({
         shopwareSalesChannelId: key,

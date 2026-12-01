@@ -320,7 +320,7 @@
                     "items": {
                       "type": "object",
                       "properties": {
-                        "kind": {"enum": ["salesChannel", "payment", "shipping", "tax", "mediaFolder", "customerGroup", "currency", "product", "manufacturer", "deliveryTime", "unit", "category", "propertyOption", "propertyGroup", "tag"]},
+                        "kind": {"enum": ["salesChannel", "payment", "shipping", "tax", "mediaFolder", "customerGroup", "currency", "rule", "product", "manufacturer", "deliveryTime", "unit", "category", "propertyOption", "propertyGroup", "tag"]},
                         "id": {"type": "string", "pattern": "^[a-f0-9]{32}$"}
                       },
                       "required": ["kind", "id"]
@@ -1433,6 +1433,7 @@
                     "nextPage": { "type": ["integer", "null"], "minimum": 1 },
                     "targeted": { "type": "array", "items": { "type": "integer", "minimum": 1 } },
                     "priceSource": { "const": "contextual", "description": "PlentyONE resolved base and list prices using the configured contexts." },
+                    "advancedPriceSource": { "const": "salesPriceIds", "description": "PlentyONE planned rule prices from explicit sale-price IDs for this job." },
                     "variantOptionSource": { "const": "attributes", "description": "Variant options can be resolved from native PlentyONE attribute value mappings." },
                     "exportCrossSelling": { "const": true, "description": "This plan includes Cross-Selling for main variations." },
                     "job": { "const": "price-stock" },
@@ -1490,6 +1491,19 @@
                         "type": "object",
                         "properties": {
                           "attributeOptions": { "const": true, "description": "Options on this variant came from PlentyONE attribute value mappings." },
+                          "advancedPrices": {
+                            "type": "array", "maxItems": 100,
+                            "items": {
+                              "type": "object",
+                              "required": ["ruleId", "quantityStart", "quantityEnd", "price"],
+                              "properties": {
+                                "ruleId": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+                                "quantityStart": {"type": "integer", "minimum": 1},
+                                "quantityEnd": {"type": ["integer", "null"], "minimum": 1},
+                                "price": {"type": "array", "items": {"$ref": "#/components/schemas/ShopwareBasePrice"}}
+                              }
+                            }
+                          },
                           "price": {
                             "description": "Shopware price rows for a full product, or the single mapped price for a price-stock plan.",
                             "oneOf": [
@@ -1646,7 +1660,7 @@
             "items": {
               "type": "object",
               "properties": {
-                "kind": {"enum": ["salesChannel", "payment", "shipping", "tax", "mediaFolder", "customerGroup", "currency", "product", "manufacturer", "deliveryTime", "unit", "category", "propertyOption", "propertyGroup", "tag"]},
+                "kind": {"enum": ["salesChannel", "payment", "shipping", "tax", "mediaFolder", "customerGroup", "currency", "rule", "product", "manufacturer", "deliveryTime", "unit", "category", "propertyOption", "propertyGroup", "tag"]},
                 "id": {"type": "string", "pattern": "^[a-f0-9]{32}$"}
               },
               "required": ["kind", "id"]
@@ -1885,7 +1899,8 @@
               "currencyId": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
               "listPrice": {
                 "oneOf": [{"$ref": "#/components/schemas/ShopwarePriceAmounts"}, {"type": "null"}]
-              }
+              },
+              "regulationPrice": {"$ref": "#/components/schemas/ShopwarePriceAmounts"}
             }
           }
         ]
@@ -1928,6 +1943,22 @@
             "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"
           },
           "priceCurrencyId": { "type": ["string", "null"], "pattern": "^[a-f0-9]{32}$" },
+          "advancedPrices": {
+            "type": "array", "maxItems": 100,
+            "description": "Manage Shopware rule prices by PlentyONE price ID. An explicit empty list clears rows owned by this connection.",
+            "items": {
+              "type": "object", "additionalProperties": false,
+              "required": ["ruleId", "quantityEnd", "currencyCode", "shopwareCurrencyId", "salesPriceId"],
+              "properties": {
+                "ruleId": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+                "quantityEnd": {"type": ["integer", "null"], "minimum": 1, "maximum": 2147483646},
+                "currencyCode": {"type": "string", "pattern": "^[A-Z]{3}$"},
+                "shopwareCurrencyId": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+                "salesPriceId": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+                "listPriceId": {"type": ["integer", "null"], "minimum": 1, "maximum": 2147483647}
+              }
+            }
+          },
           "priceContexts": {
             "type": "array",
             "maxItems": 25,

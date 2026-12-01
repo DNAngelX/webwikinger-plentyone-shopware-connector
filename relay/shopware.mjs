@@ -163,8 +163,25 @@ export class ShopwareAdmin {
     }
 
     async verifyPriceContexts(contexts) {
-        const currencies = new Map(contexts.map(context => [context.shopwareCurrencyId, context.currencyCode]));
         const channels = [...new Set(contexts.map(context => context.shopwareSalesChannelId))];
+        await this.#verifyCurrencyCodes(contexts, 'price_context_shopware_currency_mismatch');
+        if ((await this.missingReferences('salesChannel', channels)).length) {
+            throw new Error('price_context_shopware_channel_missing');
+        }
+    }
+
+    async verifyAdvancedPriceTargets(definitions) {
+        const health = await this.#request('/api/_action/webwikinger-plenty/v1/advanced-prices/status', { allowNotFound: true });
+        if (health?.advancedPrices !== true) throw new Error('advanced_price_companion_required');
+        if (definitions.length === 0) return;
+        const rules = [...new Set(definitions.map(row => row.ruleId))];
+        await this.#verifyCurrencyCodes(definitions, 'advanced_price_shopware_currency_mismatch');
+        if ((await this.missingReferences('rule', rules)).length) throw new Error('advanced_price_shopware_rule_missing');
+    }
+
+    async #verifyCurrencyCodes(definitions, error) {
+        const currencies = new Map(definitions.map(row => [row.shopwareCurrencyId, row.currencyCode]));
+        if (definitions.some(row => currencies.get(row.shopwareCurrencyId) !== row.currencyCode)) throw new Error(error);
         const result = await this.#request('/api/search/currency', {
             method: 'POST',
             data: {
@@ -175,10 +192,7 @@ export class ShopwareAdmin {
         });
         const found = new Map((result?.data ?? []).map(row => [row.id, (row.attributes ?? row).isoCode]));
         if ([...currencies].some(([id, code]) => found.get(id) !== code)) {
-            throw new Error('price_context_shopware_currency_mismatch');
-        }
-        if ((await this.missingReferences('salesChannel', channels)).length) {
-            throw new Error('price_context_shopware_channel_missing');
+            throw new Error(error);
         }
     }
 
@@ -473,6 +487,24 @@ export class ShopwareAdmin {
             throw new Error('catalogue_association_write_unconfirmed');
         }
         return result.groups;
+    }
+
+    async syncAdvancedPrices({ id, productNumber }, scope, rows) {
+        if (!shopwareId.test(id ?? '') || typeof productNumber !== 'string' || Buffer.byteLength(productNumber) > 64
+            || productNumber === '' || !/^[a-f0-9]{64}$/.test(scope ?? '') || !Array.isArray(rows) || rows.length > 100) {
+            throw new Error('advanced_price_input_invalid');
+        }
+        const result = await this.#request('/api/_action/webwikinger-plenty/v1/products/' + id + '/advanced-prices', {
+            method: 'PUT', data: { productNumber, scope, rows },
+        });
+        if (result?.productId !== id || result.scope !== scope || !Array.isArray(result.ids)
+            || result.ids.length !== rows.length || new Set(result.ids).size !== rows.length
+            || result.ids.some(priceId => !shopwareId.test(priceId ?? ''))
+            || !Number.isInteger(result.updated) || result.updated < 0 || result.updated > rows.length
+            || !Number.isInteger(result.removed) || result.removed < 0) {
+            throw new Error('advanced_price_write_unconfirmed');
+        }
+        return result.updated > 0 || result.removed > 0;
     }
 
     async syncCrossSelling({ id, productNumber }, scope, groups) {

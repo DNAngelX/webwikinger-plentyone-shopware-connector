@@ -22,7 +22,7 @@ const domainErrors = {
 };
 const domainKinds = {
     salesChannel: 'Verkaufskanal', payment: 'Zahlungsart', shipping: 'Versandart', tax: 'Steuer',
-    mediaFolder: 'Medienordner', customerGroup: 'Kundengruppe', currency: 'Währung', product: 'Produkt',
+    mediaFolder: 'Medienordner', customerGroup: 'Kundengruppe', currency: 'Währung', rule: 'Preisregel', product: 'Produkt',
     manufacturer: 'Hersteller', deliveryTime: 'Lieferzeit', unit: 'Maßeinheit',
     category: 'Kategorie', propertyOption: 'Eigenschaftsauswahl', propertyGroup: 'Eigenschaftsgruppe', tag: 'Tag',
 };

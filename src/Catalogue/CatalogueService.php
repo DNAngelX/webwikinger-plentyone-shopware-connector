@@ -20,6 +20,7 @@ class CatalogueService
     private CrossSellingSource $crossSelling;
     private ContextualPrices $contextualPrices;
     private VariantOptionSource $variantOptions;
+    private AdvancedPriceSource $advancedPrices;
 
     public function __construct(
         CatalogRepositoryContract $catalogues,
@@ -28,7 +29,8 @@ class CatalogueService
         DynamicPropertySource $dynamicProperties,
         CrossSellingSource $crossSelling,
         ContextualPrices $contextualPrices,
-        VariantOptionSource $variantOptions
+        VariantOptionSource $variantOptions,
+        AdvancedPriceSource $advancedPrices
     ) {
         $this->catalogues = $catalogues;
         $this->exports = $exports;
@@ -37,6 +39,7 @@ class CatalogueService
         $this->crossSelling = $crossSelling;
         $this->contextualPrices = $contextualPrices;
         $this->variantOptions = $variantOptions;
+        $this->advancedPrices = $advancedPrices;
     }
 
     public function preview(
@@ -82,6 +85,10 @@ class CatalogueService
         if ($contextPrices) {
             $rows = $this->contextualPrices->enrich($rows, $configuration, $overrides);
         }
+        $advancedPrices = !$imagesOnly && ($selected === null || $selected['prices']) && isset($configuration['advancedPrices']);
+        if ($advancedPrices) {
+            $rows = $this->advancedPrices->enrich($rows, $configuration['advancedPrices'], $overrides);
+        }
         $variantMappings = array_column($configuration['mappings']['variantOption'] ?? [], 'shopwareId', 'plentyId');
         if (!$priceStock && !$imagesOnly) {
             $rows = $this->variantOptions->enrich($request, $rows, $variantMappings, $overrides);
@@ -93,6 +100,9 @@ class CatalogueService
         $result = ['catalogueId' => $id] + ProductPreview::batch($rows, $taxes, $currencyId, $sourceKey, $overrides, $selected, $references);
         if ($contextPrices) {
             $result['priceSource'] = 'contextual';
+        }
+        if ($advancedPrices) {
+            $result['advancedPriceSource'] = 'salesPriceIds';
         }
         if (!$priceStock && !$imagesOnly && $variantMappings !== []) {
             $result['variantOptionSource'] = 'attributes';
@@ -123,6 +133,7 @@ class CatalogueService
         $references = $this->productReferences($configuration);
         $targets = array_fill_keys($variationIds, true);
         $contextPrices = !$imagesOnly && ($selected === null || $selected['prices']) && !empty($configuration['priceContexts']);
+        $advancedPrices = !$imagesOnly && ($selected === null || $selected['prices']) && isset($configuration['advancedPrices']);
         $variantMappings = array_column($configuration['mappings']['variantOption'] ?? [], 'shopwareId', 'plentyId');
         $entries = [];
         $products = [];
@@ -141,6 +152,9 @@ class CatalogueService
             }
             if ($contextPrices) {
                 $rows = $this->contextualPrices->enrich($rows, $configuration, $overrides, $targets);
+            }
+            if ($advancedPrices) {
+                $rows = $this->advancedPrices->enrich($rows, $configuration['advancedPrices'], $overrides, $targets);
             }
             if (!$priceStock && !$imagesOnly) {
                 $rows = $this->variantOptions->enrich($request, $rows, $variantMappings, $overrides, $targets);
@@ -214,6 +228,9 @@ class CatalogueService
         $result['products'] = array_merge($result['products'], $variants);
         if ($contextPrices) {
             $result['priceSource'] = 'contextual';
+        }
+        if ($advancedPrices) {
+            $result['advancedPriceSource'] = 'salesPriceIds';
         }
         if (!$priceStock && !$imagesOnly && $variantMappings !== []) {
             $result['variantOptionSource'] = 'attributes';

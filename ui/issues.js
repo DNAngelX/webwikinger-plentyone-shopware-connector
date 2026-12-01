@@ -66,6 +66,10 @@ const issueMessages = {
     price_context_shopware_channel_missing: 'Der Verkaufskanal der Preisregel fehlt in Shopware. Prüfe die Kanalzuordnung.',
     product_price_write_mismatch: 'Shopware meldet nach dem Schreibvorgang einen abweichenden Preis. Prüfe die Produktpreise in Shopware.',
     price_stock_write_not_confirmed: 'Shopware hat die aktualisierten Preise oder Bestände nicht bestätigt. Prüfe das Produkt und wiederhole den Lauf.',
+    advanced_price_shopware_currency_mismatch: 'Die Shopware-Währungs-ID der Preisstaffel gehört nicht zum gewählten Währungscode.',
+    advanced_price_shopware_rule_missing: 'Die Regel der Preisstaffel fehlt in Shopware. Prüfe die Zuordnung.',
+    advanced_price_companion_required: 'Aktualisiere das Shopware-Gegenstück, damit es Staffelpreise abgleichen kann.',
+    advanced_price_write_unconfirmed: 'Shopware hat die Preisstaffeln nicht bestätigt. Prüfe das Produkt und wiederhole den Lauf.',
     variant_option_current_state_invalid: 'Die vorhandene Shopware-Variante gehört zu einem anderen Hauptartikel oder ihre Optionen sind nicht lesbar.',
     mapped_variant_option_conflict: 'Die manuell zugeordnete Shopware-Variante verwendet andere Optionen. Prüfe die Zielvariante oder korrigiere die Zuordnung.',
     variant_option_shopware_target_missing: 'Eine zugeordnete Variantenoption fehlt in Shopware. Prüfe die Zuordnung.',
@@ -122,6 +126,9 @@ function issueExplanation(code) {
     if (productDetails) return productDetails;
     const crossSelling = crossSellingIssue(code);
     if (crossSelling) return crossSelling;
+    if (code.endsWith(':advanced_price_manual_conflict')) return 'Eine manuell gepflegte Preisstaffel überschneidet sich mit der geplanten Staffel. Prüfe die Regel und die Mengenbereiche.';
+    if (code.endsWith(':advanced_price_scope_conflict')) return 'Eine andere Verbindung verwaltet eine überschneidende Preisstaffel für dieses Produkt.';
+    if (code.endsWith(':advanced_price_product_mismatch')) return 'Die Artikelnummer stimmt in Shopware nicht mit dem Staffelpreis-Ziel überein.';
     if (code === 'dynamic_property_option_ambiguous' || code === 'dynamic_property_option_conflict') {
         return 'Ein Eigenschaftswert ist in der Shopware-Gruppe nicht eindeutig. Wähle die gewünschte Option in der Wertzuordnung.';
     }

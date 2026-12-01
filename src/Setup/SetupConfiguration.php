@@ -15,7 +15,8 @@ final class SetupConfiguration
     public static function normalize(array $input): array
     {
         $allowed = ['connectionKey', 'label', 'shopwareUrl', 'transport', 'plentyClientId', 'catalogueId',
-            'channelAssignments', 'mappings', 'jobs', 'productOverrides', 'orderImport', 'priceCurrencyId', 'dynamicProperties', 'exportCrossSelling', 'priceContexts'];
+            'channelAssignments', 'mappings', 'jobs', 'productOverrides', 'orderImport', 'priceCurrencyId',
+            'dynamicProperties', 'exportCrossSelling', 'priceContexts', 'advancedPrices'];
         self::assertKeys($input, $allowed);
         $transport = $input['transport'] ?? 'direct';
         if (!in_array($transport, ['direct', 'lanRelay'], true)) {
@@ -61,6 +62,9 @@ final class SetupConfiguration
         $contexts = self::priceContexts($input['priceContexts'] ?? [], $configuration['channelAssignments']);
         if ($contexts !== []) {
             $configuration['priceContexts'] = $contexts;
+        }
+        if (array_key_exists('advancedPrices', $input)) {
+            $configuration['advancedPrices'] = AdvancedPriceConfiguration::normalize($input['advancedPrices']);
         }
 
         return $configuration;

@@ -164,6 +164,8 @@ try {
     const query = new URLSearchParams();
     const priceContexts = draft.configuration.priceContexts ?? [];
     const contextual = priceContexts.length > 0 && !imagesOnly && (!priceStock || jobs.prices);
+    const advancedPrices = draft.configuration.advancedPrices;
+    const advanced = Array.isArray(advancedPrices) && !imagesOnly && (!priceStock || jobs.prices);
     if (!priceStock && !imagesOnly && !contextual) {
         const currency = required('SHOPWARE_CURRENCY_ID');
         if (!shopwareId.test(currency)) throw new Error('invalid_SHOPWARE_CURRENCY_ID');
@@ -175,7 +177,8 @@ try {
     if (priceStock) query.set('job', 'price-stock');
     const exportCrossSelling = draft.configuration.exportCrossSelling === true;
     const nativeOptions = draft.configuration.mappings?.variantOption?.length > 0;
-    if (imagesOnly && (draft.configuration.dynamicProperties?.length || exportCrossSelling || priceContexts.length || nativeOptions)) {
+    if (imagesOnly && (draft.configuration.dynamicProperties?.length || exportCrossSelling || priceContexts.length
+        || nativeOptions || Array.isArray(advancedPrices))) {
         query.set('job', 'images');
     }
     if (targeted) query.set('variationIds', variationIds.join(','));
@@ -185,6 +188,7 @@ try {
         ...(!priceStock && !imagesOnly && exportCrossSelling ? [['exportCrossSelling', true, 'cross_selling_source_unavailable']] : []),
         ...(!priceStock && !imagesOnly && nativeOptions ? [['variantOptionSource', 'attributes', 'variant_option_source_unavailable']] : []),
         ...(contextual ? [['priceSource', 'contextual', 'contextual_prices_source_unavailable']] : []),
+        ...(advanced ? [['advancedPriceSource', 'salesPriceIds', 'advanced_price_source_unavailable']] : []),
     ];
     let preview;
     for (let attempt = 0; ; attempt++) {
@@ -206,7 +210,11 @@ try {
             throw new Error('contextual_prices_source_unavailable');
         }
     }
-    if (apply && (contextual || (!priceStock && !imagesOnly && (exportCrossSelling
+    if (advanced && (preview.products.length !== preview.validCount
+        || preview.products.some(product => !Array.isArray(product.advancedPrices)))) {
+        throw new Error('advanced_price_source_unavailable');
+    }
+    if (apply && (contextual || advanced || (!priceStock && !imagesOnly && (exportCrossSelling
         || preview.products.some(product => Object.hasOwn(product, 'catalogueAssociations')))))) {
         guard = true;
         await beforeWrite();
@@ -288,6 +296,7 @@ try {
                 const shopware = new ShopwareAdmin(shopwareBase, token, connection);
                 await assertShopwareInstallation(shopware, connectionState?.targetIdentity);
                 if (contextual) await shopware.verifyPriceContexts(priceContexts);
+                if (advanced) await shopware.verifyAdvancedPriceTargets(advancedPrices);
                 return shopware;
             });
         for (const id of targets) {
@@ -308,12 +317,19 @@ try {
                         || (jobs.prices && !contextual && product.price?.currencyId !== draft.configuration.priceCurrencyId)) {
                         throw new Error('unexpected_price_stock_fields');
                     }
-                    summary.confirmed.push(await shopware.updatePriceStock(product));
+                    const saved = await shopware.updatePriceStock(product);
+                    if (advanced) {
+                        await beforeWrite();
+                        const changed = await shopware.syncAdvancedPrices(saved, associationScope, product.advancedPrices);
+                        saved.changed = saved.changed || changed;
+                    }
+                    summary.confirmed.push(saved);
                 } else if (imagesOnly) {
                     await shopware.confirmImageProduct(id, productNumber);
                     summary.confirmed.push({ id, productNumber });
                 } else {
-                    const { catalogueAssociations, dynamicPropertyOptions, crossSelling, attributeOptions, ...shopwareProduct } = product;
+                    const { catalogueAssociations, dynamicPropertyOptions, crossSelling, attributeOptions, advancedPrices: priceTiers,
+                        ...shopwareProduct } = product;
                     if (nativeOptions && mappedIds.has(product.id)) delete shopwareProduct.configuratorSettings;
                     if (dynamicPropertyOptions !== undefined && (!Array.isArray(dynamicPropertyOptions)
                         || dynamicPropertyOptions.length > 100 || !Array.isArray(catalogueAssociations?.propertyOption))) {
@@ -324,6 +340,10 @@ try {
                         contextualPrices: contextual,
                         attributeOptions: nativeOptions && attributeOptions === true,
                     });
+                    if (advanced) {
+                        await beforeWrite();
+                        await shopware.syncAdvancedPrices(saved, associationScope, priceTiers);
+                    }
                     if (catalogueAssociations !== undefined) {
                         if (dynamicPropertyOptions?.length) {
                             const options = new Set(catalogueAssociations.propertyOption);

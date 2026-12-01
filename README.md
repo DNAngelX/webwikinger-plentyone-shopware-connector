@@ -504,8 +504,25 @@ The full product run and the price-only run use these rules when present.
 The rules replace the mapped gross and net price fields for those runs and
 remove the need for `SHOPWARE_CURRENCY_ID` in the full product run. Use the
 Shopware system currency when creating a product that requires a base price.
-This feature writes the base prices per currency. Quantity tiers and
-Shopware rule-based pricing have their own data model.
+
+### Transfer rule prices and quantity tiers
+
+Use the **Staffel- und Regelpreise** section and activate the price schedule
+for this connection. The REST and MCP configuration key is `advancedPrices`.
+Each entry pairs a Shopware `ruleId` and currency with a PlentyONE
+`salesPriceId` and an optional `listPriceId`. Set `quantityEnd` for each
+tier, or use `null` for an open upper bound. The first tier starts at one.
+Prices assigned to the same rule and quantity range can cover several
+currencies. Review the catalogue preview before releasing the draft.
+
+The full product run and the price job transfer the resulting Shopware
+advanced prices. A partial set of PlentyONE prices for a rule is reported
+for the product so it can be reviewed before writing. The Shopware
+companion 0.1.8 confirms each managed schedule by reading it after the
+write. Overlapping manual or externally managed prices are reported as
+conflicts. An enabled empty schedule removes the connection's own tiers
+from products included in the run. Disable the option to leave schedules
+as they currently are.
 
 ## Migrate saved settings from the previous connector
 

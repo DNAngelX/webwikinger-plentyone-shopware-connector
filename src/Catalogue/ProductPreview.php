@@ -51,6 +51,9 @@ final class ProductPreview
                 || !self::nonNegativeNumber($row['priceNet'] ?? null)) {
                 $issues[] = 'valid_price_required';
             }
+            if (isset($row['_advancedPrices']['issue'])) {
+                $issues[] = $row['_advancedPrices']['issue'];
+            }
         }
         $stock = $row['stock'] ?? null;
         if (($priceStock === null || $priceStock['stocks']) && self::stockValue($stock, $priceStock !== null) === null) {
@@ -116,6 +119,9 @@ final class ProductPreview
         ];
         if (is_string($row['ean'] ?? null) && trim($row['ean']) !== '') {
             $product['ean'] = trim($row['ean']);
+        }
+        if (isset($row['_advancedPrices']['rows'])) {
+            $product['advancedPrices'] = $row['_advancedPrices']['rows'];
         }
         if ($product['parentId'] !== null) {
             $product['options'] = array_map(static fn (string $id): array => ['id' => $id], self::rowOptions($row));
@@ -207,6 +213,9 @@ final class ProductPreview
                     $product += $contextPrices === null
                         ? ['price' => self::price($row, $currencyId)]
                         : ['prices' => $contextPrices];
+                    if (isset($row['_advancedPrices']['rows'])) {
+                        $product['advancedPrices'] = $row['_advancedPrices']['rows'];
+                    }
                 }
                 $products[] = $product;
                 continue;

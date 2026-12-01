@@ -15,6 +15,8 @@ namespace Plenty\Modules\Item\SalesPrice\Models {
     class SalesPriceSearchResponse
     {
         public int $salesPriceId = 1;
+        public ?float $lowestPrice = null;
+        public ?float $lowestPriceNet = null;
         public function __construct(public $price, public $priceNet, public string $currency) {}
     }
 }
