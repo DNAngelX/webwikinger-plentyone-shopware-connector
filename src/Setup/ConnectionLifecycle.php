@@ -22,8 +22,9 @@ class ConnectionLifecycle
     public const SHIPMENTS = 'shipment-exports';
     public const PRODUCT_MAPPINGS = 'product-mappings';
     public const CATALOGUES = 'catalogue-setup';
+    public const IMAGE_QUEUE = 'image-queue';
     public const MAINTENANCE_LOCKS = [self::CATALOGUES, self::STATE, self::DRAFTS, self::ISSUES, self::RUNS, self::RETRIES, self::AUTOMATION,
-        self::SHIPMENTS, self::PRODUCT_MAPPINGS];
+        self::SHIPMENTS, self::PRODUCT_MAPPINGS, self::IMAGE_QUEUE];
 
     private DataBase $database;
     private CachingRepository $cache;

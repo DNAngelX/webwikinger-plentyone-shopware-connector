@@ -9,6 +9,7 @@ use WebwikingerShopware\Models\AutomationState;
 use WebwikingerShopware\Models\CatalogueIssue;
 use WebwikingerShopware\Models\CatalogueIssueReceipt;
 use WebwikingerShopware\Models\CatalogueRetry;
+use WebwikingerShopware\Models\ImageQueueProduct;
 use WebwikingerShopware\Models\LegacyOrderReference;
 use WebwikingerShopware\Models\OrderDocumentExport;
 use WebwikingerShopware\Models\OrderStatusExport;
@@ -27,6 +28,7 @@ final class CleanupSelection
             'productMappingSets' => ProductMappingSet::class, 'productMappingBlocks' => ProductMappingBlock::class],
         'retryQueue' => ['retries' => CatalogueRetry::class, 'shipments' => ShipmentExport::class,
             'orderStatuses' => OrderStatusExport::class, 'orderDocuments' => OrderDocumentExport::class],
+        'imageQueue' => ['imageQueue' => ImageQueueProduct::class],
         'runHistory' => ['runs' => SyncRun::class],
     ];
 

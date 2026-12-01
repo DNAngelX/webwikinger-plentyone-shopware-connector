@@ -40,7 +40,7 @@ async function apply(retry, token, leaseKey) {
     }
     const runId = hash.test(response.runId ?? '') ? response.runId : null;
     const interruption = response.diagnostics?.failed ? 'catalogue_diagnostic_reporting_failed'
-        : runId === null ? 'catalogue_retry_report_unavailable' : null;
+        : response.imageQueue?.failed ? 'image_queue_reporting_failed' : runId === null ? 'catalogue_retry_report_unavailable' : null;
     return { runId, interruption, outcomes: response.outcomes };
 }
 

@@ -415,6 +415,12 @@ async function api(path, body) {
         if (data.error === 'catalogue_variation_source_unavailable') {
             throw new Error('Die PlentyONE-Varianten konnten nicht gelesen werden. Lade die Katalogseite erneut.');
         }
+        if (data.error === 'image_queue_revision_changed') {
+            throw new Error('Die freigegebene Verbindung hat sich geändert. Lade die Bilderwarteschlange erneut.');
+        }
+        if (data.error === 'image_queue_targets_unavailable') {
+            throw new Error('Für die Variante liegt keine offene Bildarbeit mehr vor. Lade die Liste erneut.');
+        }
         if (data.error === 'product_mapping_set_missing' || data.field === 'product_mapping_set_missing') {
             throw new Error('Diese Produktzuordnungsliste wurde für die Verbindung nicht gefunden.');
         }
@@ -1518,6 +1524,7 @@ function showReport(report, message, saved = false) {
     catalogueResults.hidden = true;
     runConnection = saved ? report.configuration?.connectionKey ?? null : null;
     showIssuesConnection(runConnection);
+    showImageQueueConnection(runConnection);
     showAutomationConnection(runConnection);
     showDomainConnection(runConnection);
     suggestMaintenanceConnection(runConnection);
@@ -1572,6 +1579,7 @@ function refreshMaintenanceConnection(key, status) {
     showAutomationConnection(null);
     showDomainConnection(null);
     showIssuesConnection(null);
+    showImageQueueConnection(null);
     form.reset();
     productMappingSearch.value = '';
     resetProductMappingList();

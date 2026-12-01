@@ -30,6 +30,7 @@ const maintenanceLabels = {
     drafts: 'Entwürfe mit Zuordnungen', retries: 'Wiederholungen', shipments: 'Versandmeldungen', runs: 'Laufprotokolle',
     orderStatuses: 'Statusmeldungen',
     orderDocuments: 'Belegübertragungen',
+    imageQueue: 'Bilderwarteschlange',
     legacyOrderReferences: 'Migrierte Bestellreferenzen',
     productMappingSets: 'Produktzuordnungslisten',
     productMappingBlocks: 'Blöcke in Produktzuordnungslisten',

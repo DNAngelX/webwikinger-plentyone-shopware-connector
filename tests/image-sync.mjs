@@ -120,8 +120,9 @@ try {
     const lostResponse = await run([newImage(1)]);
     assert.equal(lostResponse.failed[0].code, 'interruption_after_attachment');
     assert.equal(assignments.size, 2);
-    assert.deepEqual(journal.list(plenty, shop, connection, 1).entries.map(row => row.state), ['ready']);
+    assert.deepEqual(journal.list(plenty, shop, connection, 1).entries.map(row => row.state), ['failed']);
     assert.equal(journal.list(plenty, shop, connection, 1).entries[0].error, 'interruption_after_attachment');
+    assert.deepEqual(journal.queueEntries(scope), [{ imageId: 1, state: 'failed', error: 'interruption_after_attachment' }]);
 
     journal.close();
     journal = new ImageJournal(db);

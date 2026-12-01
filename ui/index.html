@@ -7,6 +7,7 @@
   <title>Shopware · Webwikinger</title>
   <link rel="stylesheet" href="style.css">
   <script src="issues.js" defer></script>
+  <script src="image-queue.js" defer></script>
   <script src="automation.js" defer></script>
   <script src="domain-change.js" defer></script>
   <script src="cleanup.js" defer></script>
@@ -466,6 +467,31 @@
           <ul id="issue-retry-rows" class="issue-retry-list"></ul>
         </details>
       </section>
+      <section id="image-queue" class="panel catalogue" aria-labelledby="image-queue-heading" hidden>
+        <h2 id="image-queue-heading">Bilderwarteschlange</h2>
+        <form id="image-queue-filters" class="fields">
+          <label>Varianten-ID<input name="variationId" type="number" min="1" step="1" max="9007199254740991"></label>
+          <label>Bildstatus<select name="status">
+            <option value="">Alle</option><option value="waiting_for_product">Wartet auf Produkt</option>
+            <option value="ready">Bereit</option><option value="failed">Fehlgeschlagen</option>
+            <option value="confirmed">Bestätigt</option><option value="detach_ready">Zuordnung wird entfernt</option>
+          </select></label>
+          <button type="submit">Bilder anzeigen</button>
+        </form>
+        <p id="image-queue-status" role="status"></p>
+        <div id="image-queue-results" hidden>
+          <div class="table-scroll">
+            <table aria-labelledby="image-queue-heading">
+              <thead><tr><th scope="col">Artikelnummer</th><th scope="col">Variante und Shopware-ID</th><th scope="col">Bilder</th><th scope="col">Aktionen</th></tr></thead>
+              <tbody id="image-queue-rows"></tbody>
+            </table>
+          </div>
+          <nav class="pagination" aria-label="Seiten der Bilderwarteschlange">
+            <button type="button" id="image-queue-prev" disabled>Zurück</button>
+            <button type="button" id="image-queue-next" disabled>Weiter</button>
+          </nav>
+        </div>
+      </section>
       <section id="connection-maintenance" class="panel connection-state" aria-labelledby="maintenance-heading">
         <h2 id="maintenance-heading">Verbindung und Connector-Daten verwalten</h2>
         <form id="maintenance-lookup">
@@ -485,6 +511,7 @@
                 <label><input type="checkbox" name="groups" value="configuration"> Entwürfe, Zuordnungen und Zeitpläne</label>
                 <label><input type="checkbox" name="groups" value="catalogueErrors"> Katalogfehler und zugeordnete Empfangsbelege</label>
                 <label><input type="checkbox" name="groups" value="retryQueue"> Vorgemerkte und verarbeitete Wiederholungen</label>
+                <label><input type="checkbox" name="groups" value="imageQueue"> Gemeldeter Bildstatus</label>
                 <label><input type="checkbox" name="groups" value="runHistory"> Laufhistorie</label>
               </div>
             </fieldset>

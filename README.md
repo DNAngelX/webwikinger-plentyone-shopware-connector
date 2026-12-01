@@ -603,10 +603,23 @@ PlentyONE image response cannot remove an existing assignment.
 Run `node relay/run-released.mjs --apply --images-only` for a separate media
 run against the active draft. This mode requires the same journal and can
 process a pending list without rewriting product fields. To inspect waiting,
-ready, confirmed or pending-detachment entries, run
+ready, failed, confirmed or pending-detachment entries, run
 `node relay/image-queue.mjs [--page=N]` with the same PlentyONE and Shopware
-origins and connection key. The queue is stored on the relay and does not
-include image URLs in the command output.
+origins and connection key.
+
+On PlentyONE 0.2.88 or later, the relay also reports the image IDs and states
+from the durable journal after each processed catalogue page. Under
+**Bilderwarteschlange**, filter by variant or state and open any associated
+catalogue errors. The last report time shows when the image job observed the
+current released revision. **Bilder erneut einplanen** starts the existing
+image-only retry for the selected variant. The job still verifies the
+Shopware product and its article number before downloading anything. REST
+offers `GET /connections/{connectionKey}/image-queue` and
+`POST /connections/{connectionKey}/image-queue/retries`. MCP offers
+`image_queue_list` and `image_queue_retry`. The report contains IDs, states
+and error codes. Source URLs and attachment ownership stay in the relay
+journal. **Gemeldeter Bildstatus** removes the published view during
+connection cleanup.
 
 After confirming the desired images, the relay detaches obsolete assignments
 whose ownership it recorded. It preserves manually assigned covers and

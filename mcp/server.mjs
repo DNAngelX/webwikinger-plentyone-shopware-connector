@@ -52,6 +52,21 @@ const issueSelection = {
     filters: issueFilters.optional(),
     ids: z.array(issueId).min(1).max(500).optional(),
 };
+
+server.registerTool('image_queue_list', {
+    description: 'Read the latest image journal observations for a connection, optionally filtered by variant and image state.',
+    inputSchema: { connectionKey: key, page: z.number().int().min(1).max(10000).optional(), variationId: z.number().int().positive().optional(),
+        status: z.enum(['waiting_for_product', 'ready', 'failed', 'confirmed', 'detach_ready']).optional() },
+    annotations: { readOnlyHint: true },
+}, ({ connectionKey, ...filters }) => call('connections/' + encodeURIComponent(connectionKey) + '/image-queue?'
+    + new URLSearchParams(Object.entries(filters))));
+
+server.registerTool('image_queue_retry', {
+    description: 'Schedule the supported image job for selected variants with pending or failed image work.',
+    inputSchema: { connectionKey: key, revision: issueId, requestKey: shopwareId,
+        variationIds: z.array(z.number().int().positive()).min(1).max(25) },
+    annotations: { destructiveHint: false, idempotentHint: true },
+}, ({ connectionKey, ...input }) => call('connections/' + encodeURIComponent(connectionKey) + '/image-queue/retries', input));
 const configuration = z.strictObject({
     connectionKey: key,
     label: z.string().trim().min(1).max(120),
@@ -497,7 +512,7 @@ server.registerTool("connection_detach_or_restore", {
 server.registerTool("connection_cleanup_preview", {
     description: "Count the selected PlentyONE connector records on a detached connection and create a cleanup plan.",
     inputSchema: { connectionKey: key, expectedStateVersion: issueId,
-        groups: z.array(z.enum(['configuration', 'catalogueErrors', 'retryQueue', 'runHistory'])).min(1).max(4) },
+        groups: z.array(z.enum(['configuration', 'catalogueErrors', 'retryQueue', 'runHistory', 'imageQueue'])).min(1).max(5) },
     annotations: { destructiveHint: false, idempotentHint: true },
 }, ({ connectionKey, ...selection }) => call("connections/" + encodeURIComponent(connectionKey) + "/maintenance/plan", selection));
 

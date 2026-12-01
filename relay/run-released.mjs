@@ -185,6 +185,7 @@ try {
         let page = 1;
         let pages = 0;
         let interruption = null;
+        let imageQueueFailed = false;
         let catalogueSync;
         let paging;
         let readFingerprint;
@@ -227,6 +228,7 @@ try {
                 if (batch.images?.detached) counts.imagesDetached = (counts.imagesDetached ?? 0) + batch.images.detached;
                 if (priceStock) counts.unchanged += batch.unchanged;
                 if (batch.diagnostics?.failed) throw new Error('catalogue_diagnostic_reporting_failed');
+                imageQueueFailed ||= batch.imageQueue?.failed === true;
                 if (crossSelling && batch.crossSelling.length) {
                     await spoolFile.writeFile(JSON.stringify({ page, plans: batch.crossSelling }) + '\n');
                 }
@@ -248,6 +250,7 @@ try {
             }
         }
 
+        if (imageQueueFailed) interruption ??= 'image_queue_reporting_failed';
         const report = { runKey, startedAt, finishedAt: Math.max(startedAt, Math.floor(Date.now() / 1000)), counts, interruption,
             ...(job ? { job } : {}), ...(catalogueSync ? { catalogueSync } : {}),
             ...(process.env.PLENTY_AUTOMATION_ID ? { automationId: process.env.PLENTY_AUTOMATION_ID } : {}) };

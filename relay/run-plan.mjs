@@ -100,6 +100,12 @@ async function plenty(base, token, path, body) {
                 throw new Error(result.error);
             }
         }
+        if (r.status === 409 && path.endsWith('/image-queue')) {
+            const result = await r.json().catch(() => null);
+            if (['connection_update_in_progress', 'image_queue_revision_changed', 'image_queue_observation_failed'].includes(result?.error)) {
+                throw new Error(result.error);
+            }
+        }
         throw new Error('plenty_http_' + r.status);
     }
     return r.json();
@@ -110,7 +116,7 @@ async function retryCatalogueRequest(request, path, body) {
         try {
             return await request(path, body);
         } catch (error) {
-            if (attempt === 2 || !/^(?:plenty_http_50[234]|retry_update_in_progress|automation_update_in_progress)$/.test(error.message)) throw error;
+            if (attempt === 2 || !/^(?:plenty_http_50[234]|plenty_http_429|retry_update_in_progress|automation_update_in_progress|connection_update_in_progress)$/.test(error.message)) throw error;
             await new Promise(resolve => setTimeout(resolve, 750 * (attempt + 1)));
         }
     }
@@ -127,11 +133,14 @@ try {
         ? (path, body) => retryCatalogueRequest(rawRequest, path, body) : rawRequest;
     const api = 'webwikinger-shopware/v1/';
     let diagnostics = false;
-    if (runKey) {
+    let imageQueue = false;
+    const journalPath = apply && images ? process.env.PLENTY_IMAGE_JOURNAL : null;
+    if (runKey || journalPath) {
         const { operations } = await request(api + 'health');
         if (record && !operations.includes('run.report')) throw new Error('run_reporting_unavailable');
         if (targeted && !operations.includes('catalogue.retry')) throw new Error('catalogue_retry_unavailable');
-        diagnostics = operations.includes('catalogue.issues');
+        diagnostics = Boolean(runKey) && operations.includes('catalogue.issues');
+        imageQueue = Boolean(journalPath) && operations.includes('catalogue.image-queue');
     }
     const draft = await request(api + 'setup/drafts/' + revision);
     const jobs = draft.configuration?.jobs;
@@ -139,7 +148,6 @@ try {
         throw new Error('product_job_not_configured');
     }
     if (priceStock && !jobs?.prices && !jobs?.stocks) throw new Error('price_stock_job_disabled');
-    const journalPath = apply && images ? process.env.PLENTY_IMAGE_JOURNAL : null;
     if (apply && imagesOnly && !journalPath) throw new Error('missing_PLENTY_IMAGE_JOURNAL');
     const connectionPath = api + 'connections/' + encodeURIComponent(draft.configuration.connectionKey);
     const connectionState = apply ? await request(connectionPath + '/state') : null;
@@ -348,6 +356,7 @@ try {
     let origins;
     const mediaObserved = new Set();
     const waitingForProduct = new Set();
+    const queueProducts = [];
     let plans = new Map();
     let mediaFolderId;
     if (images) {
@@ -421,9 +430,15 @@ try {
             const copyPlan = plan?.mainVariationCopy ? { ...plan, ...plan.mainVariationCopy } : null;
             const writeProduct = imagesOnly ? Boolean(plan) : Boolean(product);
             let confirmed = false;
+            const observed = new Set();
+            const observe = (target, progress) => {
+                if (!progress || !target?.images) return;
+                progress.observe(target.images);
+                if (imageQueue) observed.add(target.id);
+            };
             const sync = async (progress, copyProgress) => {
-                if (progress && plan.images) progress.observe(plan.images);
-                if (copyProgress && copyPlan.images) copyProgress.observe(copyPlan.images);
+                observe(plan, progress);
+                observe(copyPlan, copyProgress);
                 if (plan?.sourceError) summary.images.failed.push({ productNumber, productId: id, code: plan.sourceError });
                 if (!writeProduct) return;
                 const shopware = await shopwareClient();
@@ -576,9 +591,24 @@ try {
             };
             try {
                 if (imageJournal && plan?.images) {
-                    await imageJournal.withProduct(imageScope(plentyBase, mediaScopeOrigin, draft.configuration.connectionKey, plan), progress =>
-                        copyPlan ? imageJournal.withProduct(imageScope(plentyBase, mediaScopeOrigin, draft.configuration.connectionKey, copyPlan),
-                            copyProgress => sync(progress, copyProgress)) : sync(progress));
+                    const scope = imageScope(plentyBase, mediaScopeOrigin, draft.configuration.connectionKey, plan);
+                    const copyScope = copyPlan && imageScope(plentyBase, mediaScopeOrigin, draft.configuration.connectionKey, copyPlan);
+                    const inspect = (target, targetScope) => {
+                        if (!target || !observed.has(target.id)) return;
+                        queueProducts.push({ variationId: target.variationId, productId: target.id, productNumber: target.productNumber,
+                            observed: Date.now() + ':' + randomUUID().replaceAll('-', '').slice(0, 16), entries: imageJournal.queueEntries(targetScope) });
+                    };
+                    const syncAndInspect = async (progress, copyProgress) => {
+                        try {
+                            await sync(progress, copyProgress);
+                        } finally {
+                            inspect(plan, scope);
+                            inspect(copyPlan, copyScope);
+                        }
+                    };
+                    await imageJournal.withProduct(scope, progress => copyPlan
+                        ? imageJournal.withProduct(copyScope, copyProgress => syncAndInspect(progress, copyProgress))
+                        : syncAndInspect(progress));
                 } else {
                     await sync();
                 }
@@ -607,6 +637,33 @@ try {
         summary.job = 'price-stock';
         summary.unchanged = summary.confirmed.filter(product => !product.changed).length;
     }
+    if (queueProducts.length) {
+        try {
+            let products = [];
+            let bytes = 0;
+            const send = async () => {
+                const receipt = await retryCatalogueRequest(rawRequest, api + 'setup/drafts/' + revision + '/image-queue', {
+                    products, stateVersion: connectionState.stateVersion,
+                });
+                if (receipt.revision !== revision || receipt.connectionKey !== draft.configuration.connectionKey || receipt.accepted !== products.length) {
+                    throw new Error('image_queue_observation_unconfirmed');
+                }
+                products = [];
+                bytes = 0;
+            };
+            for (const product of queueProducts) {
+                const size = Buffer.byteLength(JSON.stringify(product)) + 1;
+                if (products.length === 25 || (products.length > 0 && bytes + size > 400_000)) await send();
+                products.push(product);
+                bytes += size;
+            }
+            if (products.length) await send();
+            summary.imageQueue = { observed: queueProducts.length };
+        } catch (error) {
+            summary.imageQueue = { failed: true, code: imageFailure(error) };
+            process.exitCode = 1;
+        }
+    }
     if (diagnostics) {
         try {
             summary.diagnostics = await publishObservations(rawRequest, api + 'setup/drafts/' + revision + '/catalogue-diagnostics', {
@@ -630,7 +687,8 @@ try {
                 ...(summary.job ? { job: summary.job } : {}),
                 ...(targeted ? { retryId } : {}),
                 ...(process.env.PLENTY_AUTOMATION_ID ? { automationId: process.env.PLENTY_AUTOMATION_ID } : {}),
-                ...(summary.diagnostics?.failed ? { interruption: 'catalogue_diagnostic_reporting_failed' } : {}),
+                ...(summary.diagnostics?.failed ? { interruption: 'catalogue_diagnostic_reporting_failed' }
+                    : summary.imageQueue?.failed ? { interruption: 'image_queue_reporting_failed' } : {}),
                 counts: {
                     scanned: summary.scanned, valid: summary.valid, skipped: summary.skipped, confirmed: summary.confirmed.length,
                     failed: summary.failed.length, imagesWaiting: summary.images?.waitingForProduct ?? 0,

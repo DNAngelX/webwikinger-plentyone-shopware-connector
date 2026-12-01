@@ -45,6 +45,12 @@ class ConnectorRouteServiceProvider extends RouteServiceProvider
                     ->where('revision', '[0-9a-f]{64}');
                 $router->post($base . '/setup/drafts/{revision}/catalogue-diagnostics', 'CatalogueIssueController@observe')
                     ->where('revision', '[0-9a-f]{64}');
+                $router->post($base . '/setup/drafts/{revision}/image-queue', 'ImageQueueController@observe')
+                    ->where('revision', '[0-9a-f]{64}');
+                $router->get($base . '/connections/{connectionKey}/image-queue', 'ImageQueueController@list')
+                    ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}');
+                $router->post($base . '/connections/{connectionKey}/image-queue/retries', 'ImageQueueController@retry')
+                    ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}');
                 $router->get($base . '/connections/{connectionKey}/issues', 'CatalogueIssueController@list')
                     ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}');
                 $router->post($base . '/connections/{connectionKey}/issues/delete-preview', 'CatalogueIssueController@previewDelete')

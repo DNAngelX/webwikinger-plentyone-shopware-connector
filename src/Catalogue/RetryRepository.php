@@ -8,6 +8,7 @@ use Plenty\Modules\Plugin\DataBase\Contracts\DataBase;
 use Plenty\Modules\Plugin\DataBase\Contracts\Query;
 use Plenty\Plugin\CachingRepository;
 use RuntimeException;
+use WebwikingerShopware\Media\ImageQueueRepository;
 use WebwikingerShopware\Models\CatalogueRetry;
 use WebwikingerShopware\Setup\ConnectionRepository;
 use WebwikingerShopware\Setup\ConnectionLifecycle;
@@ -70,22 +71,58 @@ class RetryRepository
             }
             $variationIds = array_values(array_unique(array_column($targets, 'variationId')));
             sort($variationIds, SORT_NUMERIC);
-            $retry = pluginApp(CatalogueRetry::class);
-            $retry->id = $id;
-            $retry->connectionKey = $key;
-            $retry->revision = $state['revision'];
-            $retry->stateVersion = $state['stateVersion'];
-            $retry->job = $job;
-            $retry->issueIds = $issueIds;
-            $retry->variationIds = $variationIds;
-            $retry->createdAt = time();
-            $retry->updatedAt = $retry->createdAt;
-            $this->save($retry);
 
-            return $this->entry($retry);
+            return $this->create($key, $id, $state, $job, $variationIds, $issueIds);
         } finally {
             $this->release($key, $owner);
         }
+    }
+
+    public function enqueueImages(string $key, string $requestKey, string $revision, array $variationIds, ImageQueueRepository $queue): array
+    {
+        $owner = $this->acquire($key);
+        if ($owner === null) {
+            return ['error' => 'retry_update_in_progress'];
+        }
+        try {
+            $id = hash('sha256', $key . ':' . $requestKey);
+            $prior = $this->find($key, $id);
+            if ($prior !== null) {
+                return $prior->job === 'images' && $prior->issueIds === [] && $prior->variationIds === $variationIds && $prior->revision === $revision
+                    ? $this->entry($prior) : ['error' => 'retry_request_conflict'];
+            }
+            $state = $this->connections->status($key);
+            if ($state['connectionKey'] !== $key || $state['status'] !== 'active' || $state['revision'] !== $revision) {
+                return ['error' => 'image_queue_revision_changed'];
+            }
+            if (!($this->drafts->get($revision)?->configuration['jobs']['images'] ?? false)) {
+                return ['error' => 'retry_job_disabled'];
+            }
+            if (count($queue->retryTargets($key, $revision, $variationIds)) !== count($variationIds)) {
+                return ['error' => 'image_queue_targets_unavailable'];
+            }
+
+            return $this->create($key, $id, $state, 'images', $variationIds, []);
+        } finally {
+            $this->release($key, $owner);
+        }
+    }
+
+    private function create(string $key, string $id, array $state, string $job, array $variationIds, array $issueIds): array
+    {
+        $retry = pluginApp(CatalogueRetry::class);
+        $retry->id = $id;
+        $retry->connectionKey = $key;
+        $retry->revision = $state['revision'];
+        $retry->stateVersion = $state['stateVersion'];
+        $retry->job = $job;
+        $retry->issueIds = $issueIds;
+        $retry->variationIds = $variationIds;
+        $retry->createdAt = time();
+        $retry->updatedAt = $retry->createdAt;
+        $this->save($retry);
+
+        return $this->entry($retry);
     }
 
     public function list(string $key, int $page): array

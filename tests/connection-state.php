@@ -204,6 +204,11 @@ namespace {
     use WebwikingerShopware\Jobs\LegacyOrderRepository;
     use WebwikingerShopware\Jobs\RunRepository;
     use WebwikingerShopware\Models\LegacyOrderReference;
+    use WebwikingerShopware\Models\ImageQueueProduct;
+    use WebwikingerShopware\Media\ImageQueueInput;
+    use WebwikingerShopware\Media\ImageQueueRepository;
+    use WebwikingerShopware\Catalogue\IssueRepository;
+    use WebwikingerShopware\Catalogue\RetryRepository;
 
     require __DIR__ . '/../src/Models/ConnectionState.php';
     require __DIR__ . '/../src/Models/ConnectionCleanup.php';
@@ -221,6 +226,11 @@ namespace {
     require __DIR__ . '/../src/Setup/SetupConfiguration.php';
     require __DIR__ . '/../src/Models/AutomationState.php';
     require __DIR__ . '/../src/Models/CatalogueRetry.php';
+    require __DIR__ . '/../src/Models/ImageQueueProduct.php';
+    require __DIR__ . '/../src/Media/ImageQueueInput.php';
+    require __DIR__ . '/../src/Media/ImageQueueRepository.php';
+    require __DIR__ . '/../src/Catalogue/IssueRepository.php';
+    require __DIR__ . '/../src/Catalogue/RetryRepository.php';
     require __DIR__ . '/../src/Setup/DraftRepository.php';
     require __DIR__ . '/../src/Setup/ConnectionLifecycle.php';
     require __DIR__ . '/../src/Setup/ConnectionRepository.php';
@@ -554,5 +564,40 @@ namespace {
 
     $last = $mappingRepository->seal($mappingKey, $store('variationId', [['variationId' => 92, 'shopwareId' => null]]), []);
     expect(null, $mappingRepository->withoutVariations($mappingKey, $last['setId'], [92]), 'Removing the last row clears the set reference');
+
+    $queue = new ImageQueueRepository($database, $lifecycle);
+    $queueDraft = $drafts->save(['connectionKey' => 'image-queue-test', 'plentyClientId' => 1, 'transport' => 'lanRelay', 'shopwareUrl' => null,
+        'jobs' => ['images' => true]]);
+    $queueKey = $queueDraft->connectionKey;
+    $queueState = $repo->change($queueKey, 'active', $queueDraft, null);
+    $observed = (string) time() . '100:' . str_repeat('a', 16);
+    $product = ['variationId' => 10, 'productId' => str_repeat('a', 32), 'productNumber' => 'SKU-10', 'observed' => $observed,
+        'entries' => [['imageId' => 7, 'state' => 'waiting_for_product'], ['imageId' => 9, 'state' => 'failed', 'error' => 'image_origin_not_allowed']]];
+    $batch = fn (array $row) => ImageQueueInput::batch(['stateVersion' => $queueState['stateVersion'], 'products' => [$row]], time());
+    expect(1, $queue->observe($queueDraft, $batch($product))['accepted'], 'Released image observations are accepted');
+    expect([$product['entries'][1]], $queue->list($queueKey, 1, 10, 'failed')['products'][0]['entries'], 'Filter a product to failed images');
+    expect(0, $queue->list($queueKey, 1, 11, null)['total'], 'Filter images by variation');
+    expect(0, $queue->list('different-image-queue', 1, null, null)['total'], 'The projection is scoped to the connection');
+    expect(['error' => 'image_queue_revision_changed'], $queue->observe($queueDraft, array_replace($batch($product), ['stateVersion' => str_repeat('0', 64)])),
+        'An observation from a stale release is rejected');
+
+    $retries = new RetryRepository($database, $cache, $repo, $drafts, new IssueRepository($database, $cache, $lifecycle));
+    $requestKey = str_repeat('f', 32);
+    $retry = $retries->enqueueImages($queueKey, $requestKey, $queueDraft->revision, [10], $queue);
+    expect('images', $retry['job'], 'Selected variations reuse the image-only job');
+    expect([], $retry['issueIds'], 'The image queue does not require an open catalogue issue');
+    expect('queued', $queue->list($queueKey, 1, null, null)['products'][0]['retryStatus'], 'The UI can distinguish a queued retry');
+    expect($retry, $retries->enqueueImages($queueKey, $requestKey, $queueDraft->revision, [10], $queue), 'Repeating a request returns the same image job');
+    $new = array_replace($product, ['observed' => (string) time() . '200:' . str_repeat('b', 16), 'entries' => []]);
+    $queue->observe($queueDraft, $batch($new));
+    $queue->observe($queueDraft, $batch($product));
+    expect(0, $queue->list($queueKey, 1, null, null)['total'], 'An older observation cannot restore cleared image entries');
+    expect(['error' => 'image_queue_targets_unavailable'], $retries->enqueueImages($queueKey, str_repeat('e', 32), $queueDraft->revision, [10], $queue),
+        'A retry cannot target a variant with no pending work');
+    $nextDraft = $drafts->save($queueDraft->configuration + ['label' => 'New revision']);
+    $repo->change($queueKey, 'active', $nextDraft, $queueState['stateVersion']);
+    expect(null, $queue->list($queueKey, 1, null, null)['observedAt'], 'A changed active revision does not show old observations');
+    expect(1, $database->query(ImageQueueProduct::class)->where('connectionKey', '=', $queueKey)->getCountForPagination(),
+        'Completed observations keep a small marker until cleanup');
     echo "Connection cleanup preview, isolation and recovery passed.\n";
 }

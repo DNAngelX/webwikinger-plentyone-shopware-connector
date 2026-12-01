@@ -138,8 +138,8 @@
                   "groups": {
                     "type": "array",
                     "minItems": 1,
-                    "maxItems": 4,
-                    "items": {"enum": ["configuration", "catalogueErrors", "retryQueue", "runHistory"]}
+                    "maxItems": 5,
+                    "items": {"enum": ["configuration", "catalogueErrors", "retryQueue", "runHistory", "imageQueue"]}
                   }
                 },
                 "required": ["expectedStateVersion", "groups"]
@@ -1039,6 +1039,77 @@
               }
             }
           }
+        }
+      }
+    },
+    "/connections/{connectionKey}/image-queue": {
+      "get": {
+        "operationId": "listImageQueue",
+        "summary": "List image queue observations of the current connector revision",
+        "parameters": [
+          {"name": "connectionKey", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"}},
+          {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000, "default": 1}},
+          {"name": "variationId", "in": "query", "schema": {"type": "integer", "minimum": 1}},
+          {"name": "status", "in": "query", "schema": {"$ref": "#/components/schemas/ImageQueueStatus"}}
+        ],
+        "responses": {
+          "200": {"description": "Latest relay observations, grouped by Shopware product", "content": {"application/json": {"schema": {
+            "type": "object", "required": ["connectionKey", "revision", "status", "page", "total", "observedAt", "products"],
+            "properties": {
+              "connectionKey": {"type": "string"}, "revision": {"type": ["string", "null"]}, "status": {"type": "string"},
+              "page": {"type": "integer"}, "total": {"type": "integer"}, "observedAt": {"type": ["integer", "null"]},
+              "products": {"type": "array", "maxItems": 25, "items": {"allOf": [
+                {"$ref": "#/components/schemas/ImageQueueProduct"},
+                {"type": "object", "required": ["observedAt", "retryStatus"], "properties": {
+                  "observedAt": {"type": "integer"}, "retryStatus": {"enum": [null, "queued", "running"]}
+                }}
+              ]}}
+            }
+          }}}},
+          "403": {"description": "Administrator required"}, "422": {"description": "Invalid image queue filter"}
+        }
+      }
+    },
+    "/connections/{connectionKey}/image-queue/retries": {
+      "post": {
+        "operationId": "queueImageRetry",
+        "summary": "Schedule an image-only retry for variants with pending image work",
+        "parameters": [{"name": "connectionKey", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "required": ["revision", "requestKey", "variationIds"], "properties": {
+            "revision": {"type": "string", "pattern": "^[a-f0-9]{64}$"}, "requestKey": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+            "variationIds": {"type": "array", "minItems": 1, "maxItems": 25, "items": {"type": "integer", "minimum": 1}}
+          }
+        }}}},
+        "responses": {
+          "200": {"description": "Scheduled image job", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CatalogueRetry"}}}},
+          "403": {"description": "Administrator required"}, "409": {"description": "Connection, revision or image queue selection changed"},
+          "422": {"description": "Invalid retry request"}
+        }
+      }
+    },
+    "/setup/drafts/{revision}/image-queue": {
+      "post": {
+        "operationId": "observeImageQueue",
+        "summary": "Publish complete image queue observations for products touched by the relay",
+        "parameters": [{"name": "revision", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "required": ["stateVersion", "products"], "properties": {
+            "stateVersion": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+            "products": {"type": "array", "minItems": 1, "maxItems": 25, "items": {"allOf": [
+              {"$ref": "#/components/schemas/ImageQueueProduct"},
+              {"type": "object", "required": ["observed"], "properties": {"observed": {"type": "string", "pattern": "^[0-9]{13}:[a-f0-9]{16}$"}}}
+            ]}}
+          }
+        }}}},
+        "responses": {
+          "200": {"description": "Accepted observations, including idempotent repeats", "content": {"application/json": {"schema": {
+            "type": "object", "required": ["connectionKey", "revision", "accepted"], "properties": {
+              "connectionKey": {"type": "string"}, "revision": {"type": "string"}, "accepted": {"type": "integer"}
+            }
+          }}}},
+          "403": {"description": "Administrator required"}, "404": {"description": "Draft not found"},
+          "409": {"description": "Connection or revision changed"}, "422": {"description": "Invalid image observations"}
         }
       }
     },
@@ -2229,8 +2300,8 @@
           "groups": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 4,
-            "items": {"enum": ["configuration", "catalogueErrors", "retryQueue", "runHistory"]}
+            "maxItems": 5,
+            "items": {"enum": ["configuration", "catalogueErrors", "retryQueue", "runHistory", "imageQueue"]}
           },
           "counts": {
             "type": "object",
@@ -2240,7 +2311,8 @@
               "catalogueIssues": {"type": "integer", "minimum": 0},
               "catalogueReceipts": {"type": "integer", "minimum": 0},
               "runs": {"type": "integer", "minimum": 0},
-              "retries": {"type": "integer", "minimum": 0}
+              "retries": {"type": "integer", "minimum": 0},
+              "imageQueue": {"type": "integer", "minimum": 0}
             }
           },
           "deleted": {
@@ -2253,7 +2325,8 @@
                   "catalogueIssues": {"type": "integer", "minimum": 0},
                   "catalogueReceipts": {"type": "integer", "minimum": 0},
                   "runs": {"type": "integer", "minimum": 0},
-                  "retries": {"type": "integer", "minimum": 0}
+                  "retries": {"type": "integer", "minimum": 0},
+              "imageQueue": {"type": "integer", "minimum": 0}
                 }
               },
               {"type": "array", "maxItems": 0}
@@ -2262,7 +2335,7 @@
           "createdAt": {"type": "integer", "minimum": 1},
           "startedAt": {"type": "integer", "minimum": 1},
           "completedAt": {"type": "integer", "minimum": 1},
-          "failedDataset": {"enum": ["drafts", "automation", "catalogueIssues", "catalogueReceipts", "runs", "retries"]}
+          "failedDataset": {"enum": ["drafts", "automation", "catalogueIssues", "catalogueReceipts", "runs", "retries", "imageQueue"]}
         },
         "required": ["id", "status", "stateVersion", "groups", "counts", "deleted", "createdAt"]
       },
@@ -2412,6 +2485,17 @@
           "runId": {"anyOf": [{"type": "string", "pattern": "^[a-f0-9]{64}$"}, {"type": "null"}]},
           "error": {"type": ["string", "null"], "pattern": "^[a-zA-Z0-9_:.]{1,140}$"},
           "confirmed": {"type": "integer", "minimum": 0}
+        }
+      },
+      "ImageQueueStatus": {"enum": ["waiting_for_product", "ready", "failed", "confirmed", "detach_ready"]},
+      "ImageQueueProduct": {
+        "type": "object", "required": ["variationId", "productId", "productNumber", "entries"], "properties": {
+          "variationId": {"type": "integer", "minimum": 1}, "productId": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+          "productNumber": {"type": "string", "maxLength": 64},
+          "entries": {"type": "array", "maxItems": 1000, "items": {"type": "object", "required": ["imageId", "state"], "properties": {
+            "imageId": {"type": "integer", "minimum": 1}, "state": {"$ref": "#/components/schemas/ImageQueueStatus"},
+            "error": {"type": "string", "pattern": "^[a-zA-Z0-9_:.]{1,140}$"}
+          }}}
         }
       },
       "CatalogueRetry": {
