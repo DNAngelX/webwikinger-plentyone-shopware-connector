@@ -44,7 +44,7 @@ const source = {
     item_cross_selling: 'true',
     client_secret: 'fixture-not-to-be-exported',
 };
-const refs = { referrer: ['8.0200'], payment: ['4'], shipping: ['8', '9'], customerGroup: ['7', '8'] };
+const refs = { referrer: ['8.0200'], payment: ['4', '5', '6'], shipping: ['8', '9'], customerGroup: ['7', '8'] };
 const read = async path => {
     if (path === 'wizards/psc-configuration-assistant/data') {
         return { wizardKey: 'psc-configuration-assistant', data: { 'https://legacy.example.invalid': source } };
@@ -80,8 +80,15 @@ assert.equal(status('channel', '8.03'), 'legacy_plenty_client_mismatch');
 assert.ok(preview.records.some(row => row.status === 'legacy_referrer_requires_review'));
 assert.equal(status('tax', '0'), 'already_assigned');
 assert.equal(status('payment', '4'), 'matched');
-assert.equal(status('payment', '5'), 'legacy_payment_state_requires_review');
-assert.equal(status('payment', '6'), 'legacy_payment_not_enabled');
+assert.equal(status('payment', '5'), 'matched');
+assert.equal(status('payment', '6'), 'matched');
+const paymentReview = withReviewedLegacySettings(draft, preview, {
+    reviewId: preview.reviewId, ids: ['4', '5', '6'].map(key => id('payment', key)),
+});
+assert.deepEqual(paymentReview.mappings.payment.sort((a, b) => a.plentyId.localeCompare(b.plentyId)), [
+    { plentyId: '4', shopwareId: uid(7) }, { plentyId: '5', shopwareId: uid(8), importPaid: true },
+    { plentyId: '6', shopwareId: uid(9) },
+]);
 assert.equal(status('shipping', '8'), 'legacy_mapping_ambiguous');
 assert.equal(status('shipping', '9'), 'legacy_mapping_ambiguous');
 assert.equal(status('shipping', '10'), 'plenty_reference_missing');

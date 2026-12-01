@@ -307,7 +307,7 @@ export class ShopwareAdmin {
                 includes: {
                     order: [...orderFields, ...details.orderFields],
                     order_line_item: [...lineFields, ...details.lineFields],
-                    order_transaction: ['id', 'paymentMethodId', ...(includeDetails ? ['stateMachineState'] : [])],
+                    order_transaction: ['id', 'paymentMethodId', ...(includeDetails ? ['stateMachineState', 'amount'] : [])],
                     order_delivery: ['id', 'shippingMethodId', 'shippingOrderAddressId',
                         ...(includeDetails ? ['shippingOrderAddress'] : [])],
                     ...details.includes,

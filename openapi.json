@@ -2048,7 +2048,7 @@
                 "type": "array",
                 "maxItems": 250,
                 "items": {
-                  "$ref": "#/components/schemas/Mapping"
+                  "$ref": "#/components/schemas/PaymentMapping"
                 }
               },
               "shipping": {
@@ -2234,6 +2234,16 @@
           "plentyId",
           "shopwareId"
         ]
+      },
+      "PaymentMapping": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["plentyId", "shopwareId"],
+        "properties": {
+          "plentyId": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"},
+          "shopwareId": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"},
+          "importPaid": {"type": "boolean", "default": false, "description": "Record a fully paid Shopware transaction against the PlentyONE order."}
+        }
       },
       "SetupReport": {
         "type": "object",

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import { cents, restRows } from './order-plan.mjs';
+import { verifyOrderPaidAmount, writeOrderPayment } from './order-payment.mjs';
 
 const isId = id => Number.isSafeInteger(id) && id > 0;
 
@@ -32,7 +33,7 @@ function orderPropertiesMatch(order, expected) {
         && row.value === wanted.value));
 }
 
-export async function writeOrder(plan, instance, journal, request, beforeWrite) {
+export async function writeOrder(plan, instance, journal, request, beforeWrite, beforePaymentWrite = beforeWrite) {
     const { plentyId } = plan.order;
     const scope = instance + '/' + plentyId;
     const orderScope = scope + '/' + plan.externalId;
@@ -45,7 +46,7 @@ export async function writeOrder(plan, instance, journal, request, beforeWrite) 
             row => row.plentyId === plentyId && row.typeId === 1 && hasReference(row, plan.externalId), 'order');
     };
     const write = async (path, body) => (await request(path, body)).id;
-    const verify = async id => {
+    const verify = async (id, requirePaid = false) => {
         const query = new URLSearchParams();
         for (const withField of ['properties', 'orderItems', 'addresses', 'amounts', 'relations']) query.append('with[]', withField);
         const order = await request('orders/' + id + '?' + query);
@@ -70,12 +71,21 @@ export async function writeOrder(plan, instance, journal, request, beforeWrite) 
         if (couponValues(order.orderItems, currency, 'priceGross') !== couponValues(plan.order.orderItems, currency, 'priceOriginalGross')) {
             throw new Error('plenty_order_coupons_confirmation_mismatch');
         }
+        if (requirePaid) verifyOrderPaidAmount(orderAmount, plan.payment);
         return id;
+    };
+    const complete = async orderId => {
+        await verify(orderId);
+        if (plan.payment) {
+            await writeOrderPayment(plan.payment, orderId, orderScope, journal, request, beforePaymentWrite);
+            await verify(orderId, true);
+        }
+        return orderId;
     };
 
     // Reconcile before creating contacts or addresses after an interrupted order request.
     const previouslyCreated = await orders();
-    if (previouslyCreated !== null) return verify(previouslyCreated);
+    if (previouslyCreated !== null) return complete(previouslyCreated);
 
     const contactId = await journal.ensure(scope + '/' + plan.contact.externalId, 'contact', async () => {
         const query = new URLSearchParams({ externalId: plan.contact.externalId, plentyId: String(plentyId), itemsPerPage: '2' });
@@ -97,5 +107,5 @@ export async function writeOrder(plan, instance, journal, request, beforeWrite) 
         relations: [...plan.order.relations, { referenceType: 'contact', referenceId: contactId, relation: 'receiver' }],
     }), beforeWrite);
 
-    return verify(orderId);
+    return complete(orderId);
 }

@@ -63,7 +63,7 @@ assert.notEqual(plan.billing.externalId, plan.shipping.externalId);
 await assert.rejects(() => planOrder({ ...source, amountTotal: 28.51 }, assignment, config, read), /order_gross_total_mismatch/);
 await assert.rejects(() => planOrder({ ...source,
     transactions: [{ ...source.transactions[0], stateMachineState: { technicalName: 'paid' } }],
-}, assignment, config, read), /order_or_payment_state_unsupported/);
+}, assignment, config, read), /order_paid_mapping_disabled/);
 
 const coupon = { id: uuid('7'), label: 'Willkommensrabatt', type: 'promotion', parentId: null,
     quantity: 1, position: 2, price: price(-4.76, -0.76) };
@@ -89,11 +89,30 @@ for (const [change, error] of [
 const externalCoupon = await planOrder({ ...discountedSource, lineItems: [...source.lineItems, { ...coupon, type: 'easy-coupon' }] },
     assignment, config, read);
 assert.deepEqual(externalCoupon, discountedPlan);
+const paidTransaction = { ...source.transactions[0], stateMachineState: { technicalName: 'paid' }, amount: { totalPrice: 23.74 } };
+const paidSource = { ...discountedSource, transactions: [paidTransaction] };
+const paidConfiguration = { ...config, mappings: { ...config.mappings,
+    payment: [{ ...config.mappings.payment[0], importPaid: true }] } };
+const paidPlan = await planOrder(paidSource, assignment, paidConfiguration, read);
+assert.deepEqual({ ...paidPlan.payment, reference: null }, {
+    reference: null, shopwareTransactionId: paidTransaction.id, methodId: 4, currency: 'EUR', gross: 2374,
+});
+assert.match(paidPlan.payment.reference, /^ww-sw-pay-[a-f0-9]{40}$/);
+assert.equal((await planOrder(paidSource, assignment, paidConfiguration, read)).payment.reference, paidPlan.payment.reference);
+await assert.rejects(() => planOrder({ ...paidSource, transactions: [{ ...paidTransaction, amount: { totalPrice: 23.739 } }] },
+    assignment, paidConfiguration, read), /order_payment_amount_mismatch/);
+await assert.rejects(() => planOrder({ ...paidSource, primaryOrderTransactionId: paidTransaction.id,
+    transactions: [paidTransaction, { ...paidTransaction, id: uuid('8') }] }, assignment, paidConfiguration, read),
+    /order_payment_transactions_unsupported/);
 
 const directory = await mkdtemp(join(tmpdir(), 'webwikinger-order-test-'));
 const journalPath = join(directory, 'orders.sqlite');
 const writes = [];
 let remoteOrder;
+let remotePayment;
+let remoteReference;
+let paymentLinked = false;
+let lostCreation = false;
 let acceptedButHidden = true;
 let journal;
 async function request(path, body) {
@@ -101,6 +120,10 @@ async function request(path, body) {
         if (path.startsWith('orders?')) return { entries: remoteOrder && !acceptedButHidden ? [remoteOrder] : [], isLastPage: true };
         if (path.startsWith('orders/21?')) return remoteOrder;
         if (path.startsWith('accounts/')) return [];
+        if (path.startsWith('payments/orders/21?')) return paymentLinked ? [remotePayment] : [];
+        if (path.startsWith('payments/property/1/')) return remoteReference ? [remotePayment] : [];
+        if (path.startsWith('payments/41/properties?')) return remoteReference ? [remoteReference] : [];
+        if (path === 'payments/41') return remotePayment;
         throw new Error('unexpected_test_read');
     }
     writes.push(path);
@@ -114,6 +137,21 @@ async function request(path, body) {
             orderItems: body.orderItems.map(item => ({ ...item, amounts: item.amounts.map(amount => ({ ...amount,
                 priceGross: amount.priceOriginalGross })) })) };
         throw new Error('network_interrupted_after_order_create');
+    }
+    if (path === 'payments') {
+        assert.deepEqual(body, { mopId: 4, amount: 23.74, exchangeRatio: 1, currency: 'EUR',
+            type: 'credit', status: 3, transactionType: 2 });
+        remotePayment = { ...body, id: 41 };
+        if (lostCreation) throw new Error('network_interrupted_after_payment_create');
+        return { id: 41 };
+    }
+    if (path === 'payments/properties') {
+        remoteReference = { ...body, id: 42 };
+        return { id: 42 };
+    }
+    if (path === 'payment/41/order/21/validation') {
+        paymentLinked = true;
+        throw new Error('network_interrupted_after_payment_link');
     }
     throw new Error('unexpected_test_write');
 }
@@ -140,9 +178,32 @@ try {
     remoteOrder.amounts[0].grossTotal = 1;
     await assert.rejects(() => writeOrder(discountedPlan, 'https://test.example.invalid', journal, request, active),
         /plenty_order_confirmation_mismatch/);
+    remoteOrder.orderItems[1].amounts[0].priceGross = -4.76;
+    remoteOrder.amounts[0].grossTotal = 23.74;
+
+    const target = 'https://test.example.invalid';
+    await assert.rejects(() => writeOrder(paidPlan, target, journal, request, active,
+        () => { throw new Error('order_payment_source_changed'); }), /order_payment_source_changed/);
+    assert.equal(writes.length, 4);
+    await assert.rejects(() => writeOrder(paidPlan, target, journal, request, active), /network_interrupted_after_payment_link/);
+    assert.deepEqual(writes.slice(4), ['payments', 'payments/properties', 'payment/41/order/21/validation']);
+    await assert.rejects(() => writeOrder(paidPlan, target, journal, request, active), /order_paid_amount_unverified/);
+    remoteOrder.amounts[0].paidAmount = '23.7400';
+    assert.equal(await writeOrder(paidPlan, target, journal, request, active), 21);
+    assert.equal(writes.length, 7);
+
+    remoteReference = null;
+    await assert.rejects(() => writeOrder(paidPlan, target, journal, request, active), /order_existing_payment_conflict/);
+    paymentLinked = false;
+    remotePayment = null;
+    lostCreation = true;
+    const separateJournalScope = 'https://isolated-example.invalid';
+    await assert.rejects(() => writeOrder(paidPlan, separateJournalScope, journal, request, active), /network_interrupted_after_payment_create/);
+    await assert.rejects(() => writeOrder(paidPlan, separateJournalScope, journal, request, active), /order_step_uncertain_payment/);
+    assert.equal(writes.filter(path => path === 'payments').length, 2);
 } finally {
     journal?.close();
     await rm(directory, { recursive: true, force: true });
 }
 
-console.log('Order planning, paused writes, interrupted order recovery and readback verification passed.');
+console.log('Order and payment planning, guarded writes, interrupted responses and readback verification passed.');

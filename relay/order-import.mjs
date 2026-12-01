@@ -84,12 +84,24 @@ try {
                     const source = await shop.orderTransferMetadata(orderId, true);
                     const plan = await planOrder(source, assignment, config, request);
                     if (!apply) {
-                        entries.push({ orderId, status: 'ready', itemCount: plan.order.orderItems.length });
+                        entries.push({ orderId, status: 'ready', itemCount: plan.order.orderItems.length,
+                            ...(plan.payment ? { paymentPlanned: true } : {}) });
                         continue;
                     }
 
-                    const plentyOrderId = await writeOrder(plan, origin.origin, journal, request, beforeWrite);
-                    await beforeWrite();
+                    const beforePaymentWrite = async () => {
+                        await beforeWrite();
+                        const latest = await shop.orderTransferMetadata(orderId, true);
+                        const transaction = latest.transactions?.find(row => row.id === plan.payment.shopwareTransactionId);
+                        if (latest.salesChannelId !== channel || latest.stateMachineState?.technicalName !== 'open'
+                            || latest.transactions?.length !== 1 || (latest.primaryOrderTransactionId && latest.primaryOrderTransactionId !== transaction?.id)
+                            || latest.currency?.isoCode !== plan.payment.currency || latest.amountTotal !== source.amountTotal
+                            || transaction?.paymentMethodId !== source.transactions[0].paymentMethodId
+                            || transaction?.amount?.totalPrice !== source.transactions[0].amount?.totalPrice
+                            || transaction?.stateMachineState?.technicalName !== 'paid') throw new Error('order_payment_source_changed');
+                    };
+                    const plentyOrderId = await writeOrder(plan, origin.origin, journal, request, beforeWrite, beforePaymentWrite);
+                    await (plan.payment ? beforePaymentWrite : beforeWrite)();
                     await shop.confirmTransferredOrder(orderId, plentyOrderId);
                     entries.push({ orderId, status: 'confirmed', plentyOrderId });
                 } catch (error) {

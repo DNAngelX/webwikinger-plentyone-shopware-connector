@@ -88,7 +88,8 @@ const configuration = z.strictObject({
         currency: z.string().regex(/^[A-Z]{3}$/),
     }).optional(),
     mappings: z.strictObject({
-        payment: mappingList, shipping: mappingList, tax: mappingList,
+        payment: z.array(mapping.extend({ importPaid: z.boolean().optional() })).max(250).optional(),
+        shipping: mappingList, tax: mappingList,
         mediaFolder: mappingList, customerGroup: mappingList, price: mappingList,
         manufacturer: mappingList, deliveryTime: mappingList, unit: mappingList,
         category: mappingList, propertyOption: mappingList, variantOption: mappingList, tag: mappingList,

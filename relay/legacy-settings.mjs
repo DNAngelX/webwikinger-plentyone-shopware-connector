@@ -86,12 +86,11 @@ function legacyRows(source) {
             if (plentyId === null || shopwareId === null || (['payment', 'shipping'].includes(kind) && !positiveInt(plentyId))
                 || (kind === 'tax' && Number(plentyId) > 5)) {
                 reason = 'invalid_legacy_mapping';
-            } else if (kind === 'payment' && flag(row.paymentAllow) !== true) {
-                reason = 'legacy_payment_not_enabled';
-            } else if (kind === 'payment' && (!Array.isArray(row.payment_filter) || !row.payment_filter.includes('open'))) {
-                reason = 'legacy_payment_state_requires_review';
             }
-            add({ kind, plentyId, shopwareId, ...(reason ? { reason } : {}) });
+            // In the old connector this flag controls the financial posting, not the method mapping on the order.
+            const importPaid = !reason && kind === 'payment' && flag(row.paymentAllow) === true
+                && (!Array.isArray(row.payment_filter) || row.payment_filter.length === 0 || row.payment_filter.includes('paid'));
+            add({ kind, plentyId, shopwareId, ...(importPaid ? { importPaid: true } : {}), ...(reason ? { reason } : {}) });
         }
     }
     for (const row of Array.isArray(source.channels) ? source.channels : []) {
@@ -327,7 +326,8 @@ export function withReviewedLegacySettings(draft, report, review) {
         else if (row.kind === 'channel') config.channelAssignments.push({
             shopwareSalesChannelId: row.shopwareId, plentyReferrerId: Number(row.plentyId),
         });
-        else (config.mappings[row.kind] ??= []).push({ plentyId: row.plentyId, shopwareId: row.shopwareId });
+        else (config.mappings[row.kind] ??= []).push({ plentyId: row.plentyId, shopwareId: row.shopwareId,
+            ...(row.importPaid ? { importPaid: true } : {}) });
     }
     if (contexts.length) config.priceContexts = mergedContexts;
     if (advancedPrices.length) {

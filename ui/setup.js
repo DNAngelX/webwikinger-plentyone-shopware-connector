@@ -93,6 +93,17 @@ const orderFailureLabels = {
     order_address_country_unavailable: 'Das Adressland passt nicht zum Buchhaltungsstandort oder benötigt eine zusätzliche Region.',
     order_currency_or_tax_mode_unsupported: 'Währung, Rundung oder Besteuerungsart werden für diese Bestellung noch nicht unterstützt.',
     order_or_payment_state_unsupported: 'Der Status der Bestellung oder der Zahlung wird beim Erstimport noch nicht unterstützt.',
+    order_paid_mapping_disabled: 'Aktiviere den Zahlungsimport für die zugeordnete Zahlungsart, wenn diese Zahlung übernommen werden soll.',
+    order_payment_transactions_unsupported: 'Für den Zahlungsimport muss genau eine Shopware-Transaktion vorliegen.',
+    order_payment_amount_mismatch: 'Die Shopware-Zahlung deckt den Auftragsbetrag nicht genau ab.',
+    order_payment_reference_conflict: 'Die Zahlungsreferenz ist in PlentyONE mehrdeutig oder passt zu einer anderen Zahlung.',
+    order_existing_payment_conflict: 'Am PlentyONE-Auftrag befindet sich bereits eine abweichende Zahlung.',
+    order_payment_source_changed: 'Die Shopware-Zahlung oder der Auftrag hat sich während des Imports geändert.',
+    order_payment_confirmation_mismatch: 'Zahlungsart, Währung, Status oder Betrag weichen beim Rücklesen aus PlentyONE ab.',
+    order_paid_amount_unverified: 'PlentyONE weist den Auftrag noch nicht mit dem erwarteten bezahlten Betrag aus.',
+    order_step_uncertain_payment: 'Ob die Zahlung angelegt wurde, muss anhand des PlentyONE-Zahlungseingangs geprüft werden.',
+    order_step_uncertain_payment_reference: 'Der Relay konnte die Speicherung der Zahlungsreferenz noch nicht bestätigen.',
+    order_step_uncertain_payment_link: 'Der Relay konnte die Zuordnung der Zahlung zum Auftrag noch nicht bestätigen.',
     order_gross_total_mismatch: 'Die berechnete Summe weicht vom Bruttogesamtbetrag in Shopware ab.',
     plenty_order_coupons_confirmation_mismatch: 'Der in PlentyONE gelesene Rabatt weicht von der Shopware-Bestellung ab.',
     plenty_order_confirmation_mismatch: 'Der importierte Auftrag weicht bei der Kontrolle von der geplanten Bestellung ab.',
@@ -294,9 +305,10 @@ function showMappings() {
         const row = mappingRows.insertRow();
         const selected = document.createElement('input');
         selected.type = 'checkbox';
+        selected.dataset.mappingSelection = '';
         selected.setAttribute('aria-label', 'Zuordnung ' + (index + 1) + ' auswählen');
         selected.addEventListener('change', () => {
-            removeMappings.disabled = !mappingRows.querySelector('input:checked');
+            removeMappings.disabled = !mappingRows.querySelector('input[data-mapping-selection]:checked');
         });
         row.insertCell().append(selected);
         for (const [field, label] of [['plentyId', sourceLabel], ['shopwareId', targetLabel]]) {
@@ -324,6 +336,16 @@ function showMappings() {
                 cell.append(mode);
             }
             cell.append(input);
+            if (kind === 'payment' && field === 'shopwareId') {
+                const paymentOption = document.createElement('label');
+                const paymentSwitch = document.createElement('input');
+                paymentSwitch.type = 'checkbox';
+                paymentSwitch.checked = entry.importPaid === true;
+                paymentSwitch.setAttribute('aria-label', 'Bezahlte Transaktionen übernehmen · Zuordnung ' + (index + 1));
+                paymentSwitch.addEventListener('change', () => { entry.importPaid = paymentSwitch.checked; });
+                paymentOption.append(paymentSwitch, ' Bezahlte Transaktionen übernehmen');
+                cell.append(paymentOption);
+            }
         }
     }
     removeMappings.disabled = true;
@@ -338,7 +360,7 @@ addMapping.addEventListener('click', () => {
     mappingRows.lastElementChild.querySelector('input[type=text]').focus();
 });
 removeMappings.addEventListener('click', () => {
-    const selected = [...mappingRows.rows].map(row => row.querySelector('input[type=checkbox]').checked);
+    const selected = [...mappingRows.rows].map(row => row.querySelector('input[data-mapping-selection]').checked);
     mappings[mappingKind.value] = mappings[mappingKind.value].filter((entry, index) => !selected[index]);
     showMappings();
     addMapping.focus();
@@ -637,10 +659,12 @@ function configuration() {
     const hasOrderSettings = Object.values(orderFields).some(Boolean);
     const normalized = {};
     for (const [kind, entries] of Object.entries(mappings)) {
-        const values = entries.map(({ plentyId, shopwareId, excluded }) => ({
+        const values = entries.map(({ plentyId, shopwareId, excluded, importPaid }) => ({
             plentyId: plentyId.trim(), shopwareId: excluded ? null : shopwareId.trim(),
+            ...(kind === 'payment' && importPaid ? { importPaid: true } : {}),
         }));
-        const incomplete = values.findIndex(({ plentyId, shopwareId }) => !plentyId || shopwareId === ''
+        const incomplete = values.findIndex(({ plentyId, shopwareId, importPaid }) => !plentyId || shopwareId === ''
+            || (importPaid && (!/^[1-9][0-9]*$/.test(plentyId) || Number(plentyId) > 2147483647 || !/^[a-f0-9]{32}$/.test(shopwareId)))
             || (kind === 'product' && (!/^[1-9][0-9]*$/.test(plentyId) || !Number.isSafeInteger(Number(plentyId))
                 || (shopwareId !== null && !/^[a-f0-9]{32}$/.test(shopwareId))))
             || (Object.hasOwn(productReferenceLabels, kind) && (!/^[1-9][0-9]*$/.test(plentyId) || Number(plentyId) > 2147483647

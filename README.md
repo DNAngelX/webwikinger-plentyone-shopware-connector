@@ -139,11 +139,20 @@ Set `orderImport.locationId`, `warehouseId`, `statusId` and `currency` in the
 PlentyONE configuration. Activate the order job and configure the sales
 channel, order origin, payment method and shipping profile mappings. The
 bookkeeping location must belong to the selected client. Its country must
-match both addresses. The first transfer implementation handles open,
-unpaid orders in the system currency with gross prices, a single delivery,
+match both addresses. The transfer handles open orders in the system currency
+with gross prices, a single delivery,
 standard product lines, shipping costs and promotion or easy-coupon discounts
 with one VAT rate per discount. Discounts spanning several VAT rates stay
 queued with a diagnostic code, as do other unsupported orders.
+
+In **Zahlungsarten**, enable **Bezahlte Transaktionen übernehmen** for a
+payment mapping to record a payment with an open order. Via REST and MCP
+this is `importPaid: true` on the payment mapping. The transaction must be
+fully paid and exactly match the order total. The relay uses the current
+PlentyONE booking time and stores a stable Shopware transaction reference.
+Existing conflicting payments and changes in the source transaction block
+the import. Later payment events, authorizations, partial payments and
+refunds require separate handling.
 
 Use the relay credentials to run
 `node relay/order-import.mjs <draft-revision> <sales-channel-id>` for a detailed
@@ -156,7 +165,9 @@ references and step results. An uncertain creation is reconciled via the
 external reference on a later run. Without a verified remote result it
 remains blocked for review. The Shopware queue is confirmed after a successful
 PlentyONE readback of the order, mappings, quantities, discounts, addresses
-and total.
+and total. For a paid transfer it also checks the payment reference, order
+relation and paid amount. If the payment creation response is lost before
+the receipt ID is known, the relay blocks another creation for review.
 
 The order relay requires Node.js 24 and its built-in SQLite module. The
 integration tests simulate the PlentyONE write path, including an interrupted

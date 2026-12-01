@@ -124,6 +124,15 @@ $orderDraft['orderImport'] = ['locationId' => 4, 'warehouseId' => 3, 'statusId' 
 $orderConfigured = SetupConfiguration::normalize($orderDraft);
 same(3.0, $orderConfigured['orderImport']['statusId'], 'Canonical order status');
 same($orderConfigured, SetupConfiguration::normalize($orderConfigured), 'Order destination settings round trip');
+$paymentDraft = $orderDraft;
+$paymentDraft['mappings']['payment'] = [['plentyId' => '4', 'shopwareId' => str_repeat('f', 32), 'importPaid' => true]];
+$paidConfiguration = SetupConfiguration::normalize($paymentDraft);
+same(true, $paidConfiguration['mappings']['payment'][0]['importPaid'], 'The booking flag belongs to a payment mapping');
+same($paidConfiguration, SetupConfiguration::normalize($paidConfiguration), 'The booking flag survives storing a draft');
+$paymentDraft['mappings']['payment'][0]['importPaid'] = false;
+same(false, isset(SetupConfiguration::normalize($paymentDraft)['mappings']['payment'][0]['importPaid']), 'Disabled is compatible with older drafts');
+$paymentDraft['mappings']['payment'][0]['importPaid'] = 'true';
+rejected(fn () => SetupConfiguration::normalize($paymentDraft), 'payment_import_mapping_invalid');
 $overrideId = str_repeat('5', 32);
 $overrides = SetupConfiguration::normalize($draft + ['productOverrides' => [
     ['variationId' => 91, 'shopwareId' => null], ['variationId' => 90, 'shopwareId' => $overrideId],

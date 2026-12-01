@@ -7,6 +7,7 @@ const positiveInt = value => Number.isSafeInteger(value) && value > 0;
 const money = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1e9;
 export const cents = value => Math.sign(value) * Math.round(Math.abs(value) * 100);
 const couponTypes = new Set(['promotion', 'easy-coupon']);
+const paymentStates = new Set(['open', 'paid']);
 
 function mapTarget(rows, target) {
     const matches = rows.filter(row => row.shopwareId === target);
@@ -138,12 +139,27 @@ async function variationFor(line, configuration, read) {
     return matching[0];
 }
 
+function planPayment(order, transaction, assignment, configuration, paymentId, gross) {
+    if (transaction.stateMachineState.technicalName !== 'paid') return null;
+    const mapping = configuration.mappings.payment.find(row => row.plentyId === paymentId && row.shopwareId === transaction.paymentMethodId);
+    if (mapping?.importPaid !== true) throw new Error('order_paid_mapping_disabled');
+    if (!shopwareOrderId.test(transaction.id ?? '') || order.transactions.length !== 1) {
+        throw new Error('order_payment_transactions_unsupported');
+    }
+    if (!money(transaction.amount?.totalPrice) || gross <= 0 || Math.abs(transaction.amount.totalPrice * 100 - gross) > 0.0001) {
+        throw new Error('order_payment_amount_mismatch');
+    }
+    const reference = 'ww-sw-pay-' + createHash('sha256')
+        .update([configuration.plentyClientId, assignment.shopwareSalesChannelId, order.id, transaction.id].join(':')).digest('hex').slice(0, 40);
+    return { reference, shopwareTransactionId: transaction.id, methodId: Number(paymentId), currency: configuration.orderImport.currency, gross };
+}
+
 export async function planOrder(order, assignment, configuration, read) {
     const summary = inspectOrder(order, assignment, configuration);
     if (summary.issues.length) throw new Error(summary.issues[0]);
     if (!shopwareOrderId.test(order.id ?? '') || order.deliveries.length !== 1) throw new Error('order_split_delivery_unsupported');
     const transaction = primary(order.transactions, order.primaryOrderTransactionId);
-    if (order.stateMachineState?.technicalName !== 'open' || transaction?.stateMachineState?.technicalName !== 'open') {
+    if (order.stateMachineState?.technicalName !== 'open' || !paymentStates.has(transaction?.stateMachineState?.technicalName)) {
         throw new Error('order_or_payment_state_unsupported');
     }
     const settings = configuration.orderImport;
@@ -202,12 +218,13 @@ export async function planOrder(order, assignment, configuration, read) {
         });
     }
     if (gross !== cents(order.amountTotal)) throw new Error('order_gross_total_mismatch');
+    const payment = planPayment(order, transaction, assignment, configuration, summary.paymentId, gross);
     const customerKey = requiredText(customer.customerId ?? customer.id, 80, 'order_customer_invalid');
     const contactId = 'ww-sw-' + createHash('sha256')
         .update(configuration.plentyClientId + ':' + assignment.shopwareSalesChannelId + ':' + customerKey).digest('hex').slice(0, 32);
 
     return {
-        externalId, gross, billing, shipping,
+        externalId, gross, billing, shipping, ...(payment ? { payment } : {}),
         contact: {
             typeId: 1, externalId: contactId, plentyId: configuration.plentyClientId, referrerId: assignment.plentyReferrerId,
             firstName: requiredText(customer.firstName, 128, 'order_customer_invalid'),
