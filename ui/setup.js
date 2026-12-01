@@ -441,6 +441,7 @@ function configuration() {
 }
 
 function showReport(report, message, saved = false) {
+    window.dispatchEvent(new CustomEvent('webwikinger:draft-loaded', { detail: saved ? report.revision : null }));
     result.textContent = message + ' · Revision ' + report.revision.slice(0, 12);
     result.hidden = false;
     warnings.replaceChildren();
@@ -774,6 +775,12 @@ referenceLoad.addEventListener('click', () => loadReference(1));
 referencePrev.addEventListener('click', () => loadReference(referencePage - 1, referenceQuery));
 referenceNext.addEventListener('click', () => loadReference(referencePage + 1, referenceQuery));
 previous.addEventListener('click', () => loadDrafts(page - 1));
+window.addEventListener('webwikinger:open-draft', event => {
+    if (/^[a-f0-9]{64}$/.test(event.detail ?? '')) {
+        openDraft(event.detail);
+        loadDrafts(1);
+    }
+});
 next.addEventListener('click', () => loadDrafts(page + 1));
 
 api('/health').then(

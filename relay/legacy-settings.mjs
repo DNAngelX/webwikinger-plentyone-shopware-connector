@@ -26,12 +26,11 @@ export function legacySettingsApi(origin, token) {
         || url.pathname !== '/' || typeof token !== 'string' || token === '') {
         throw new Error('invalid_plenty_configuration');
     }
-    return async (path, body) => {
+    return async (path, body, method = body === undefined ? 'GET' : 'POST') => {
         const headers = { Accept: 'application/json', Authorization: 'Bearer ' + token };
-        const options = { headers, redirect: 'error', signal: AbortSignal.timeout(20000) };
+        const options = { method, headers, redirect: 'error', signal: AbortSignal.timeout(20000) };
         if (body !== undefined) {
             headers['Content-Type'] = 'application/json';
-            options.method = 'POST';
             options.body = JSON.stringify(body);
         }
         const reply = await fetch(new URL('/rest/' + path, url), options);

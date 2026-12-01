@@ -11,6 +11,7 @@
   <script src="domain-change.js" defer></script>
   <script src="cleanup.js" defer></script>
   <script src="setup.js" defer></script>
+  <script src="legacy-catalogue-ui.js" type="module"></script>
 </head>
 <body>
   <main>
@@ -126,6 +127,35 @@
           <span id="page"></span>
           <button type="button" id="next">Weiter</button>
         </nav>
+      </section>
+      <section id="legacy-catalogue-migration" class="panel catalogue" aria-labelledby="legacy-catalogue-heading">
+        <h2 id="legacy-catalogue-heading">Alten Katalog übernehmen</h2>
+        <form id="legacy-catalogue-form">
+          <div class="fields">
+            <label>Quellkatalog<select name="source" required disabled><option value="">Alte Kataloge laden</option></select></label>
+            <label>Name für die Kopie<input name="name" maxlength="120" placeholder="Name des Quellkatalogs"></label>
+            <label>Auf Artikel-IDs eingrenzen<input name="items" placeholder="z. B. 123, 456"></label>
+            <label><input type="checkbox" name="linkDraft" disabled> Mit geöffnetem Entwurf verknüpfen</label>
+          </div>
+          <details>
+            <summary>Vorlagenfilter aus anderem Plugin-Set übernehmen</summary>
+            <label>Exportierte Filterdatei<input name="filterSnapshot" type="file" accept=".json,application/json"></label>
+          </details>
+          <div class="actions reference-actions">
+            <button type="button" id="legacy-catalogue-load">Quellkataloge laden</button>
+            <button type="submit" id="legacy-catalogue-preview" disabled>Übernahme prüfen</button>
+            <button type="button" id="legacy-catalogue-apply" hidden>Inaktiven Katalog anlegen</button>
+            <button type="button" id="legacy-catalogue-open-draft" hidden>Neuen Entwurf öffnen</button>
+          </div>
+        </form>
+        <p id="legacy-catalogue-status" role="status"></p>
+        <div id="legacy-catalogue-report" hidden>
+          <p id="legacy-catalogue-plan"></p>
+          <details>
+            <summary>Feldzuordnungen und offene Punkte</summary>
+            <ul id="legacy-catalogue-fields"></ul>
+          </details>
+        </div>
       </section>
       <section id="connection-state" class="panel connection-state" aria-labelledby="connection-heading" hidden>
         <h2 id="connection-heading">Verbindung freigeben oder pausieren</h2>

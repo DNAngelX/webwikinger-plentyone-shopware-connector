@@ -509,6 +509,38 @@ source and Shopware only receive read operations. Applying the review saves
 an inactive draft with the selected changes. Review the catalogue, order
 rules, price rules and schedules separately before releasing.
 
+## Migrate a legacy Shopware catalogue
+
+Open **Alten Katalog übernehmen** in the PlentyONE Shopware setup, load the
+legacy catalogues and review one source. You can narrow the source to selected
+PlentyONE item IDs. The preview copies compatible field sources in their
+original order, includes native variation and VAT identifiers, and reports
+any filters and fields that need manual attention. Review the sale prices
+before the first run. The old catalogue price fields are purchase prices.
+Variants still require Shopware option mappings.
+
+Apply the review to create a new inactive catalogue. The optional draft link
+saves a new unpublished connection revision. Reapplying the same review
+reuses the same catalogue and draft. A changed source requires a new preview.
+The review rejects unsupported source filters and conflicts with a populated
+destination. A narrowed item selection intersects with the source item filter.
+
+The same flow is available over MCP as `legacy_catalogue_sources`,
+`legacy_catalogue_preview` and `legacy_catalogue_apply_review`. For the relay
+CLI use `node relay/legacy-catalogue-review.mjs --list`, or pass a source catalogue
+ID and a JSON file with optional `name`, `itemIds` and `draftRevision`. To apply
+that review, append `--apply-review <reviewId>`. These entry points use the
+native PlentyONE catalogue REST API.
+
+The legacy template can define market filters outside the saved catalogue.
+When the old and new connectors are in separate backend sets, read those
+filters in the old set with `legacy_catalogue_capture_filters` or
+`node relay/legacy-catalogue-review.mjs --capture-filters <source-id>`. Pass the
+result as `filterSnapshot` in the review input, or upload it in the PlentyONE UI
+under **Vorlagenfilter aus anderem Plugin-Set übernehmen**. The snapshot is
+specific to the source catalogue and its template. A market filter combines
+with an optional item filter so the copy keeps the legacy market scope.
+
 ## Legacy product mapping preview
 
 `node relay/legacy-product-preflight.mjs <draft-revision> <selection.json>`

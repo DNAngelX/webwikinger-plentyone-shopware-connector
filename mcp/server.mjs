@@ -6,6 +6,7 @@ import { z } from "zod";
 import { referenceKinds, ShopwareAdmin, shopwareAccessToken, shopwareOrigin } from "../relay/shopware.mjs";
 import { verifyDomain } from "../relay/domain-probe.mjs";
 import { legacySettingsApi, listLegacySettings, reviewLegacySettings } from "../relay/legacy-settings.mjs";
+import { captureLegacyCatalogueFilters, listLegacyCatalogues, migrateLegacyCatalogue, previewLegacyCatalogue } from "../ui/legacy-catalogue.js";
 
 const endpoint = new URL(process.env.PLENTY_CONNECTOR_URL ?? "");
 const token = process.env.PLENTY_CONNECTOR_TOKEN;
@@ -364,6 +365,34 @@ server.registerTool("legacy_settings_sources", {
     description: "List configuration IDs with saved legacy Shopware assistant settings in this PlentyONE system.",
     annotations: { readOnlyHint: true },
 }, () => legacyTool(async () => ({ sources: await listLegacySettings(readLegacy) })));
+
+const catalogueSelection = { sourceId: key, name: z.string().trim().min(1).max(120).optional(),
+    itemIds: z.array(z.number().int().positive()).optional(), draftRevision: issueId.optional(),
+    filterSnapshot: z.strictObject({ sourceId: key, legacyTemplateId: key, unsupportedFilters: z.array(key),
+        filters: z.array(z.strictObject({ key: z.literal('variationIsVisibleForAtLeastOneMarket'), values: z.array(z.number().nonnegative()) })),
+    }).optional() };
+server.registerTool("legacy_catalogue_sources", {
+    description: "List PlentyONE catalogues based on the previous Shopware connector template.",
+    annotations: { readOnlyHint: true },
+}, () => legacyTool(async () => ({ catalogues: await listLegacyCatalogues(readLegacy) })));
+
+server.registerTool("legacy_catalogue_capture_filters", {
+    description: "Read a legacy catalogue template's built-in filters from the backend set that contains the previous connector.",
+    inputSchema: { sourceId: key },
+    annotations: { readOnlyHint: true },
+}, ({ sourceId }) => legacyTool(() => captureLegacyCatalogueFilters(readLegacy, sourceId)));
+
+server.registerTool("legacy_catalogue_preview", {
+    description: "Preview the field mappings and filters that can be copied to a new inactive Shopware catalogue.",
+    inputSchema: catalogueSelection,
+    annotations: { readOnlyHint: true },
+}, ({ sourceId, ...options }) => legacyTool(async () => (await previewLegacyCatalogue(readLegacy, sourceId, options)).report));
+
+server.registerTool("legacy_catalogue_apply_review", {
+    description: "Recheck the reviewed mappings and create an inactive Shopware catalogue. Optionally link it in a new unpublished draft.",
+    inputSchema: { ...catalogueSelection, reviewId: issueId },
+    annotations: { destructiveHint: false, idempotentHint: true },
+}, ({ sourceId, reviewId, ...options }) => legacyTool(() => migrateLegacyCatalogue(readLegacy, sourceId, options, reviewId)));
 
 if (process.env.SHOPWARE_CONNECTOR_URL) {
     const selection = { revision: issueId, legacyConnectionId: z.number().int().positive() };
