@@ -977,13 +977,14 @@ async function loadRunHistory(runId = null) {
             if (entry.orderFailures?.length) {
                 const details = document.createElement('details');
                 const summary = document.createElement('summary');
-                summary.textContent = entry.counts.failed + ' blockierte Bestellungen';
+                summary.textContent = entry.counts.failed === 1 ? '1 blockierte Bestellung' : entry.counts.failed + ' blockierte Bestellungen';
                 const failures = document.createElement('ul');
                 for (const { orderId, code } of entry.orderFailures) {
                     const item = document.createElement('li');
                     const reference = document.createElement('code');
                     reference.textContent = orderId + ' · ' + code;
-                    item.textContent = orderFailureLabels[code] ?? 'Die Bestellung konnte nicht übertragen werden.';
+                    item.textContent = Object.hasOwn(orderFailureLabels, code)
+                        ? orderFailureLabels[code] : 'Die Bestellung konnte nicht übertragen werden.';
                     item.append(document.createElement('br'), reference);
                     failures.append(item);
                 }
