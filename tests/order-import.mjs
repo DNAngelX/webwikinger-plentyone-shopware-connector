@@ -65,6 +65,31 @@ await assert.rejects(() => planOrder({ ...source,
     transactions: [{ ...source.transactions[0], stateMachineState: { technicalName: 'paid' } }],
 }, assignment, config, read), /order_or_payment_state_unsupported/);
 
+const coupon = { id: uuid('7'), label: 'Willkommensrabatt', type: 'promotion', parentId: null,
+    quantity: 1, position: 2, price: price(-4.76, -0.76) };
+const discountedSource = { ...source, amountTotal: 23.74, lineItems: [...source.lineItems, coupon] };
+const discountedPlan = await planOrder(discountedSource, assignment, config, read);
+assert.equal(discountedPlan.gross, 2374);
+assert.deepEqual(discountedPlan.order.orderItems.map(({ typeId }) => typeId), [1, 4, 6]);
+assert.deepEqual(discountedPlan.order.orderItems[1], {
+    typeId: 4, quantity: 1, orderItemName: 'Willkommensrabatt', referrerId: 7.25, countryVatId: 8, vatField: 0, vatRate: 19,
+    amounts: [{ currency: 'EUR', isSystemCurrency: true, exchangeRate: 1, priceOriginalGross: -4.76 }],
+});
+for (const [change, error] of [
+    [{ price: price(4.76, 0.76) }, /order_coupon_invalid/],
+    [{ price: price(-4.76, 0.76) }, /order_price_or_tax_unsupported/],
+    [{ price: { ...coupon.price, calculatedTaxes: [...coupon.price.calculatedTaxes, { taxRate: 7, tax: -0.07 }] } },
+        /order_coupon_tax_allocation_unsupported/],
+    [{ id: source.lineItems[0].id }, /order_item_id_invalid/],
+    [{ parentId: source.lineItems[0].id }, /order_has_special_line_items/],
+]) {
+    await assert.rejects(() => planOrder({ ...discountedSource, lineItems: [...source.lineItems, { ...coupon, ...change }] },
+        assignment, config, read), error);
+}
+const externalCoupon = await planOrder({ ...discountedSource, lineItems: [...source.lineItems, { ...coupon, type: 'easy-coupon' }] },
+    assignment, config, read);
+assert.deepEqual(externalCoupon, discountedPlan);
+
 const directory = await mkdtemp(join(tmpdir(), 'webwikinger-order-test-'));
 const journalPath = join(directory, 'orders.sqlite');
 const writes = [];
@@ -85,7 +110,9 @@ async function request(path, body) {
     if (path === 'orders') {
         assert.deepEqual(body.addressRelations, [{ typeId: 1, addressId: 12 }, { typeId: 2, addressId: 13 }]);
         assert.equal(body.relations[1].referenceId, 11);
-        remoteOrder = { ...body, id: 21, amounts: [{ currency: 'EUR', isSystemCurrency: true, grossTotal: 28.5 }] };
+        remoteOrder = { ...body, id: 21, amounts: [{ currency: 'EUR', isSystemCurrency: true, grossTotal: 23.74 }],
+            orderItems: body.orderItems.map(item => ({ ...item, amounts: item.amounts.map(amount => ({ ...amount,
+                priceGross: amount.priceOriginalGross })) })) };
         throw new Error('network_interrupted_after_order_create');
     }
     throw new Error('unexpected_test_write');
@@ -93,22 +120,25 @@ async function request(path, body) {
 
 try {
     journal = new OrderJournal(journalPath);
-    await assert.rejects(() => writeOrder(plan, 'https://test.example.invalid', journal, request, () => {
+    await assert.rejects(() => writeOrder(discountedPlan, 'https://test.example.invalid', journal, request, () => {
         throw new Error('order_revision_not_active');
     }), /order_revision_not_active/);
     assert.deepEqual(writes, []);
     const active = () => Promise.resolve();
-    await assert.rejects(() => writeOrder(plan, 'https://test.example.invalid', journal, request, active),
+    await assert.rejects(() => writeOrder(discountedPlan, 'https://test.example.invalid', journal, request, active),
         /network_interrupted_after_order_create/);
     assert.equal(writes.length, 4);
     journal.close();
     journal = new OrderJournal(journalPath);
-    await assert.rejects(() => writeOrder(plan, 'https://test.example.invalid', journal, request, active), /order_step_uncertain_order/);
+    await assert.rejects(() => writeOrder(discountedPlan, 'https://test.example.invalid', journal, request, active), /order_step_uncertain_order/);
     acceptedButHidden = false;
-    assert.equal(await writeOrder(plan, 'https://test.example.invalid', journal, request, active), 21);
+    assert.equal(await writeOrder(discountedPlan, 'https://test.example.invalid', journal, request, active), 21);
     assert.equal(writes.length, 4);
+    remoteOrder.orderItems[1].amounts[0].priceGross = -4;
+    await assert.rejects(() => writeOrder(discountedPlan, 'https://test.example.invalid', journal, request, active),
+        /plenty_order_coupons_confirmation_mismatch/);
     remoteOrder.amounts[0].grossTotal = 1;
-    await assert.rejects(() => writeOrder(plan, 'https://test.example.invalid', journal, request, active),
+    await assert.rejects(() => writeOrder(discountedPlan, 'https://test.example.invalid', journal, request, active),
         /plenty_order_confirmation_mismatch/);
 } finally {
     journal?.close();

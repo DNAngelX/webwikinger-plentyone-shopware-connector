@@ -1,9 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { restRows } from './order-plan.mjs';
+import { cents, restRows } from './order-plan.mjs';
 
 const isId = id => Number.isSafeInteger(id) && id > 0;
-const cents = value => Math.round(value * 100);
+
+function couponValues(items, currency, priceField) {
+    return items.filter(row => row.typeId === 4).map(row => {
+        const amount = row.amounts?.find(value => value.currency === currency && value.isSystemCurrency === true);
+        const gross = amount?.[priceField];
+        if (!Number.isFinite(gross) || !Number.isFinite(row.vatRate) || !isId(row.quantity)) {
+            throw new Error('plenty_order_coupons_confirmation_mismatch');
+        }
+        return [row.vatRate, row.quantity, cents(gross)].join(':');
+    }).sort().join(',');
+}
 
 function one(rows, predicate, name) {
     const matches = rows.filter(predicate);
@@ -39,8 +49,8 @@ export async function writeOrder(plan, instance, journal, request, beforeWrite) 
         const query = new URLSearchParams();
         for (const withField of ['properties', 'orderItems', 'addresses', 'amounts', 'relations']) query.append('with[]', withField);
         const order = await request('orders/' + id + '?' + query);
-        const orderAmount = order.amounts?.find(row => row.currency === plan.order.orderItems[0].amounts[0].currency
-            && row.isSystemCurrency === true);
+        const currency = plan.order.orderItems[0].amounts[0].currency;
+        const orderAmount = order.amounts?.find(row => row.currency === currency && row.isSystemCurrency === true);
         if (order.id !== id || order.plentyId !== plentyId || order.typeId !== 1 || order.referrerId !== plan.order.referrerId
             || !orderPropertiesMatch(order, plan.order.properties) || !Array.isArray(order.orderItems)
             || !Array.isArray(order.addressRelations) || ![1, 2].every(type => order.addressRelations.some(row => row.typeId === type && isId(row.addressId)))
@@ -56,6 +66,9 @@ export async function writeOrder(plan, instance, journal, request, beforeWrite) 
         };
         if (productQuantities(order.orderItems) !== productQuantities(plan.order.orderItems)) {
             throw new Error('plenty_order_items_confirmation_mismatch');
+        }
+        if (couponValues(order.orderItems, currency, 'priceGross') !== couponValues(plan.order.orderItems, currency, 'priceOriginalGross')) {
+            throw new Error('plenty_order_coupons_confirmation_mismatch');
         }
         return id;
     };

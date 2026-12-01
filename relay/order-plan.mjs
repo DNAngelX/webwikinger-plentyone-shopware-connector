@@ -5,7 +5,8 @@ import { createHash } from 'node:crypto';
 export const shopwareOrderId = /^[a-f0-9]{32}$/;
 const positiveInt = value => Number.isSafeInteger(value) && value > 0;
 const money = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1e9;
-const cents = value => Math.round(value * 100);
+export const cents = value => Math.sign(value) * Math.round(Math.abs(value) * 100);
+const couponTypes = new Set(['promotion', 'easy-coupon']);
 
 function mapTarget(rows, target) {
     const matches = rows.filter(row => row.shopwareId === target);
@@ -31,12 +32,18 @@ export function inspectOrder(order, assignment, configuration) {
     if (!shopwareOrderId.test(delivery?.shippingOrderAddressId ?? '')) issues.push('shipping_address_missing');
     if (!shopwareOrderId.test(order.currencyId ?? '')) issues.push('currency_missing');
     const lines = Array.isArray(order.lineItems) ? order.lineItems : [];
-    if (!lines.length) issues.push('order_items_missing');
+    if (!lines.some(line => line.type === 'product')) issues.push('order_items_missing');
     if (lines.length > 250) issues.push('order_items_limit_exceeded');
-    if (lines.some(line => line.type !== 'product' || line.parentId != null)) issues.push('order_has_special_line_items');
-    if (lines.some(line => !shopwareOrderId.test(line.productId ?? '') || !positiveInt(line.quantity))) {
+    if (lines.some(line => (line.type !== 'product' && !couponTypes.has(line.type)) || line.parentId != null)) {
+        issues.push('order_has_special_line_items');
+    }
+    if (lines.some(line => !shopwareOrderId.test(line.id ?? '')) || new Set(lines.map(line => line.id)).size !== lines.length) {
+        issues.push('order_item_id_invalid');
+    }
+    if (lines.some(line => line.type === 'product' && (!shopwareOrderId.test(line.productId ?? '') || !positiveInt(line.quantity)))) {
         issues.push('product_line_invalid');
     }
+    if (lines.some(line => couponTypes.has(line.type) && !positiveInt(line.quantity))) issues.push('order_coupon_invalid');
 
     return { paymentId, shippingId, itemCount: lines.length, issues };
 }
@@ -91,14 +98,15 @@ function resolveVat(rows, timestamp) {
     return applicable[0];
 }
 
-function pricePlan(price, quantity, settings, vat, vatFieldHint = null) {
-    if (!price || price.quantity !== quantity || !money(price.unitPrice) || !money(price.totalPrice)
+function pricePlan(price, quantity, settings, vat, { vatFieldHint = null, direction = 1 } = {}) {
+    const signedMoney = value => typeof value === 'number' && money(direction * value);
+    if (!price || price.quantity !== quantity || !signedMoney(price.unitPrice) || !signedMoney(price.totalPrice)
         || cents(price.unitPrice * quantity) !== cents(price.totalPrice)
         || !Array.isArray(price.calculatedTaxes) || price.calculatedTaxes.length !== 1) {
         throw new Error('order_price_or_tax_unsupported');
     }
     const { taxRate, tax } = price.calculatedTaxes[0];
-    if (!money(tax) || !money(taxRate) || taxRate > 100 || tax > price.totalPrice) {
+    if (!signedMoney(tax) || !money(taxRate) || taxRate > 100 || Math.abs(tax) > Math.abs(price.totalPrice)) {
         throw new Error('order_price_or_tax_unsupported');
     }
     const net = price.unitPrice / (1 + taxRate / 100);
@@ -165,12 +173,21 @@ export async function planOrder(order, assignment, configuration, read) {
     const items = [];
     let gross = 0;
     for (const line of orderedLines) {
+        const orderItemName = requiredText(line.label, 255, 'order_item_label_invalid');
+        if (couponTypes.has(line.type)) {
+            if (!(line.price?.totalPrice < 0)) throw new Error('order_coupon_invalid');
+            if (line.price.calculatedTaxes?.length !== 1) throw new Error('order_coupon_tax_allocation_unsupported');
+            const price = pricePlan(line.price, line.quantity, settings, vat, { direction: -1 });
+            gross += cents(line.price.totalPrice);
+            items.push({ typeId: 4, quantity: line.quantity, orderItemName, referrerId: assignment.plentyReferrerId, ...price });
+            continue;
+        }
         const variation = await variationFor(line, configuration, read);
-        const price = pricePlan(line.price, line.quantity, settings, vat, variation.vatId);
+        const price = pricePlan(line.price, line.quantity, settings, vat, { vatFieldHint: variation.vatId });
         gross += cents(line.price.totalPrice);
         items.push({
             typeId: 1, itemVariationId: variation.id, quantity: line.quantity,
-            orderItemName: requiredText(line.label, 255, 'order_item_label_invalid'),
+            orderItemName,
             referrerId: assignment.plentyReferrerId, warehouseId: settings.warehouseId,
             shippingProfileId: Number(summary.shippingId), ...price,
         });

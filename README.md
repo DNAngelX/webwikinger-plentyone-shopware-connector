@@ -141,8 +141,9 @@ channel, order origin, payment method and shipping profile mappings. The
 bookkeeping location must belong to the selected client. Its country must
 match both addresses. The first transfer implementation handles open,
 unpaid orders in the system currency with gross prices, a single delivery,
-standard product lines and shipping costs. Unsupported orders stay queued
-with a diagnostic code.
+standard product lines, shipping costs and promotion or easy-coupon discounts
+with one VAT rate per discount. Discounts spanning several VAT rates stay
+queued with a diagnostic code, as do other unsupported orders.
 
 Use the relay credentials to run
 `node relay/order-import.mjs <draft-revision> <sales-channel-id>` for a detailed
@@ -154,7 +155,8 @@ file for all invocations of the importer on that relay. The journal stores
 references and step results. An uncertain creation is reconciled via the
 external reference on a later run. Without a verified remote result it
 remains blocked for review. The Shopware queue is confirmed after a successful
-PlentyONE readback of the order, mappings, quantities, addresses and total.
+PlentyONE readback of the order, mappings, quantities, discounts, addresses
+and total.
 
 The order relay requires Node.js 24 and its built-in SQLite module. The
 integration tests simulate the PlentyONE write path, including an interrupted
