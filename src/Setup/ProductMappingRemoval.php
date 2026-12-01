@@ -21,14 +21,18 @@ class ProductMappingRemoval
     public function preview(string $revision, array $configuration, array $input): array
     {
         $ids = $this->variationIds($input);
+        $role = $input['role'] ?? 'main';
+        if (!in_array($role, ['main', 'copy'], true)) {
+            throw new InvalidArgumentException('product_mapping_removal_role_invalid');
+        }
         $resolved = $this->mappings->resolve($configuration, $ids);
         $copies = $this->mappings->resolveCopies($configuration, $ids);
         $entries = [];
         foreach ($ids as $id) {
-            if (!array_key_exists($id, $resolved)) {
+            if ($role === 'copy' ? !isset($copies[$id]) : !array_key_exists($id, $resolved)) {
                 throw new InvalidArgumentException('product_mapping_removal_selection_missing');
             }
-            $entry = ['variationId' => $id, 'shopwareId' => $resolved[$id]];
+            $entry = ['variationId' => $id, 'shopwareId' => $resolved[$id] ?? null];
             if (isset($copies[$id])) {
                 $entry['shopwareCopyId'] = $copies[$id];
             }
@@ -36,6 +40,9 @@ class ProductMappingRemoval
         }
         $plan = ['baseRevision' => $revision, 'connectionKey' => $configuration['connectionKey'],
             'setId' => $configuration['productMappingSetId'] ?? null, 'entries' => $entries];
+        if ($role === 'copy') {
+            $plan['role'] = $role;
+        }
         if ($copies !== []) {
             $plan['copySetId'] = $configuration['productCopyMappingSetId'];
         }
@@ -55,7 +62,8 @@ class ProductMappingRemoval
         }
 
         $ids = array_column($plan['entries'], 'variationId');
-        foreach (['productMappingSetId' => $plan['setId'], 'productCopyMappingSetId' => $plan['copySetId'] ?? null] as $field => $setId) {
+        $onlyCopies = ($plan['role'] ?? 'main') === 'copy';
+        foreach (['productMappingSetId' => $onlyCopies ? null : $plan['setId'], 'productCopyMappingSetId' => $plan['copySetId'] ?? null] as $field => $setId) {
             if ($setId === null) {
                 continue;
             }
@@ -66,7 +74,7 @@ class ProductMappingRemoval
                 $configuration[$field] = $remaining;
             }
         }
-        if (isset($configuration['productOverrides'])) {
+        if (!$onlyCopies && isset($configuration['productOverrides'])) {
             $wanted = array_fill_keys($ids, true);
             $overrides = array_values(array_filter($configuration['productOverrides'],
                 static fn (array $row): bool => !isset($wanted[$row['variationId']])));
@@ -83,6 +91,7 @@ class ProductMappingRemoval
             'baseRevision' => $revision,
             'removalId' => $confirmation,
             'removedVariationIds' => $ids,
+            ...($onlyCopies ? ['role' => 'copy'] : []),
             'draft' => ['revision' => $draft->revision, 'state' => 'draft', 'configuration' => $draft->configuration,
                 'warnings' => SetupConfiguration::warnings($draft->configuration)],
         ];

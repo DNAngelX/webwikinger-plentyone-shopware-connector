@@ -1081,11 +1081,15 @@ effective list, including any individual overrides.
 In the Terra setup, open **Verkaufskanäle und Zuordnungen → Produktzuordnungsliste**
 to review or search the list. **Im Entwurf bearbeiten** adds an individual
 override. To remove mappings, select up to 200 rows across pages, choose
-**Entfernen prüfen** and save the preview as a new draft. The removal also
-clears selected individual overrides and both IDs of any selected main-variation
-copy pair. Use the **Variantenkopie** view to find a pair by its Shopware child ID.
-Releasing that draft restores the
-standard export for those variations, which can create new Shopware products.
+**Entfernen prüfen** and save the preview as a new draft. In **Produkt**, the
+removal clears selected overrides and both IDs of any selected main-variation
+copy pair. In **Variantenkopie**, it clears only the explicit copy assignments
+and keeps the parent mappings. The preview shows which assignments are affected.
+Releasing that draft restores default mapping for those roles, which can create
+new Shopware products or copies.
+For the other mapping grids, filter by either ID and select the visible rows
+with the header checkbox. The resulting edits take effect when the draft is saved
+and released.
 Older revisions keep their original lists. Connection cleanup removes all
 staged blocks and sealed lists that belong to that connection.
 
@@ -1093,10 +1097,9 @@ The REST API offers block upload, sealing, paging and lookup. MCP exposes
 `product_mapping_store_block`, `product_mapping_seal_set`,
 `product_mapping_read_page` and `product_mapping_lookup`. Pass `role=copy` to
 the REST lookup or `role: "copy"` to the MCP tool to look up a sellable copy.
-Use the REST
-removal preview and confirmation routes or the MCP tools
+Use the REST removal preview and confirmation routes or the MCP tools
 `product_mapping_preview_removal` and `product_mapping_remove_from_draft`
-to save the same change.
+to save the same change. Pass `role: "copy"` to both calls to keep the parent.
 Catalogue export,
 media, price/stock, cross-selling and order matching use the released
 revision's effective mappings. The first product export after changing

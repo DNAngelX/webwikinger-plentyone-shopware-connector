@@ -219,14 +219,14 @@ server.registerTool("product_mapping_lookup", {
 
 const productMappingRemovalIds = z.array(z.number().int().min(1).max(2147483647)).min(1).max(200);
 server.registerTool("product_mapping_preview_removal", {
-    description: "Preview the product mappings and exclusions that would be removed from a new configuration draft.",
-    inputSchema: { revision: issueId, variationIds: productMappingRemovalIds },
+    description: "Preview product removals in a new draft. Use role copy to remove only the explicit copy assignments.",
+    inputSchema: { revision: issueId, variationIds: productMappingRemovalIds, role: z.enum(['main', 'copy']).optional() },
     annotations: { readOnlyHint: true },
-}, ({ revision, variationIds }) => call("setup/drafts/" + revision + "/product-mapping-removal-preview", { variationIds }));
+}, ({ revision, ...selection }) => call("setup/drafts/" + revision + "/product-mapping-removal-preview", selection));
 
 server.registerTool("product_mapping_remove_from_draft", {
     description: "Confirm the selected mapping removals and save a new unpublished draft. No Shopware or PlentyONE products are deleted.",
-    inputSchema: { revision: issueId, variationIds: productMappingRemovalIds, removalId: issueId },
+    inputSchema: { revision: issueId, variationIds: productMappingRemovalIds, role: z.enum(['main', 'copy']).optional(), removalId: issueId },
     annotations: { destructiveHint: false, idempotentHint: true },
 }, ({ revision, ...selection }) => call("setup/drafts/" + revision + "/product-mapping-removals", selection));
 

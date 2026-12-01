@@ -1585,6 +1585,7 @@
         "parameters": [{"name": "revision", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}],
         "requestBody": {"required": true, "content": {"application/json": {"schema": {
           "type": "object", "required": ["variationIds"], "properties": {
+            "role": {"type": "string", "enum": ["main", "copy"], "default": "main", "description": "Use copy to remove only the explicit copy assignments."},
             "variationIds": {"type": "array", "uniqueItems": true, "minItems": 1, "maxItems": 200,
               "items": {"type": "integer", "minimum": 1, "maximum": 2147483647}}
           }
@@ -1598,6 +1599,7 @@
                 "connectionKey": {"type": "string"},
                 "setId": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"},
                 "copySetId": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+                "role": {"const": "copy"},
                 "entries": {"type": "array", "items": {"type": "object", "required": ["variationId", "shopwareId"], "properties": {
                   "variationId": {"type": "integer", "minimum": 1, "maximum": 2147483647},
                   "shopwareId": {"type": ["string", "null"], "pattern": "^[a-f0-9]{32}$"},
@@ -1619,6 +1621,7 @@
         "parameters": [{"name": "revision", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}],
         "requestBody": {"required": true, "content": {"application/json": {"schema": {
           "type": "object", "required": ["variationIds", "removalId"], "properties": {
+            "role": {"type": "string", "enum": ["main", "copy"], "default": "main"},
             "variationIds": {"type": "array", "uniqueItems": true, "minItems": 1, "maxItems": 200,
               "items": {"type": "integer", "minimum": 1, "maximum": 2147483647}},
             "removalId": {"type": "string", "pattern": "^[a-f0-9]{64}$"}

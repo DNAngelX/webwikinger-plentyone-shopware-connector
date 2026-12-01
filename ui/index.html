@@ -133,7 +133,8 @@
           </details>
           <details>
             <summary>Verkaufskanäle und Zuordnungen</summary>
-            <label>Anzeigen<select id="mapping-kind">
+            <div class="fields">
+              <label>Zuordnungstyp<select id="mapping-kind">
               <option value="channel">Verkaufskanäle und Auftragsherkünfte</option>
               <option value="payment">Zahlungsarten</option>
               <option value="shipping">Versandprofile</option>
@@ -149,16 +150,19 @@
               <option value="variantOption">Variantenattribute</option>
               <option value="tag">Tags</option>
               <option value="product">Produkte und Ausschlüsse</option>
-            </select></label>
+              </select></label>
+              <label>IDs filtern<input id="mapping-filter" type="search" maxlength="80" spellcheck="false"></label>
+            </div>
             <div class="table-scroll">
               <table aria-label="Zuordnungen">
-                <thead><tr><th scope="col">Auswahl</th><th scope="col" id="mapping-source">PlentyONE</th><th scope="col" id="mapping-target">Shopware</th></tr></thead>
+                <thead><tr><th scope="col"><input type="checkbox" id="select-filtered-mappings" aria-label="Alle sichtbaren Zuordnungen auswählen" disabled></th><th scope="col" id="mapping-source">PlentyONE</th><th scope="col" id="mapping-target">Shopware</th></tr></thead>
                 <tbody id="mapping-rows"></tbody>
               </table>
             </div>
             <div class="actions reference-actions">
               <button type="button" id="add-mapping">Zuordnung hinzufügen</button>
-              <button type="button" id="remove-mappings" disabled>Ausgewählte entfernen</button>
+              <button type="button" id="remove-mappings" disabled>Ausgewählte aus dem Entwurf entfernen</button>
+              <span id="mapping-selection-status" role="status"></span>
             </div>
             <p id="mapping-status" role="status">Für diesen Typ sind keine Zuordnungen hinterlegt.</p>
             <details id="product-mapping-set">
@@ -468,7 +472,7 @@
   <dialog id="product-mapping-removal" class="product-mapping-removal" aria-labelledby="product-mapping-removal-title">
     <h2 id="product-mapping-removal-title">Produktzuordnungen entfernen</h2>
     <p id="product-mapping-removal-count"></p>
-    <p>Nach einer Freigabe greift für diese Varianten wieder der Standardexport. Dabei können neue Shopware-Produkte entstehen.</p>
+    <p id="product-mapping-removal-effect"></p>
     <div class="table-scroll">
       <table aria-label="Zu entfernende Produktzuordnungen">
         <thead><tr><th scope="col">Varianten-ID</th><th scope="col">Zuordnung im geladenen Entwurf</th></tr></thead>

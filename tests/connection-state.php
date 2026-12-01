@@ -462,6 +462,30 @@ namespace {
     $pairedDraft = $drafts->save($paired);
     $pairReview = $removal->preview($pairedDraft->revision, $paired, ['variationIds' => [1]]);
     expect([$seed[0] + ['shopwareCopyId' => $copyRow['shopwareId']]], $pairReview['entries'], 'Preview includes both mappings');
+    $copySelection = ['variationIds' => [1], 'role' => 'copy'];
+    $copyReview = $removal->preview($pairedDraft->revision, $paired, $copySelection);
+    expect('copy', $copyReview['role'], 'The removal scope identifies the copy index');
+    expect($pairReview['entries'], $copyReview['entries'], 'Copy removal also shows the preserved parent');
+    try {
+        $removal->apply($pairedDraft->revision, $paired, $copySelection + ['removalId' => $pairReview['removalId']]);
+        throw new RuntimeException('A confirmation for both mappings was accepted for the copy');
+    } catch (RuntimeException $exception) {
+        expect('product_mapping_removal_stale', $exception->getMessage(), 'Changing the scope invalidates the confirmation');
+    }
+    $onlyCopy = $removal->apply($pairedDraft->revision, $paired, $copySelection + ['removalId' => $copyReview['removalId']]);
+    $afterCopy = $onlyCopy['draft']['configuration'];
+    expect('copy', $onlyCopy['role'], 'The saved draft reports the confirmed copy scope');
+    expect($paired['productMappingSetId'], $afterCopy['productMappingSetId'], 'Removing a copy keeps the parent index');
+    expect($paired['productOverrides'], $afterCopy['productOverrides'], 'Removing a copy keeps individual product mappings');
+    expect([], $mappingRepository->resolveCopies($afterCopy, [1]), 'The final removed copy clears only the copy set');
+    expect([1 => $seed[0]['shopwareId']], array_intersect_key($mappingRepository->resolve($afterCopy, [1]), [1 => true]),
+        'The parent still resolves to its original target');
+    try {
+        $removal->preview($pairedDraft->revision, $paired, ['variationIds' => [2], 'role' => 'copy']);
+        throw new RuntimeException('A parent without a copy was selected for copy removal');
+    } catch (InvalidArgumentException $exception) {
+        expect('product_mapping_removal_selection_missing', $exception->getMessage(), 'Copy removal only accepts existing copies');
+    }
     $pairResult = $removal->apply($pairedDraft->revision, $paired, ['variationIds' => [1], 'removalId' => $pairReview['removalId']]);
     $afterPair = $pairResult['draft']['configuration'];
     expect([], $mappingRepository->resolveCopies($afterPair, [1]), 'Removing the last pair also clears the copy set');
