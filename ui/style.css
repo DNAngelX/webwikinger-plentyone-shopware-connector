@@ -34,6 +34,7 @@ button:not([disabled]):hover { border-color: var(--accent); }
 button.primary { border-color: transparent; background: var(--accent); color: var(--panel); }
 button:disabled { opacity: .58; }
 .actions, .pagination { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.reference-actions { margin: 12px 0 6px; }
 #result, #warnings { margin-top: 14px; }
 #drafts { display: grid; gap: 8px; list-style: none; padding: 0; overflow-wrap: anywhere; }
 #drafts button { width: 100%; text-align: left; }

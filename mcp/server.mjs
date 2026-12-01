@@ -107,4 +107,18 @@ server.registerTool("sync_list_runs", {
     annotations: { readOnlyHint: true },
 }, ({ connectionKey, page }) => call("connections/" + encodeURIComponent(connectionKey) + "/runs?page=" + (page ?? 1)));
 
+server.registerTool("setup_reference_data", {
+    description: "Load PlentyONE clients, origins, payment methods, shipping profiles, customer classes or sales prices for setup.",
+    inputSchema: {
+        kind: z.enum(['client', 'referrer', 'payment', 'shipping', 'customerGroup', 'price']),
+        page: z.number().int().min(1).max(10000).optional(),
+        search: z.string().max(100).optional(),
+    },
+    annotations: { readOnlyHint: true },
+}, ({ kind, page, search }) => {
+    const query = new URLSearchParams({ page: String(page ?? 1) });
+    if (search) query.set('search', search);
+    return call('reference/' + kind + '?' + query);
+});
+
 await server.connect(new StdioServerTransport());

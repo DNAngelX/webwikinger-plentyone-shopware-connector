@@ -18,6 +18,8 @@ class ConnectorRouteServiceProvider extends RouteServiceProvider
                 $base = 'webwikinger-shopware/v1';
                 $router->get($base . '/health', 'SetupController@health');
                 $router->get($base . '/catalogue/template', 'SetupController@catalogueTemplate');
+                $router->get($base . '/reference/{kind}', 'SetupController@referenceData')
+                    ->where('kind', 'client|referrer|payment|shipping|customerGroup|price');
                 $router->post($base . '/setup/preview', 'SetupController@preview');
                 $router->get($base . '/setup/drafts', 'SetupController@listDrafts');
                 $router->post($base . '/setup/drafts', 'SetupController@saveDraft');

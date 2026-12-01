@@ -44,6 +44,22 @@
   "mappings": {}
 }</textarea></label>
           </details>
+          <details id="reference">
+            <summary>PlentyONE-Stammdaten nachschlagen</summary>
+            <div class="fields">
+              <label>Datentyp<select id="reference-kind"><option value="client">Mandanten</option><option value="referrer">Auftragsherkünfte</option><option value="payment">Zahlungsarten</option><option value="shipping">Versandprofile</option><option value="customerGroup">Kundenklassen</option><option value="price">Verkaufspreise</option></select></label>
+              <label id="reference-search-label">Name oder ID<input type="search" id="reference-search" maxlength="100"></label>
+            </div>
+            <div class="actions reference-actions">
+              <button type="button" id="reference-load">Suchen</button>
+              <button type="button" id="reference-prev" hidden>Zurück</button>
+              <button type="button" id="reference-next" hidden>Weiter</button>
+            </div>
+            <p id="reference-status" role="status"></p>
+            <div id="reference-results" class="table-scroll" hidden>
+              <table aria-label="PlentyONE-Stammdaten"><thead><tr><th scope="col">ID</th><th scope="col">Name</th></tr></thead><tbody id="reference-rows"></tbody></table>
+            </div>
+          </details>
           <div class="actions">
             <button type="submit" value="preview">Prüfen</button>
             <button type="submit" value="save" class="primary">Entwurf speichern</button>

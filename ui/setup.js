@@ -27,6 +27,16 @@ const runsButton = document.getElementById('load-runs');
 const runsStatus = document.getElementById('runs-status');
 const runsResults = document.getElementById('runs-results');
 const runsRows = document.getElementById('runs-rows');
+const reference = document.getElementById('reference');
+const referenceKind = document.getElementById('reference-kind');
+const referenceSearch = document.getElementById('reference-search');
+const referenceSearchLabel = document.getElementById('reference-search-label');
+const referenceLoad = document.getElementById('reference-load');
+const referencePrev = document.getElementById('reference-prev');
+const referenceNext = document.getElementById('reference-next');
+const referenceStatus = document.getElementById('reference-status');
+const referenceResults = document.getElementById('reference-results');
+const referenceRows = document.getElementById('reference-rows');
 const warningLabels = {
     catalogue_required: 'Für den Produktjob fehlt ein Katalog.',
     channel_assignment_required: 'Es fehlt eine Zuordnung von Verkaufskanal und Herkunft.',
@@ -56,6 +66,8 @@ const runDate = new Intl.DateTimeFormat('de-DE', { dateStyle: 'short', timeStyle
 let page = 1;
 let catalogueRevision = null;
 let runConnection = null;
+let referencePage = 1;
+let referenceQuery = '';
 
 function showTransportOptions() {
     const usesRelay = transport.value === 'lanRelay';
@@ -264,6 +276,56 @@ runsButton.addEventListener('click', async () => {
         runsButton.disabled = false;
     }
 });
+
+async function loadReference(page, search = referenceSearch.value.trim()) {
+    const kind = referenceKind.value;
+    const query = new URLSearchParams({ page: String(page) });
+    if (kind !== 'price' && search) query.set('search', search);
+    referenceStatus.textContent = 'Stammdaten werden geladen …';
+    referenceResults.hidden = true;
+    referenceLoad.disabled = true;
+    referenceKind.disabled = true;
+    referencePrev.hidden = true;
+    referenceNext.hidden = true;
+    try {
+        const report = await api('/reference/' + kind + '?' + query);
+        referenceRows.replaceChildren();
+        for (const entry of report.entries) {
+            const row = referenceRows.insertRow();
+            row.insertCell().textContent = entry.id;
+            row.insertCell().textContent = entry.label;
+        }
+        referencePage = report.page;
+        referenceQuery = search;
+        referencePrev.hidden = report.page <= 1;
+        referenceNext.hidden = !report.hasNextPage;
+        referenceResults.hidden = report.entries.length === 0;
+        referenceStatus.textContent = report.entries.length ? '' : 'Keine passenden Stammdaten gefunden.';
+    } catch (error) {
+        referenceStatus.textContent = error.message;
+    } finally {
+        referenceLoad.disabled = false;
+        referenceKind.disabled = false;
+    }
+}
+
+reference.addEventListener('toggle', () => {
+    if (reference.open && referenceRows.rows.length === 0 && !referenceLoad.disabled) loadReference(1);
+});
+referenceKind.addEventListener('change', () => {
+    referenceSearch.value = '';
+    referenceSearchLabel.hidden = referenceKind.value === 'price';
+    loadReference(1);
+});
+referenceSearch.addEventListener('keydown', event => {
+    if (event.key === 'Enter') {
+        event.preventDefault();
+        if (!referenceLoad.disabled) loadReference(1);
+    }
+});
+referenceLoad.addEventListener('click', () => loadReference(1));
+referencePrev.addEventListener('click', () => loadReference(referencePage - 1, referenceQuery));
+referenceNext.addEventListener('click', () => loadReference(referencePage + 1, referenceQuery));
 previous.addEventListener('click', () => loadDrafts(page - 1));
 next.addEventListener('click', () => loadDrafts(page + 1));
 

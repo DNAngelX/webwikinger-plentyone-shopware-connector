@@ -38,6 +38,7 @@ and verifies the deployed manifest version after the build.
 | `GET /setup/drafts/{revision}/catalogue-preview` | Check the first 25 products of the linked catalogue |
 | `POST /setup/drafts/{revision}/runs` | Store an immutable report for a relay run |
 | `GET /connections/{connectionKey}/runs` | Paginated history of finished runs |
+| `GET /reference/{kind}` | Look up PlentyONE clients, origins, payment methods, shipping profiles, customer classes or sales prices |
 
 Example setup request body:
 
@@ -63,7 +64,8 @@ and migration are still under development.
 Set `PLENTY_CONNECTOR_URL` to the HTTPS origin of the PlentyONE system and
 provide a current OAuth token as `PLENTY_CONNECTOR_TOKEN` through the client's
 secret configuration. The tools cover setup preview, save, get, list and
-catalogue template discovery and preview, and completed run history.
+catalogue template discovery and preview, completed run history and setup
+reference data.
 
 ## Development
 

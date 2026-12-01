@@ -17,6 +17,7 @@ use WebwikingerShopware\Jobs\RunReport;
 use WebwikingerShopware\Jobs\RunRepository;
 use WebwikingerShopware\Setup\Administrator;
 use WebwikingerShopware\Setup\DraftRepository;
+use WebwikingerShopware\Setup\ReferenceLookup;
 use WebwikingerShopware\Setup\SetupConfiguration;
 
 class SetupController extends Controller
@@ -41,7 +42,7 @@ class SetupController extends Controller
             'plugin' => 'WebwikingerShopware',
             'api' => 'v1',
             'operations' => ['setup.preview', 'setup.draft.list', 'setup.draft.get', 'setup.draft.save',
-                'catalogue.template', 'catalogue.preview', 'run.report', 'run.list'],
+                'catalogue.template', 'catalogue.preview', 'run.report', 'run.list', 'reference.list'],
         ]);
     }
 
@@ -57,6 +58,24 @@ class SetupController extends Controller
             'type' => $template->getType(),
             'name' => $template->getName(),
         ]);
+    }
+
+    public function referenceData(string $kind, Request $request, Response $response, ReferenceLookup $lookup)
+    {
+        if (!$this->administrator->allows($request)) {
+            return $this->forbidden($response);
+        }
+        $page = filter_var($request->get('page', 1), FILTER_VALIDATE_INT);
+        $search = $request->get('search', '');
+        if ($page === false || $page < 1 || $page > 10000 || !is_string($search) || strlen($search) > 100
+            || ($kind === 'price' && $search !== '')) {
+            return $response->json(['error' => 'invalid_query'], 422);
+        }
+        try {
+            return $response->json($lookup->page($kind, $search, $page));
+        } catch (Throwable $exception) {
+            return $response->json(['error' => 'reference_data_unavailable'], 502);
+        }
     }
 
     public function preview(Request $request, Response $response)
