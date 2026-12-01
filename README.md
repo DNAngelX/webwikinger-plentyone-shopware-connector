@@ -241,6 +241,18 @@ booking. An enabled mapping requires a valid provider identifier. Conflicting
 or missing references leave the item available for review. Existing confirmed
 Shopware queue receipts stay confirmed when the setting changes.
 
+For the optional legacy Amazon Pay handoff, enable **Amazon-Pay-Referenzen
+übermitteln** and select Amazon Pay as the provider reference of the payment
+mapping. Add **Amazon-Pay-Referenz übermitteln** to the PlentyONE order Flow,
+or queue `amazonPayReference` through REST or MCP. Provide
+`PLENTY_AMAZON_PAY_CALLBACK_URL` with the approved HTTPS receiver ending in
+`/amazon-shopware-connect` and `PLENTY_AMAZON_PAY_CALLBACK_KEY` in the relay's
+secret configuration. The relay checks the order, provider reference and
+booked payments before forwarding the compatibility payload. It records
+successful HTTP deliveries in `PLENTY_ORDER_JOURNAL`. If delivery is uncertain,
+check the receiving service before retrying. This handoff requires an existing
+receiver and its key.
+
 For Shopware payment methods that save individual provider captures, enable
 **Einzelne Einzüge und Teilzahlungen übernehmen** (`importCaptures: true`) on
 the mapping and install companion 0.1.11 or later. Each completed capture is

@@ -293,6 +293,18 @@ rejected(fn () => SetupConfiguration::normalize($providerDraft), 'payment_provid
 $providerDraft['mappings']['payment'][0]['providerReferenceType'] = 'paypal';
 $providerDraft['mappings']['payment'][0]['importPaid'] = false;
 rejected(fn () => SetupConfiguration::normalize($providerDraft), 'payment_provider_reference_mapping_invalid');
+$amazonDraft = $shipmentDraft + ['exportAmazonPayReference' => true];
+$amazonDraft['mappings']['payment'] = [['plentyId' => '4', 'shopwareId' => $shipmentChannel, 'importPaid' => true, 'providerReferenceType' => 'amazonPay']];
+$amazonDraft = SetupConfiguration::normalize($amazonDraft);
+$amazonSale = $shipmentSale;
+$amazonSale['properties'] = array_values(array_filter($amazonSale['properties'], static fn (array $property): bool => $property['typeId'] !== 3));
+$amazonSale['properties'][] = ['typeId' => 3, 'value' => '4'];
+$amazonScope = ShipmentOrder::scope($amazonSale, $amazonSale, 'amazonPayReference');
+same($shipmentChannel, ShipmentOrder::channel($amazonScope, $amazonDraft, 'amazonPayReference'), 'Scope the Amazon Pay event to its configured payment method and channel');
+same(null, ShipmentOrder::channel(array_replace($amazonScope, ['paymentMethod' => '6']), $amazonDraft, 'amazonPayReference'),
+    'Ignore other payment methods for the Amazon Pay event');
+same(true, in_array('amazon_pay_reference_setup_required', SetupConfiguration::warnings(SetupConfiguration::normalize(
+    $shipmentDraft + ['exportAmazonPayReference' => true])), true), 'Amazon Pay forwarding needs the provider mapping');
 same($paidConfiguration, SetupConfiguration::normalize($paidConfiguration), 'The booking flag survives storing a draft');
 $paymentDraft['mappings']['payment'][0]['importCaptures'] = true;
 same(true, SetupConfiguration::normalize($paymentDraft)['mappings']['payment'][0]['importCaptures'],

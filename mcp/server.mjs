@@ -32,7 +32,7 @@ const mappingList = z.array(mapping).max(250).optional();
 const shopwareId = z.string().regex(/^[a-f0-9]{32}$/);
 const issueId = z.string().regex(/^[a-f0-9]{64}$/);
 const orderStatusAction = z.enum(orderStatusActions);
-const queuedStatusAction = z.enum([...orderStatusActions, 'payment']);
+const queuedStatusAction = z.enum([...orderStatusActions, 'payment', 'amazonPayReference']);
 const orderDocumentType = z.enum(orderDocumentTypes);
 const issueFilters = z.strictObject({
     job: z.enum(['catalogue', 'price-stock', 'images']).optional(),
@@ -85,6 +85,7 @@ const configuration = z.strictObject({
     exportShipments: z.boolean().optional(),
     importOrderAddressChanges: z.boolean().optional(),
     importOrderPaymentMethodChanges: z.boolean().optional(),
+    exportAmazonPayReference: z.boolean().optional(),
     orderStatusExports: z.partialRecord(orderStatusAction, z.number().positive()).optional(),
     orderDocumentExports: z.array(orderDocumentType).max(4).optional(),
     channelAssignments: z.array(z.strictObject({
@@ -403,14 +404,14 @@ server.registerTool("shipment_enqueue", {
 }, ({ connectionKey, ...shipment }) => call("connections/" + encodeURIComponent(connectionKey) + "/shipments", shipment));
 
 server.registerTool("order_status_list", {
-    description: "List pending PlentyONE order, delivery and payment status updates for a Shopware sales channel.",
+    description: "List pending order, delivery and payment updates, including Amazon Pay reference handoffs.",
     inputSchema: { connectionKey: key, salesChannelId: shopwareId, after: issueId.optional() },
     annotations: { readOnlyHint: true },
 }, ({ connectionKey, salesChannelId, after }) => call("connections/" + encodeURIComponent(connectionKey) + "/order-status-updates?"
     + new URLSearchParams({ salesChannelId, ...(after ? { after } : {}) })));
 
 server.registerTool("order_status_enqueue", {
-    description: "Queue an order, delivery or payment status update for a verified PlentyONE order. Reuse the request key on retry.",
+    description: "Queue an order update or an Amazon Pay reference handoff for a verified PlentyONE order. Reuse the request key on retry.",
     inputSchema: { connectionKey: key, action: queuedStatusAction, sourceOrderId: z.number().int().min(1).max(2147483647), requestKey: shopwareId },
     annotations: { destructiveHint: true, idempotentHint: true },
 }, ({ connectionKey, ...update }) => call("connections/" + encodeURIComponent(connectionKey) + "/order-status-updates", update));

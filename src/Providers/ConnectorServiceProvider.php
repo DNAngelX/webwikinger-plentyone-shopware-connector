@@ -30,6 +30,7 @@ class ConnectorServiceProvider extends ServiceProvider
             'cancelDelivery' => ['de' => 'Shopware-Lieferung stornieren', 'en' => 'Cancel Shopware delivery'],
             'returnDelivery' => ['de' => 'Shopware-Lieferung als retourniert melden', 'en' => 'Mark Shopware delivery returned'],
             'paymentStatus' => ['de' => 'Zahlungsstatus an Shopware übertragen', 'en' => 'Transfer payment status to Shopware'],
+            'amazonPayReference' => ['de' => 'Amazon-Pay-Referenz übermitteln', 'en' => 'Send Amazon Pay reference'],
             'invoice' => ['de' => 'Rechnungs-PDF an Shopware übertragen', 'en' => 'Copy invoice PDF to Shopware'],
             'deliveryNote' => ['de' => 'Lieferschein-PDF an Shopware übertragen', 'en' => 'Copy delivery note PDF to Shopware'],
             'creditNote' => ['de' => 'Gutschrift-PDF an Shopware übertragen', 'en' => 'Copy credit note PDF to Shopware'],

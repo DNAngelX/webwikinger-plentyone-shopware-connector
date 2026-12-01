@@ -10,7 +10,7 @@ use WebwikingerShopware\Models\LegacyOrderReference;
 final class ShipmentOrder
 {
     public const STATUS_ACTIONS = ['process', 'complete', 'cancel', 'cancelDelivery', 'returnDelivery'];
-    public const QUEUED_STATUS_ACTIONS = [...self::STATUS_ACTIONS, 'payment'];
+    public const QUEUED_STATUS_ACTIONS = [...self::STATUS_ACTIONS, 'payment', 'amazonPayReference'];
     public const DOCUMENT_TYPES = ['invoice', 'delivery_note', 'credit_note', 'reversal_document'];
 
     public static function saleId(array $source, string $action = 'shipment'): int
@@ -20,7 +20,7 @@ final class ShipmentOrder
             'shipment', 'cancelDelivery', 'delivery_note' => [1, 2, 13],
             'credit_note', 'payment' => [1, 4],
             'returnDelivery' => [3],
-            'process', 'complete', 'cancel', 'invoice', 'reversal_document' => [1],
+            'process', 'complete', 'cancel', 'invoice', 'reversal_document', 'amazonPayReference' => [1],
             default => [],
         };
         if (!in_array($type, $allowed, true) || !self::validId($source['id'] ?? null)) {
@@ -68,7 +68,7 @@ final class ShipmentOrder
         } else {
             throw new InvalidArgumentException('shipment_source_unverified');
         }
-        if ($action === 'payment') {
+        if (in_array($action, ['payment', 'amazonPayReference'], true)) {
             $methods = array_values(array_filter($sale['properties'], static fn (array $property): bool => ($property['typeId'] ?? null) === 3));
             $method = $methods[0]['value'] ?? null;
             if (count($methods) !== 1 || !is_string($method) || preg_match('/\A[1-9][0-9]{0,9}\z/', $method) !== 1) {
@@ -86,6 +86,8 @@ final class ShipmentOrder
         $enabled = match (true) {
             $action === 'shipment' => ($configuration['exportShipments'] ?? false) === true,
             $action === 'payment' => self::paymentStatusEnabled($configuration, $scope['paymentMethod'] ?? null),
+            $action === 'amazonPayReference' => ($configuration['exportAmazonPayReference'] ?? false) === true
+                && self::amazonPayReferenceEnabled($configuration, $scope['paymentMethod'] ?? null),
             in_array($action, self::DOCUMENT_TYPES, true) => in_array($action, $configuration['orderDocumentExports'] ?? [], true),
             default => $status !== null && is_numeric($scope['sourceStatus']) && (float) $scope['sourceStatus'] === (float) $status,
         };
@@ -106,6 +108,17 @@ final class ShipmentOrder
     {
         foreach ($configuration['mappings']['payment'] ?? [] as $mapping) {
             if (($mapping['exportPaymentStatus'] ?? false) === true && ($method === null || $mapping['plentyId'] === $method)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public static function amazonPayReferenceEnabled(array $configuration, ?string $method = null): bool
+    {
+        foreach ($configuration['mappings']['payment'] ?? [] as $mapping) {
+            if (($mapping['providerReferenceType'] ?? null) === 'amazonPay' && ($method === null || $mapping['plentyId'] === $method)) {
                 return true;
             }
         }

@@ -46,7 +46,7 @@ class ShipmentRepository
                 $action === 'shipment' => ShipmentExport::class,
                 default => OrderStatusExport::class,
             };
-            $identity = $key . ':' . $sourceOrderId . ':' . $requestKey;
+            $identity = $key . ':' . $sourceOrderId . ':' . ($action === 'amazonPayReference' ? '' : $requestKey);
             $id = hash('sha256', $documentId !== null ? 'document:' . $key . ':' . $documentId
                 : ($action === 'shipment' ? $identity : $action . ':' . $identity));
             $prior = $this->get($key, $id, $model);
@@ -222,7 +222,7 @@ class ShipmentRepository
             'createdAt' => $shipment->createdAt, 'confirmedAt' => $shipment->confirmedAt];
         if ($shipment instanceof OrderStatusExport) {
             $entry['action'] = $shipment->action;
-            if ($shipment->action !== 'payment') {
+            if (in_array($shipment->action, ShipmentOrder::STATUS_ACTIONS, true)) {
                 $entry['sourceStatus'] = (float) $shipment->sourceStatus;
             }
         }

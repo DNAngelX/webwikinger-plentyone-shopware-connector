@@ -21,7 +21,7 @@ final class SetupConfiguration
             'dynamicProperties', 'exportCrossSelling', 'exportProductVisibility', 'exportCategoryImages', 'exportCategoryOrder', 'exportShipments', 'priceContexts', 'advancedPrices',
             'purchasePriceCurrencyId', 'shopwareCategoryRootId', 'shopwareCategoryCmsPageId', 'variantAttributeGroups', 'incrementalProducts',
             'translationCatalogues', 'activateMainWithActiveVariants', 'exportMainVariationCopies', 'productCopyMappingSetId', 'importOrderAddressChanges',
-            'importOrderPaymentMethodChanges'];
+            'importOrderPaymentMethodChanges', 'exportAmazonPayReference'];
         self::assertKeys($input, $allowed);
         $transport = $input['transport'] ?? 'direct';
         if (!in_array($transport, ['direct', 'lanRelay'], true)) {
@@ -64,7 +64,8 @@ final class SetupConfiguration
             $configuration['translationCatalogues'] = $translations;
         }
         foreach (['exportCrossSelling', 'exportProductVisibility', 'exportCategoryImages', 'exportCategoryOrder', 'exportShipments',
-            'incrementalProducts', 'activateMainWithActiveVariants', 'exportMainVariationCopies', 'importOrderAddressChanges', 'importOrderPaymentMethodChanges'] as $field) {
+            'incrementalProducts', 'activateMainWithActiveVariants', 'exportMainVariationCopies', 'importOrderAddressChanges',
+            'importOrderPaymentMethodChanges', 'exportAmazonPayReference'] as $field) {
             $enabled = array_key_exists($field, $input) ? $input[$field] : false;
             if (!is_bool($enabled)) {
                 throw new InvalidArgumentException($field);
@@ -165,6 +166,10 @@ final class SetupConfiguration
         }
         if (($configuration['importOrderPaymentMethodChanges'] ?? false) && !$configuration['jobs']['orders']) {
             $warnings[] = 'order_payment_method_job_required';
+        }
+        if (($configuration['exportAmazonPayReference'] ?? false)
+            && (!$configuration['jobs']['orders'] || !ShipmentOrder::amazonPayReferenceEnabled($configuration))) {
+            $warnings[] = 'amazon_pay_reference_setup_required';
         }
         if (isset($configuration['orderStatusExports']) && !$configuration['jobs']['orders']) {
             $warnings[] = 'order_status_job_required';

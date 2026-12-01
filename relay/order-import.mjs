@@ -11,6 +11,7 @@ import { applyOrderStatus } from './order-status.mjs';
 import { applyOrderDocument } from './order-document.mjs';
 import { syncOrderAddresses } from './order-address-change.mjs';
 import { syncOrderPaymentMethod } from './order-payment-method.mjs';
+import { sendAmazonPayReference } from './amazon-pay-reference.mjs';
 import { feedbackPage } from './order-feedback-source.mjs';
 import { plentyAccessToken } from './plenty-session.mjs';
 import { ShopwareAdmin, shopwareOrigin, shopwareAccessToken, assertShopwareInstallation } from './shopware.mjs';
@@ -251,8 +252,9 @@ try {
         }
         const feedback = [
             { queue: 'order-status-updates', kind: 'orderStatus', enabled: Object.keys(config.orderStatusExports ?? {}).length > 0
-                || config.mappings.payment.some(mapping => mapping.exportPaymentStatus === true),
-                process: applyOrderStatus, confirmationError: 'order_status_confirmation_mismatch' },
+                || config.mappings.payment.some(mapping => mapping.exportPaymentStatus === true) || config.exportAmazonPayReference === true,
+                process: (entry, ...args) => entry.action === 'amazonPayReference' ? sendAmazonPayReference(entry, ...args) : applyOrderStatus(entry, ...args),
+                confirmationError: 'order_status_confirmation_mismatch' },
             { queue: 'shipments', kind: 'shipment', enabled: config.exportShipments === true,
                 process: applyOrderShipment, confirmationError: 'shipment_confirmation_mismatch' },
             { queue: 'order-documents', kind: 'document', enabled: config.orderDocumentExports?.length > 0,
@@ -268,7 +270,8 @@ try {
                     let issue = null;
                     let superseded = false;
                     try {
-                        ({ superseded = false } = await mode.process(entry, assignment, config, { apply, beforeWrite, request, shop }));
+                        ({ superseded = false } = await mode.process(entry, assignment, config,
+                            { apply, beforeWrite, request, shop, journal, instance: origin.origin }));
                         if (apply) {
                             await beforeWrite();
                             const path = prefix + 'connections/' + encodeURIComponent(config.connectionKey) + '/' + mode.queue + '/' + entry.id + '/confirm';

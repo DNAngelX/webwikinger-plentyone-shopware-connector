@@ -98,6 +98,7 @@ const warningLabels = {
     shipment_order_job_required: 'Aktiviere für Versandmeldungen den Job Bestellungen.',
     order_address_job_required: 'Aktiviere für geänderte Bestellanschriften den Job Bestellungen.',
     order_payment_method_job_required: 'Aktiviere für geänderte Zahlungsarten den Job Bestellungen.',
+    amazon_pay_reference_setup_required: 'Aktiviere den Job Bestellungen und wähle Amazon Pay als Anbieterreferenz einer Zahlungszuordnung.',
     order_status_job_required: 'Aktiviere für Statusmeldungen den Job Bestellungen.',
     order_document_job_required: 'Aktiviere für die Belegübertragung den Job Bestellungen.',
     payment_export_order_job_required: 'Aktiviere für den Zahlungsstatusabgleich den Job Bestellungen.',
@@ -178,6 +179,10 @@ const orderFailureLabels = {
     order_provider_reference_missing: 'Die erwartete Referenz des Zahlungsanbieters fehlt in der Shopware-Bestellung.',
     order_provider_reference_invalid: 'Die Anbieterreferenz hat ein ungültiges Format. Prüfe die Zahlungszuordnung.',
     order_provider_reference_conflict: 'Bestellung und Zahlungstransaktion enthalten unterschiedliche Anbieterreferenzen.',
+    amazon_pay_callback_not_configured: 'Hinterlege den HTTPS-Endpunkt und seinen Schlüssel im Relay.',
+    amazon_pay_payment_unverified: 'Die verbuchten Zahlungen und ihre Amazon-Pay-Referenz konnten nicht bestätigt werden.',
+    amazon_pay_reference_changed: 'Die Amazon-Pay-Referenz wurde während der Prüfung geändert. Prüfe die Bestellung erneut.',
+    order_step_uncertain_amazon_pay_callback: 'Die Zustellung der Amazon-Pay-Referenz ist unklar. Prüfe den Eingang am Empfänger.',
     order_status_mapping_changed: 'Die PlentyONE-Statuszuordnung hat sich seit der Vormerkung geändert.',
     order_status_source_unverified: 'Der PlentyONE-Quellauftrag und die Shopware-Referenz konnten nicht bestätigt werden.',
     order_status_destination_unverified: 'Die bestätigte Shopware-Bestellung, Lieferung oder der Verkaufskanal stimmen nicht überein.',
@@ -1210,6 +1215,7 @@ function configuration() {
         ...(fields.has('exportShipments') ? { exportShipments: true } : {}),
         ...(fields.has('importOrderAddressChanges') ? { importOrderAddressChanges: true } : {}),
         ...(fields.has('importOrderPaymentMethodChanges') ? { importOrderPaymentMethodChanges: true } : {}),
+        ...(fields.has('exportAmazonPayReference') ? { exportAmazonPayReference: true } : {}),
         ...(Object.keys(orderStatusExports).length ? { orderStatusExports } : {}),
         ...(orderDocumentExports.length ? { orderDocumentExports } : {}),
         channelAssignments: channel.map(row => ({ plentyReferrerId: Number(row.plentyId), shopwareSalesChannelId: row.shopwareId })),
@@ -1372,6 +1378,7 @@ async function openDraft(revision) {
         form.elements.namedItem('exportShipments').checked = config.exportShipments === true;
         form.elements.namedItem('importOrderAddressChanges').checked = config.importOrderAddressChanges === true;
         form.elements.namedItem('importOrderPaymentMethodChanges').checked = config.importOrderPaymentMethodChanges === true;
+        form.elements.namedItem('exportAmazonPayReference').checked = config.exportAmazonPayReference === true;
         for (const input of form.querySelectorAll('input[name^=orderStatus_]')) {
             input.value = config.orderStatusExports?.[input.name.slice('orderStatus_'.length)] ?? '';
         }

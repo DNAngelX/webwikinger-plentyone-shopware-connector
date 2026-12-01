@@ -2256,7 +2256,7 @@
         ]
       },
       "OrderStatusAction": {"enum": ["process", "complete", "cancel", "cancelDelivery", "returnDelivery"]},
-      "QueuedStatusAction": {"anyOf": [{"$ref": "#/components/schemas/OrderStatusAction"}, {"const": "payment"}]},
+      "QueuedStatusAction": {"anyOf": [{"$ref": "#/components/schemas/OrderStatusAction"}, {"enum": ["payment", "amazonPayReference"]}]},
       "OrderStatusEntry": {
         "allOf": [
           {"$ref": "#/components/schemas/ShipmentEntry"},
@@ -2777,6 +2777,7 @@
           "exportShipments": {"type": "boolean", "default": false, "description": "Transfer verified PlentyONE shipment information in order runs."},
           "importOrderAddressChanges": {"type": "boolean", "default": false, "description": "Check for later address changes to confirmed Shopware orders during order runs."},
           "importOrderPaymentMethodChanges": {"type": "boolean", "default": false, "description": "Synchronize payment-method changes on confirmed, unpaid Shopware orders during order runs."},
+          "exportAmazonPayReference": {"type": "boolean", "default": false, "description": "Enable the order flow event that hands a verified Amazon Pay reference to the relay's configured compatibility endpoint."},
           "orderStatusExports": {
             "type": "object", "description": "PlentyONE status IDs that enable each order or delivery status export action.",
             "propertyNames": {"$ref": "#/components/schemas/OrderStatusAction"}, "additionalProperties": {"type": "number", "exclusiveMinimum": 0}

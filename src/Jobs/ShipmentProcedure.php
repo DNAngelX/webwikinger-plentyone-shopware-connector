@@ -51,6 +51,11 @@ class ShipmentProcedure
         $this->capture($event, 'payment');
     }
 
+    public function amazonPayReference(EventProceduresTriggered $event): void
+    {
+        $this->capture($event, 'amazonPayReference');
+    }
+
     public function invoice(EventProceduresTriggered $event): void
     {
         $this->captureDocument($event, 'invoice');
