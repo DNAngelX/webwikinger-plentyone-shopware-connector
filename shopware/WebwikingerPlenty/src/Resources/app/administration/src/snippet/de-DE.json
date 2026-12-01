@@ -23,6 +23,7 @@
         "listHeading": "Übertragungen im Verkaufskanal",
         "empty": "Für diesen Filter sind keine Übertragungen vorhanden.",
         "plentyOrderId": "PlentyONE-Auftrags-ID",
+        "openPlentyOrder": "Auftrag {id} in PlentyONE öffnen",
         "queuedAt": "Vorgemerkt am",
         "confirmedAt": "Bestätigt am",
         "paymentConfirmedAt": "Zahlungsübertragung bestätigt am",

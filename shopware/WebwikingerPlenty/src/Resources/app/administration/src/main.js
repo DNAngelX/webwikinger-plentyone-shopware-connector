@@ -145,6 +145,12 @@ Shopware.Component.register('webwikinger-plenty-orders', {
             const utc = value.replace(' ', 'T') + 'Z';
             return Shopware.Utils.format.date(utc, { month: 'short' }) || value;
         },
+        plentyOrderUrl(entry) {
+            const { plentyOrderId, plentySystemId } = entry;
+            if (!Number.isInteger(plentySystemId) || plentySystemId < 1 || plentySystemId > 2147483647
+                || typeof plentyOrderId !== 'string' || !/^[1-9][0-9]{0,30}$/.test(plentyOrderId)) return null;
+            return `https://p${plentySystemId}.my.plentysystems.com/plenty/terra/order/order-ui/${plentyOrderId}`;
+        },
     },
 });
 

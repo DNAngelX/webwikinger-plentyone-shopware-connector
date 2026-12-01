@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import { createHash } from 'node:crypto';
+import { validPlentySystemId } from './order-backend-link.mjs';
 
 const shopwareId = /^[a-f0-9]{32}$/;
 const systemLanguageId = '2fbb5fe2e29a4d70aa5854ce7ce3e20b';
@@ -308,6 +309,11 @@ export class ShopwareAdmin {
         return result?.protocol === 1 && result.orderCancellations === true;
     }
 
+    async supportsOrderBackendLink() {
+        const result = await this.#request('/api/_action/webwikinger-plenty/v1/health');
+        return result?.protocol === 1 && result.orderBackendLink === true;
+    }
+
     async pendingOrderAddressChanges(salesChannelId, limit = 50, cursor = null) {
         return this.#pendingOrderChanges(salesChannelId, limit, cursor, 'address', 'order_address');
     }
@@ -521,16 +527,18 @@ export class ShopwareAdmin {
         return { plentyId: result.plentyId, plentyOrderId: result.plentymarketsOrderId };
     }
 
-    async adoptLegacyOrder(id, salesChannelId, plentyClientId, plentyOrderId, orderNumber) {
+    async adoptLegacyOrder(id, salesChannelId, plentyClientId, plentyOrderId, orderNumber, plentySystemId) {
         if (!shopwareId.test(id ?? '') || !shopwareId.test(salesChannelId ?? '')
             || ![plentyClientId, plentyOrderId].every(value => Number.isInteger(value) && value > 0 && value <= 2147483647)
-            || typeof orderNumber !== 'string' || Buffer.byteLength(orderNumber) > 120 || !orderNumber) {
+            || typeof orderNumber !== 'string' || Buffer.byteLength(orderNumber) > 120 || !orderNumber
+            || (plentySystemId !== undefined && !validPlentySystemId(plentySystemId))) {
             throw new Error('invalid_legacy_order_reference');
         }
         const path = '/api/_action/webwikinger-plenty/v1/orders/' + id + '/legacy-reference';
-        const receipt = await this.#request(path, { method: 'PUT', data: { salesChannelId, plentyClientId, plentyOrderId, orderNumber } });
+        const receipt = await this.#request(path, { method: 'PUT', data: { salesChannelId, plentyClientId, plentyOrderId, orderNumber, plentySystemId } });
         if (receipt?.orderId !== id || receipt.salesChannelId !== salesChannelId || receipt.plentyOrderId !== String(plentyOrderId)
-            || receipt.legacyExternalOrderId !== orderNumber || typeof receipt.confirmedAt !== 'string') {
+            || receipt.legacyExternalOrderId !== orderNumber || typeof receipt.confirmedAt !== 'string'
+            || (plentySystemId !== undefined && receipt.plentySystemId !== plentySystemId)) {
             throw new Error('shopware_legacy_confirmation_mismatch');
         }
         return receipt;
@@ -543,6 +551,7 @@ export class ShopwareAdmin {
         if (result === null) return null;
         if (result?.orderId !== id || !shopwareId.test(result.salesChannelId ?? '')
             || (result.plentyOrderId !== null && !/^[1-9][0-9]{0,30}$/.test(result.plentyOrderId ?? ''))
+            || (result.plentySystemId !== undefined && !validPlentySystemId(result.plentySystemId))
             || (result.legacyExternalOrderId !== undefined && (typeof result.legacyExternalOrderId !== 'string'
                 || !result.legacyExternalOrderId || Buffer.byteLength(result.legacyExternalOrderId) > 120))) {
             throw new Error('shipment_destination_unverified');
@@ -1035,14 +1044,17 @@ export class ShopwareAdmin {
         return mediaId;
     }
 
-    async confirmTransferredOrder(id, plentyOrderId) {
-        if (!shopwareId.test(id ?? '') || !Number.isSafeInteger(plentyOrderId) || plentyOrderId < 1) {
+    async confirmTransferredOrder(id, plentyOrderId, salesChannelId, plentySystemId) {
+        if (!shopwareId.test(id ?? '') || !Number.isSafeInteger(plentyOrderId) || plentyOrderId < 1
+            || (plentySystemId !== undefined && (!validPlentySystemId(plentySystemId) || !shopwareId.test(salesChannelId ?? '')))) {
             throw new Error('invalid_order_confirmation');
         }
         const reference = await this.#request('/api/_action/webwikinger-plenty/v1/orders/' + id + '/confirm', {
-            method: 'PUT', data: { plentyOrderId: String(plentyOrderId) },
+            method: 'PUT', data: { plentyOrderId: String(plentyOrderId),
+                ...(plentySystemId === undefined ? {} : { salesChannelId, plentySystemId }) },
         });
-        if (reference?.orderId !== id || reference.plentyOrderId !== String(plentyOrderId) || !reference.confirmedAt) {
+        if (reference?.orderId !== id || reference.plentyOrderId !== String(plentyOrderId) || !reference.confirmedAt
+            || (plentySystemId !== undefined && (reference.salesChannelId !== salesChannelId || reference.plentySystemId !== plentySystemId))) {
             throw new Error('shopware_order_confirmation_mismatch');
         }
     }

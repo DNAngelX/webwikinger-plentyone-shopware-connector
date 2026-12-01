@@ -23,6 +23,7 @@
         "listHeading": "Transfers in the sales channel",
         "empty": "No transfers match this filter.",
         "plentyOrderId": "PlentyONE order ID",
+        "openPlentyOrder": "Open order {id} in PlentyONE",
         "queuedAt": "Queued at",
         "confirmedAt": "Confirmed at",
         "paymentConfirmedAt": "Payment transfer confirmed at",

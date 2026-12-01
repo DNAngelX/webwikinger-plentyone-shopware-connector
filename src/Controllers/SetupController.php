@@ -36,16 +36,18 @@ class SetupController extends Controller
         $this->administrator = $administrator;
     }
 
-    public function health(Request $request, Response $response)
+    public function health(Request $request, Response $response, Application $application)
     {
         $authorization = $this->administrator->status($request);
         if ($authorization !== 'administrator') {
             return $response->json(['error' => 'administrator_required', 'reason' => $authorization], 403);
         }
 
+        $system = $application->getPlentyId();
         return $response->json([
             'plugin' => 'WebwikingerShopware',
             'api' => 'v1',
+            'plentySystemId' => $system > 0 ? $system : null,
             'operations' => ['setup.preview', 'setup.draft.list', 'setup.draft.get', 'setup.draft.save',
                 'catalogue.template', 'catalogue.preview', 'run.report', 'run.list', 'reference.list',
                 'connection.state', 'connection.change', 'catalogue.issues', 'catalogue.retry', 'automation.schedule',

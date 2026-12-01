@@ -3065,6 +3065,11 @@
           "api": {
             "type": "string"
           },
+          "plentySystemId": {
+            "type": ["integer", "null"],
+            "minimum": 1,
+            "description": "The PlentyONE system ID for backend order links. Returns null when the server cannot identify the system."
+          },
           "operations": {
             "type": "array",
             "items": {

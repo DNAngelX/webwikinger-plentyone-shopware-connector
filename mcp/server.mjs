@@ -12,6 +12,7 @@ import { orderDocumentTypes } from "../relay/order-document.mjs";
 import { syncActiveOrderAddresses } from "../relay/order-address-change.mjs";
 import { syncActiveOrderPaymentMethod } from "../relay/order-payment-method.mjs";
 import { previewActiveOrderCancellation } from "../relay/order-cancellation.mjs";
+import { verifyActiveOrderBackendLink } from "../relay/verify-order-backend-link.mjs";
 import { providerReferenceTypes } from "../relay/order-payment-reference.mjs";
 import { reviewLegacyProducts } from "../relay/legacy-product-preflight.mjs";
 import { legacyReferenceId } from "../relay/legacy-product-references.mjs";
@@ -610,6 +611,19 @@ if (process.env.SHOPWARE_CONNECTOR_URL) {
             after: z.string().regex(/^[1-9]\d{0,18}$/).optional() },
         annotations: { readOnlyHint: true },
     }, ({ salesChannelId, limit, after }) => shopwareCall(shop => shop.pendingOrderCancellations(salesChannelId, limit, after)));
+
+    const backendLink = orderChange(verifyActiveOrderBackendLink, 'order_backend_link_failed');
+    server.registerTool("order_backend_link_preview", {
+        description: "Verify the PlentyONE order ID and backend system for a confirmed Shopware order using its active connection.",
+        inputSchema: orderChangeInput,
+        annotations: { readOnlyHint: true },
+    }, input => backendLink(input, false));
+
+    server.registerTool("order_backend_link_apply", {
+        description: "Add the verified PlentyONE backend system to the Shopware receipt of an existing order.",
+        inputSchema: orderChangeInput,
+        annotations: { idempotentHint: true, destructiveHint: false },
+    }, input => backendLink(input, true));
 
     server.registerTool("shopware_pending_order_payments", {
         description: "Read fully paid Shopware transactions pending transfer for existing PlentyONE orders. Requires companion 0.1.9 or later.",

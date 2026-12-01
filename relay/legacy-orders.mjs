@@ -3,6 +3,7 @@
 import { createHash } from 'node:crypto';
 import { cents, restRows, shopwareOrderId } from './order-plan.mjs';
 import { ShopwareAdmin, assertShopwareInstallation, shopwareAccessToken, shopwareOrigin } from './shopware.mjs';
+import { orderBackendSystemId } from './order-backend-link.mjs';
 
 const prefix = 'webwikinger-shopware/v1/';
 const nativeId = id => Number.isInteger(id) && id > 0 && id <= 2147483647;
@@ -119,10 +120,11 @@ export async function reviewLegacyOrders(connectionKey, channel, ids, request, e
         state.targetIdentity, channel, proposals])).digest('hex') : null;
     if (approval !== undefined) {
         if (approval !== reviewId) throw new Error('order_legacy_review_changed');
+        const plentySystemId = await orderBackendSystemId(shop, request);
         for (const entry of entries) {
             try {
                 await guard();
-                await shop.adoptLegacyOrder(entry.orderId, channel, configuration.plentyClientId, entry.plentyOrderId, entry.orderNumber);
+                await shop.adoptLegacyOrder(entry.orderId, channel, configuration.plentyClientId, entry.plentyOrderId, entry.orderNumber, plentySystemId);
                 await guard();
                 const receipt = await request(prefix + 'connections/' + encodeURIComponent(connectionKey) + '/legacy-orders', {
                     revision: state.revision, installationId: state.targetIdentity, salesChannelId: channel,

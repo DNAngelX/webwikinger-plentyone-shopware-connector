@@ -169,6 +169,14 @@ Shopware order and shows the confirmed PlentyONE order ID. Order editors can
 queue an existing order by its exact Shopware order number when the selected
 channel has order capture enabled.
 
+With PlentyONE 0.2.80 and companion 0.1.35, newly transferred orders and
+verified legacy adoptions open their original PlentyONE order directly from
+this list. For an older receipt, use the MCP tools `order_backend_link_preview`
+and `order_backend_link_apply` with the active connection and Shopware order
+ID. The relay verifies the existing order in PlentyONE before recording the
+system in Shopware. The recorded system is retained if connection settings
+change. The destination uses the user's normal PlentyONE login and rights.
+
 In **Storefront product details**, enable the PlentyONE item ID, variation
 ID and technical data tab separately for each storefront sales channel.
 The companion reads `plentymarkets_itemId`, `plentymarkets_variationId` and

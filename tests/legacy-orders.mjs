@@ -95,6 +95,7 @@ test('reviewed adoption resumes a partial write and enables only a feedback path
     let plentyReceipt = null;
     let failPlentyWrite = true;
     let shopWrites = 0;
+    const plentySystemId = 451;
     const environment = { SHOPWARE_CONNECTOR_URL: 'https://shop.invalid', SHOPWARE_ACCESS_TOKEN: 'test' };
     const referencePath = '/api/_action/webwikinger-plenty/v1/orders/' + id;
     const config = { connectionKey, plentyClientId: clientId, shopwareUrl: environment.SHOPWARE_CONNECTOR_URL,
@@ -104,6 +105,7 @@ test('reviewed adoption resumes a partial write and enables only a feedback path
             const url = new URL(input);
             assert.equal(url.origin, environment.SHOPWARE_CONNECTOR_URL);
             if (url.pathname === '/api/_action/webwikinger-plenty/v1/installation') return Response.json({ installationId: state.targetIdentity });
+            if (url.pathname === '/api/_action/webwikinger-plenty/v1/health') return Response.json({ protocol: 1, orderBackendLink: true });
             if (url.pathname === '/api/search/order') return Response.json({ data: [source] });
             if (url.pathname === '/api/hashtagesplentyconnector/check/' + id) {
                 return Response.json({ shopwareOrderId: id, plentyId: clientId, plentymarketsOrderId: native.id });
@@ -113,14 +115,15 @@ test('reviewed adoption resumes a partial write and enables only a feedback path
             if (options.method === 'GET') return Response.json({ shopwareOrderId: id, plentyId: clientId, plentymarketsOrderId: native.id });
             assert.equal(options.method, 'PUT');
             assert.deepEqual(JSON.parse(options.body), { salesChannelId: channelId, plentyClientId: clientId,
-                plentyOrderId: native.id, orderNumber: source.orderNumber });
+                plentyOrderId: native.id, orderNumber: source.orderNumber, plentySystemId });
             shopWrites++;
             shopReceipt ??= { orderId: id, salesChannelId: channelId, plentyOrderId: String(native.id),
-                legacyExternalOrderId: source.orderNumber, confirmedAt: '2026-12-01 10:00:00.000' };
+                legacyExternalOrderId: source.orderNumber, plentySystemId, confirmedAt: '2026-12-01 10:00:00.000' };
             return Response.json(shopReceipt);
         };
         const request = async (path, body) => {
             if (path.endsWith('/state')) return { ...state };
+            if (path.endsWith('/health')) return { api: 'v1', plugin: 'WebwikingerShopware', plentySystemId };
             if (path.includes('/setup/drafts/')) return { revision: state.revision, configuration: config };
             if (path.endsWith('/legacy-orders')) {
                 assert.equal(shopReceipt.orderId, body.shopwareOrderId);

@@ -12,6 +12,7 @@ import { applyOrderDocument } from './order-document.mjs';
 import { syncOrderAddresses } from './order-address-change.mjs';
 import { syncOrderPaymentMethod } from './order-payment-method.mjs';
 import { syncOrderCancellation } from './order-cancellation.mjs';
+import { orderBackendSystemId } from './order-backend-link.mjs';
 import { sendAmazonPayReference } from './amazon-pay-reference.mjs';
 import { feedbackPage } from './order-feedback-source.mjs';
 import { plentyAccessToken } from './plenty-session.mjs';
@@ -116,6 +117,7 @@ try {
             if (!await mode.supported()) throw new Error(mode.unavailable);
         }
         const entries = [];
+        let backendSystem;
         let queue;
         let cursor = null;
         do {
@@ -153,9 +155,11 @@ try {
                             throw new Error('order_payment_source_changed');
                         }
                     };
+                    backendSystem ??= orderBackendSystemId(shop, request);
+                    const plentySystemId = await backendSystem;
                     const plentyOrderId = await writeOrder(plan, origin.origin, journal, request, beforeWrite, beforePaymentWrite, checkLegacy);
                     await (plan.payment ? beforePaymentWrite : beforeWrite)();
-                    await shop.confirmTransferredOrder(orderId, plentyOrderId);
+                    await shop.confirmTransferredOrder(orderId, plentyOrderId, channel, plentySystemId);
                     entries.push({ orderId, status: 'confirmed', plentyOrderId });
                 } catch (error) {
                     entries.push({ orderId, status: 'blocked', issue: safeError(error) });

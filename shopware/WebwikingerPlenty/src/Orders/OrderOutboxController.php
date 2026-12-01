@@ -40,7 +40,7 @@ final class OrderOutboxController
     public function health(): JsonResponse
     {
         return new JsonResponse(['protocol' => 1, 'orderOutbox' => true, 'orderPayments' => true, 'orderCaptures' => true, 'orderRefunds' => true,
-            'orderAddressChanges' => true, 'orderPaymentMethodChanges' => true, 'orderCancellations' => true]);
+            'orderAddressChanges' => true, 'orderPaymentMethodChanges' => true, 'orderCancellations' => true, 'orderBackendLink' => true]);
     }
 
     #[Route(path: '/channels/{salesChannelId}/pending-payments', name: 'api.action.webwikinger_plenty.pending_payments',
@@ -264,14 +264,15 @@ final class OrderOutboxController
         $client = $input['plentyClientId'] ?? null;
         $plentyOrder = $input['plentyOrderId'] ?? null;
         $number = $input['orderNumber'] ?? null;
+        $system = $input['plentySystemId'] ?? null;
         if (!is_string($channel) || preg_match('/\A' . self::ID_PATTERN . '\z/', $channel) !== 1
             || !is_int($client) || $client < 1 || $client > 2147483647
-            || !is_int($plentyOrder) || $plentyOrder < 1 || $plentyOrder > 2147483647
+            || !is_int($plentyOrder) || $plentyOrder < 1 || $plentyOrder > 2147483647 || !self::validSystemId($system)
             || !is_string($number) || strlen($number) > 120 || $number === '' || trim($number) !== $number
             || preg_match('/[\x00-\x1f\x7f]/', $number) === 1) {
             return new JsonResponse(['error' => 'invalid_legacy_order_reference'], 422);
         }
-        $reference = $this->outbox->adoptLegacy($orderId, $channel, $client, $plentyOrder, $number);
+        $reference = $this->outbox->adoptLegacy($orderId, $channel, $client, $plentyOrder, $number, $system);
 
         return $reference === null
             ? new JsonResponse(['error' => 'legacy_order_reference_conflict'], 409)
@@ -307,22 +308,37 @@ final class OrderOutboxController
 
     #[Route(path: '/orders/{orderId}/confirm', name: 'api.action.webwikinger_plenty.confirm_order',
         defaults: ['_acl' => ['order:update']], requirements: ['orderId' => self::ID_PATTERN], methods: ['PUT'])]
-    public function confirm(string $orderId, Request $request): JsonResponse
+    public function confirm(string $orderId, Request $request, Context $context): JsonResponse
     {
         $body = json_decode($request->getContent(), true);
         $plentyOrderId = $body['plentyOrderId'] ?? null;
         if (!is_string($plentyOrderId) || !preg_match('/\A[1-9][0-9]{0,30}\z/', $plentyOrderId)) {
             return new JsonResponse(['error' => 'invalid_plenty_order_id'], 400);
         }
-        $reference = $this->outbox->confirm($orderId, $plentyOrderId);
+        $system = $body['plentySystemId'] ?? null;
+        $channel = $body['salesChannelId'] ?? null;
+        if (!self::validSystemId($system) || (($channel !== null || $system !== null)
+            && (!is_string($channel) || preg_match('/\A' . self::ID_PATTERN . '\z/', $channel) !== 1))) {
+            return new JsonResponse(['error' => 'invalid_order_backend_link'], 422);
+        }
+        if ($context->getVersionId() !== Defaults::LIVE_VERSION) {
+            return new JsonResponse(['error' => 'live_order_required'], 409);
+        }
+        $reference = $this->outbox->confirm($orderId, $plentyOrderId, $channel, $system);
         if ($reference === null) {
             return new JsonResponse(['error' => 'order_not_queued'], 404);
         }
-        if ($reference['plentyOrderId'] !== $plentyOrderId) {
+        if ($reference['plentyOrderId'] !== $plentyOrderId || ($channel !== null && $reference['salesChannelId'] !== $channel)
+            || ($system !== null && ($reference['plentySystemId'] ?? null) !== $system)) {
             return new JsonResponse(['error' => 'order_already_confirmed'], 409);
         }
 
         return new JsonResponse($reference);
+    }
+
+    private static function validSystemId($value): bool
+    {
+        return $value === null || (is_int($value) && $value >= 1 && $value <= 2147483647);
     }
 
     #[Route(path: '/orders/{orderId}/payments/{transactionId}/confirm', name: 'api.action.webwikinger_plenty.confirm_payment',

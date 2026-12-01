@@ -270,7 +270,7 @@ final class OrderOutbox
         $types[] = ParameterType::INTEGER;
 
         $rows = $this->database->fetchAllAssociative(
-            'SELECT outbox.sequence_id, outbox.order_id, outbox.plenty_order_id,
+            'SELECT outbox.sequence_id, outbox.order_id, outbox.plenty_order_id, outbox.plenty_system_id,
                     outbox.queued_at, outbox.confirmed_at, shop_order.order_number,
                     (SELECT MAX(receipt.confirmed_at) FROM webwikinger_plenty_order_payment_receipt AS receipt
                         WHERE receipt.order_id = outbox.order_id) AS payment_confirmed_at,
@@ -296,6 +296,7 @@ final class OrderOutbox
                 'orderId' => Uuid::fromBytesToHex($row['order_id']),
                 'orderNumber' => $row['order_number'],
                 'plentyOrderId' => $row['plenty_order_id'],
+                ...($row['plenty_system_id'] === null ? [] : ['plentySystemId' => (int) $row['plenty_system_id']]),
                 'queuedAt' => $row['queued_at'],
                 'confirmedAt' => $row['confirmed_at'],
                 'paymentConfirmedAt' => max($row['payment_confirmed_at'], $row['capture_confirmed_at']),
@@ -312,7 +313,7 @@ final class OrderOutbox
     public function reference(string $orderId): ?array
     {
         $row = $this->database->fetchAssociative(
-            'SELECT sales_channel_id, plenty_order_id, queued_at, confirmed_at, legacy_external_order_id
+            'SELECT sales_channel_id, plenty_order_id, queued_at, confirmed_at, legacy_external_order_id, plenty_system_id
              FROM webwikinger_plenty_order_outbox WHERE order_id = ?',
             [Uuid::fromHexToBytes($orderId)],
             [ParameterType::BINARY]
@@ -328,17 +329,19 @@ final class OrderOutbox
             'plentyOrderId' => $row['plenty_order_id'],
             'queuedAt' => $row['queued_at'],
             'confirmedAt' => $row['confirmed_at'],
+            ...($row['plenty_system_id'] === null ? [] : ['plentySystemId' => (int) $row['plenty_system_id']]),
             ...($row['legacy_external_order_id'] === null ? [] : ['legacyExternalOrderId' => $row['legacy_external_order_id']]),
         ];
     }
 
-    public function adoptLegacy(string $orderId, string $channelId, int $plentyClientId, int $plentyOrderId, string $orderNumber): ?array
+    public function adoptLegacy(string $orderId, string $channelId, int $plentyClientId, int $plentyOrderId, string $orderNumber,
+        ?int $plentySystemId = null): ?array
     {
         try {
             $this->database->executeStatement(
                 'INSERT INTO webwikinger_plenty_order_outbox
-                    (order_id, sales_channel_id, plenty_order_id, legacy_external_order_id, confirmed_at)
-                 SELECT shop_order.id, shop_order.sales_channel_id, :orderId, shop_order.order_number, CURRENT_TIMESTAMP(3)
+                    (order_id, sales_channel_id, plenty_order_id, legacy_external_order_id, confirmed_at, plenty_system_id)
+                 SELECT shop_order.id, shop_order.sales_channel_id, :orderId, shop_order.order_number, CURRENT_TIMESTAMP(3), :system
                  FROM `order` AS shop_order
                  WHERE shop_order.id = :shopOrder AND shop_order.version_id = :live AND shop_order.sales_channel_id = :channel
                     AND BINARY shop_order.order_number = BINARY :orderNumber
@@ -348,25 +351,29 @@ final class OrderOutbox
                         AND (legacy.plentyId <> :client OR legacy.plentymarketsOrderId <> :orderId))
                  ON DUPLICATE KEY UPDATE
                     legacy_external_order_id = IF(webwikinger_plenty_order_outbox.sales_channel_id = :channel
-                        AND (plenty_order_id IS NULL OR plenty_order_id = :orderId),
+                        AND (plenty_order_id IS NULL OR plenty_order_id = :orderId)
+                        AND (plenty_system_id IS NULL OR :system IS NULL OR plenty_system_id = :system),
                         COALESCE(legacy_external_order_id, :orderNumber), legacy_external_order_id),
                     confirmed_at = IF(webwikinger_plenty_order_outbox.sales_channel_id = :channel AND plenty_order_id IS NULL,
                         CURRENT_TIMESTAMP(3), confirmed_at),
                     plenty_order_id = IF(webwikinger_plenty_order_outbox.sales_channel_id = :channel AND plenty_order_id IS NULL,
-                        :orderId, plenty_order_id)',
+                        :orderId, plenty_order_id),
+                    plenty_system_id = IF(webwikinger_plenty_order_outbox.sales_channel_id = :channel AND plenty_order_id = :orderId
+                        AND BINARY legacy_external_order_id = BINARY :orderNumber, COALESCE(plenty_system_id, :system), plenty_system_id)',
                 ['shopOrder' => Uuid::fromHexToBytes($orderId), 'live' => Uuid::fromHexToBytes(Defaults::LIVE_VERSION),
                     'channel' => Uuid::fromHexToBytes($channelId), 'shopUuid' => $orderId, 'client' => $plentyClientId,
-                    'orderId' => $plentyOrderId, 'orderNumber' => $orderNumber],
+                    'orderId' => $plentyOrderId, 'orderNumber' => $orderNumber, 'system' => $plentySystemId],
                 ['shopOrder' => ParameterType::BINARY, 'live' => ParameterType::BINARY, 'channel' => ParameterType::BINARY,
                     'shopUuid' => ParameterType::STRING, 'client' => ParameterType::INTEGER, 'orderId' => ParameterType::INTEGER,
-                    'orderNumber' => ParameterType::STRING]
+                    'orderNumber' => ParameterType::STRING, 'system' => $plentySystemId === null ? ParameterType::NULL : ParameterType::INTEGER]
             );
         } catch (TableNotFoundException) {
             return null;
         }
         $saved = $this->reference($orderId);
         if (($saved['salesChannelId'] ?? null) !== $channelId || ($saved['plentyOrderId'] ?? null) !== (string) $plentyOrderId
-            || ($saved['legacyExternalOrderId'] ?? null) !== $orderNumber) {
+            || ($saved['legacyExternalOrderId'] ?? null) !== $orderNumber
+            || ($plentySystemId !== null && ($saved['plentySystemId'] ?? null) !== $plentySystemId)) {
             return null;
         }
 
@@ -394,14 +401,19 @@ final class OrderOutbox
             'plentymarketsOrderId' => (int) $matches[0]['plentymarketsOrderId']];
     }
 
-    public function confirm(string $orderId, string $plentyOrderId): ?array
+    public function confirm(string $orderId, string $plentyOrderId, ?string $channelId = null, ?int $plentySystemId = null): ?array
     {
         $this->database->executeStatement(
             'UPDATE webwikinger_plenty_order_outbox
-             SET plenty_order_id = ?, confirmed_at = CURRENT_TIMESTAMP(3)
-             WHERE order_id = ? AND plenty_order_id IS NULL',
-            [$plentyOrderId, Uuid::fromHexToBytes($orderId)],
-            [ParameterType::STRING, ParameterType::BINARY]
+             SET confirmed_at = IF(plenty_order_id IS NULL, CURRENT_TIMESTAMP(3), confirmed_at),
+                plenty_order_id = :target, plenty_system_id = COALESCE(plenty_system_id, :system)
+             WHERE order_id = :order AND (:channel IS NULL OR sales_channel_id = :channel)
+                AND (plenty_order_id IS NULL OR (plenty_order_id = :target AND plenty_system_id IS NULL AND :system IS NOT NULL))',
+            ['target' => $plentyOrderId, 'order' => Uuid::fromHexToBytes($orderId), 'system' => $plentySystemId,
+                'channel' => $channelId === null ? null : Uuid::fromHexToBytes($channelId)],
+            ['target' => ParameterType::STRING, 'order' => ParameterType::BINARY,
+                'system' => $plentySystemId === null ? ParameterType::NULL : ParameterType::INTEGER,
+                'channel' => $channelId === null ? ParameterType::NULL : ParameterType::BINARY]
         );
 
         return $this->reference($orderId);

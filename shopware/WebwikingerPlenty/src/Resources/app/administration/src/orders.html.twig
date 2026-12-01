@@ -82,7 +82,11 @@
                                         {{ $t(entry.plentyOrderId ? 'webwikinger-plenty.confirmed' : 'webwikinger-plenty.pending') }}
                                     </span>
                                 </td>
-                                <td>{{ entry.plentyOrderId || '—' }}</td>
+                                <td>
+                                    <a v-if="plentyOrderUrl(entry)" :href="plentyOrderUrl(entry)" target="_blank" rel="noopener noreferrer"
+                                       :aria-label="$t('webwikinger-plenty.openPlentyOrder', { id: entry.plentyOrderId })">{{ entry.plentyOrderId }}</a>
+                                    <span v-else>{{ entry.plentyOrderId || '—' }}</span>
+                                </td>
                                 <td>{{ formatTime(entry.queuedAt) }}</td>
                                 <td>{{ formatTime(entry.confirmedAt) }}</td>
                                 <td>{{ formatTime(entry.paymentConfirmedAt) }}</td>
