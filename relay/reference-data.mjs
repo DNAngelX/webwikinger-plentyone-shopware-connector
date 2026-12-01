@@ -2,6 +2,7 @@
 
 const kinds = ['manufacturer', 'unit', 'deliveryTime', 'tag', 'category'];
 const shopwareId = /^[a-f0-9]{32}$/;
+const categoryTextLimits = { description: 65535, metaTitle: 4096, metaDescription: 4096, keywords: 4096 };
 const text = (value, limit) => typeof value === 'string' && value === value.trim() && value.length > 0
     && Buffer.byteLength(value) <= limit;
 
@@ -19,7 +20,7 @@ export function referenceDataPlans(preview, configuration) {
             || !shopwareId.test(target ?? '') || result.has(target) || identities.has(source)
             || (kind === 'category' && !shopwareId.test(configuration.shopwareCategoryRootId ?? ''))
             || configuration.mappings[kind]?.some(row => row.plentyId === String(plentyId))
-            || (issue !== undefined ? issue !== 'reference_source_unavailable' : !validPlan(plan))) {
+            || (issue !== undefined ? issue !== 'reference_source_unavailable' : !validPlan(plan, configuration))) {
             throw new Error('catalogue_reference_plan_invalid');
         }
         identities.add(source);
@@ -53,7 +54,7 @@ export function referenceDataPlans(preview, configuration) {
     return ordered;
 }
 
-function validPlan(plan) {
+function validPlan(plan, configuration) {
     const { kind, name, translations, fields } = plan;
     if (!text(name, 255) || !Array.isArray(translations) || translations.length > 100
         || translations.some(row => !/^[a-z]{2}$/.test(row?.language ?? '') || !text(row?.name, 255))
@@ -62,7 +63,13 @@ function validPlan(plan) {
     if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return false;
     const keys = Object.keys(fields);
     if (kind === 'unit') return keys.length === 1 && text(fields.shortCode, 255);
-    if (kind === 'category') return keys.length === 1 && shopwareId.test(fields.parentId ?? '');
+    if (kind === 'category') {
+        return shopwareId.test(fields.parentId ?? '') && keys.every(key => ['parentId', 'cmsPageId'].includes(key))
+            && fields.cmsPageId === (configuration.shopwareCategoryCmsPageId ?? undefined)
+            && (fields.cmsPageId === undefined || shopwareId.test(fields.cmsPageId))
+            && translations.every(({ language, name, ...content }) => Object.entries(content).every(([key, value]) =>
+                Object.hasOwn(categoryTextLimits, key) && (value === null || (text(value, categoryTextLimits[key]) && !/[\x00\x7f]/.test(value)))));
+    }
     if (kind === 'deliveryTime') return keys.length === 3 && Number.isInteger(fields.min) && fields.min >= 0
         && fields.max === fields.min && fields.unit === 'day';
     return keys.length === 2 && translations.length === 0 && (fields.description === null || text(fields.description, 16000))

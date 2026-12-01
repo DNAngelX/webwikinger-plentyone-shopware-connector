@@ -13,7 +13,7 @@ class CategoryReferenceSource
     {
     }
 
-    public function plan(array $ids, array $manual, string $root, int $clientId, string $sourceKey): array
+    public function plan(array $ids, array $manual, string $root, int $clientId, string $sourceKey, ?string $cmsPageId): array
     {
         $entries = [];
         $references = $manual;
@@ -42,8 +42,8 @@ class CategoryReferenceSource
             $parentId = $cursor === null ? $root : $references[$cursor];
             foreach (array_reverse($branch, true) as $sourceId => $source) {
                 $entry = self::identity($sourceKey, $sourceId);
-                $entries[$sourceId] = $entry + ['name' => $source['name'], 'translations' => $source['translations'],
-                    'fields' => ['parentId' => $parentId]];
+                $fields = ['parentId' => $parentId] + ($cmsPageId === null ? [] : ['cmsPageId' => $cmsPageId]);
+                $entries[$sourceId] = $entry + ['name' => $source['name'], 'translations' => $source['translations'], 'fields' => $fields];
                 $parentId = $entry['shopwareId'];
                 $references[$sourceId] = $parentId;
             }
@@ -59,35 +59,47 @@ class CategoryReferenceSource
                 if ($row->id !== $id || $row->type !== 'item') {
                     continue;
                 }
-                $names = [];
+                $translations = [];
                 foreach ($row->details as $detail) {
                     $name = trim($detail->name ?? '');
                     if ($detail->plentyId === $clientId && preg_match('/\A[a-z]{2}\z/', $detail->lang ?? '') === 1
                         && $name !== '' && strlen($name) <= 255 && preg_match('/[\x00\x7f]/', $name) === 0) {
-                        $names[$detail->lang] = $name;
+                        $translations[$detail->lang] = ['language' => $detail->lang, 'name' => $name] + self::content($detail);
                     }
                 }
-                if ($names === []) {
+                if ($translations === []) {
                     return null;
                 }
-                ksort($names, SORT_STRING);
-                $translations = [];
-                foreach ($names as $language => $name) {
-                    $translations[] = ['language' => $language, 'name' => $name];
-                }
+                ksort($translations, SORT_STRING);
+                $primary = $translations['de'] ?? $translations['en'] ?? array_values($translations)[0];
                 $parent = filter_var($row->parentCategoryId, FILTER_VALIDATE_INT);
                 if ($row->parentCategoryId !== null && ($parent === false || $parent < 1)) {
                     return null;
                 }
 
                 return ['parent' => $row->parentCategoryId === null ? null : $parent,
-                    'name' => $names['de'] ?? $names['en'] ?? array_values($names)[0], 'translations' => $translations];
+                    'name' => $primary['name'], 'translations' => array_values($translations)];
             }
         } catch (Throwable $exception) {
             return null;
         }
 
         return null;
+    }
+
+    private static function content($detail): array
+    {
+        $fields = [];
+        $values = ['description' => $detail->description ?? null, 'metaTitle' => $detail->metaTitle ?? null,
+            'metaDescription' => $detail->metaDescription ?? null, 'keywords' => $detail->metaKeywords ?? null];
+        foreach ($values as $field => $value) {
+            $limit = $field === 'description' ? 65535 : 4096;
+            if ($value === null || (is_string($value) && strlen($value) <= $limit && preg_match('/[\x00\x7f]/', $value) === 0)) {
+                $fields[$field] = $value === null || trim($value) === '' ? null : trim($value);
+            }
+        }
+
+        return $fields;
     }
 
     private static function identity(string $sourceKey, int $id): array

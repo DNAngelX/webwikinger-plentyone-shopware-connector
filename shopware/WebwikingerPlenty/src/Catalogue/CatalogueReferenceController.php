@@ -7,6 +7,7 @@ namespace Webwikinger\Plenty\Catalogue;
 
 use RuntimeException;
 use Shopware\Core\Defaults;
+use Shopware\Core\Framework\Api\Context\AdminApiSource;
 use Shopware\Core\Framework\Context;
 use Shopware\Core\Framework\Routing\ApiRouteScope;
 use Shopware\Core\PlatformRequest;
@@ -18,6 +19,7 @@ use Symfony\Component\Routing\Attribute\Route;
 final class CatalogueReferenceController
 {
     private const ID = '[a-f0-9]{32}';
+    private const CATEGORY_TEXT = ['description' => 65535, 'metaTitle' => 4096, 'metaDescription' => 4096, 'keywords' => 4096];
 
     public function __construct(private readonly CatalogueReferences $references)
     {
@@ -44,6 +46,10 @@ final class CatalogueReferenceController
         if (!is_string($scope) || preg_match('/\A[a-f0-9]{64}\z/', $scope) !== 1 || !self::validFields($kind, $fields)) {
             return new JsonResponse(['error' => 'catalogue_reference_input_invalid'], 422);
         }
+        $source = $context->getSource();
+        if ($kind === 'category' && isset($fields['cmsPageId']) && $source instanceof AdminApiSource && !$source->isAllowed('cms_page:read')) {
+            return new JsonResponse(['error' => 'catalogue_category_layout_forbidden'], 403);
+        }
 
         try {
             $result = $this->references->apply($kind, $id, $scope, $fields, $context);
@@ -66,7 +72,7 @@ final class CatalogueReferenceController
             'manufacturer' => ['description', 'link'],
             'unit' => ['shortCode', 'translations'],
             'deliveryTime' => ['min', 'max', 'unit', 'translations'],
-            'category' => ['parentId', 'translations'],
+            'category' => ['parentId', 'cmsPageId', 'translations', ...array_keys(self::CATEGORY_TEXT)],
             default => [],
         };
         if (array_diff(array_keys($fields), ['name', ...$allowed]) !== []) {
@@ -78,7 +84,8 @@ final class CatalogueReferenceController
         }
         foreach ($translations as $language => $translation) {
             if (!is_string($language) || $language === Defaults::LANGUAGE_SYSTEM || preg_match('/\A' . self::ID . '\z/', $language) !== 1
-                || !is_array($translation) || array_keys($translation) !== ['name'] || !self::text($translation['name'], 255)) {
+                || !is_array($translation) || !self::text($translation['name'] ?? null, 255)
+                || ($kind === 'category' ? !self::categoryText($translation, ['name']) : array_keys($translation) !== ['name'])) {
                 return false;
             }
         }
@@ -88,9 +95,22 @@ final class CatalogueReferenceController
             'unit' => self::text($fields['shortCode'] ?? null, 255),
             'deliveryTime' => is_int($fields['min'] ?? null) && $fields['min'] >= 0
                 && ($fields['max'] ?? null) === $fields['min'] && ($fields['unit'] ?? null) === 'day',
-            'category' => is_string($fields['parentId'] ?? null) && preg_match('/\A' . self::ID . '\z/', $fields['parentId']) === 1,
+            'category' => is_string($fields['parentId'] ?? null) && preg_match('/\A' . self::ID . '\z/', $fields['parentId']) === 1
+                && (!array_key_exists('cmsPageId', $fields) || (is_string($fields['cmsPageId']) && preg_match('/\A' . self::ID . '\z/', $fields['cmsPageId']) === 1))
+                && self::categoryText($fields, ['name', 'parentId', 'cmsPageId', 'translations']),
             default => true,
         };
+    }
+
+    private static function categoryText(array $fields, array $otherKeys): bool
+    {
+        foreach (array_diff_key($fields, array_fill_keys($otherKeys, true)) as $field => $value) {
+            if (!isset(self::CATEGORY_TEXT[$field]) || ($value !== null && !self::text($value, self::CATEGORY_TEXT[$field], true))) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static function validManufacturer(array $fields): bool

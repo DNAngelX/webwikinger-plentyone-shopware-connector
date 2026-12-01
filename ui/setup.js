@@ -811,6 +811,7 @@ function configuration() {
         priceCurrencyId: fields.get('priceCurrencyId') || null,
         ...(fields.get('purchasePriceCurrencyId') ? { purchasePriceCurrencyId: fields.get('purchasePriceCurrencyId') } : {}),
         ...(fields.get('shopwareCategoryRootId') ? { shopwareCategoryRootId: fields.get('shopwareCategoryRootId') } : {}),
+        ...(fields.get('shopwareCategoryCmsPageId') ? { shopwareCategoryCmsPageId: fields.get('shopwareCategoryCmsPageId') } : {}),
         ...(priceContexts.length ? { priceContexts: normalizedPriceContexts(channel) } : {}),
         ...(fields.has('manageAdvancedPrices') ? { advancedPrices: normalizedAdvancedPrices() } : {}),
         ...(fields.has('exportCrossSelling') ? { exportCrossSelling: true } : {}),
@@ -951,7 +952,7 @@ async function openDraft(revision) {
         const report = await api('/setup/drafts/' + encodeURIComponent(revision));
         const config = report.configuration;
         for (const key of ['label', 'connectionKey', 'shopwareUrl', 'transport', 'plentyClientId', 'catalogueId',
-            'priceCurrencyId', 'purchasePriceCurrencyId', 'shopwareCategoryRootId']) {
+            'priceCurrencyId', 'purchasePriceCurrencyId', 'shopwareCategoryRootId', 'shopwareCategoryCmsPageId']) {
             form.elements.namedItem(key).value = config[key] ?? '';
         }
         showTransportOptions();
@@ -1231,6 +1232,8 @@ function referenceFailureMessage(code) {
     if (code === 'reference_source_unavailable') return 'Der Datensatz fehlt in PlentyONE oder enthält unvollständige Angaben.';
     if (code === 'catalogue_category_parent_failed') return 'Die übergeordnete Kategorie konnte nicht übertragen werden.';
     if (code.endsWith(':catalogue_category_parent_invalid')) return 'Prüfe, ob die übergeordnete Kategorie in Shopware existiert und außerhalb dieses Teilbaums liegt.';
+    if (code.endsWith(':catalogue_category_layout_invalid')) return 'Wähle eine vorhandene Shopseite oder Kategorieseite als Erlebniswelt.';
+    if (code.endsWith(':catalogue_category_layout_forbidden')) return 'Der Shopware-Zugang benötigt Leserechte für Erlebniswelten.';
     if (code.endsWith(':catalogue_reference_manual_conflict')) return 'Die Ziel-ID gehört in Shopware zu einem manuell gepflegten Datensatz.';
     if (code.endsWith(':catalogue_reference_scope_conflict')) return 'Eine andere Verbindung verwaltet die Ziel-ID in Shopware.';
     if (code.includes('catalogue_reference_unconfirmed')) return 'Shopware hat die aktualisierten Stammdaten nicht bestätigt.';

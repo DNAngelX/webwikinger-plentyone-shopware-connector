@@ -18,7 +18,7 @@ const referenceEntities = new Map([
     ['tax', 'tax'], ['customerGroup', 'customer-group'], ['mediaFolder', 'media-folder'],
     ['currency', 'currency'], ['language', 'language'], ['rule', 'rule'],
     ['manufacturer', 'product-manufacturer'], ['deliveryTime', 'delivery-time'], ['unit', 'unit'],
-    ['category', 'category'], ['propertyOption', 'property-group-option'], ['tag', 'tag'],
+    ['category', 'category'], ['cmsPage', 'cms-page'], ['propertyOption', 'property-group-option'], ['tag', 'tag'],
     ['propertyGroup', 'property-group'],
 ]);
 export const referenceKinds = [...referenceEntities.keys()];
@@ -685,14 +685,17 @@ export class ShopwareAdmin {
             || descriptor.translations.some(row => !/^[a-z]{2}$/.test(row?.language ?? '') || !name(row?.name))) {
             throw new Error('variant_option_provisioning_invalid');
         }
-        const names = new Map(descriptor.translations.map(row => [row.language, row.name]));
+        const category = descriptor.kind === 'category';
+        const names = new Map(descriptor.translations.map(({ language, name, ...content }) =>
+            [language, { name, ...(category ? content : {}) }]));
         if (names.size !== descriptor.translations.length) throw new Error('variant_option_provisioning_invalid');
         if (!names.size) return { name: descriptor.name, translations: {} };
         this.#languageCodes ??= this.#variantLanguageCodes();
         const languages = await this.#languageCodes;
         const translations = Object.fromEntries([...languages].filter(([id, language]) =>
-            id !== systemLanguageId && names.has(language)).map(([id, language]) => [id, { name: names.get(language) }]));
-        return { name: names.get(languages.get(systemLanguageId)) ?? descriptor.name, translations };
+            id !== systemLanguageId && names.has(language)).map(([id, language]) => [id, names.get(language)]));
+        const fallback = category ? (names.get('de') ?? names.get('en') ?? names.values().next().value) : { name: descriptor.name };
+        return { ...(names.get(languages.get(systemLanguageId)) ?? fallback), translations };
     }
 
     async #variantLanguageCodes() {
@@ -743,9 +746,9 @@ export class ShopwareAdmin {
         const { kind, shopwareId: id } = plan;
         if (!['manufacturer', 'deliveryTime', 'unit', 'tag', 'category'].includes(kind) || !shopwareId.test(id ?? '')
             || !/^[a-f0-9]{64}$/.test(scope ?? '')) throw new Error('catalogue_reference_input_invalid');
-        const labels = await this.#referenceLabels(plan);
-        const fields = { name: labels.name, ...plan.fields,
-            ...(Object.keys(labels.translations).length ? { translations: labels.translations } : {}) };
+        const { translations, ...labels } = await this.#referenceLabels(plan);
+        const fields = { ...labels, ...plan.fields,
+            ...(Object.keys(translations).length ? { translations } : {}) };
         await beforeWrite();
         const path = '/api/_action/webwikinger-plenty/v1/catalogue-references/' + kind + '/' + id;
         const receipt = await this.#request(path, { method: 'PUT', data: { scope, fields } });

@@ -38,6 +38,21 @@ test('category plans order ancestors, preserve explicit anchors and reject malfo
         /catalogue_reference_plan_invalid/);
 });
 
+test('category plans carry localized content and only the configured layout', () => {
+    const root = 'b'.repeat(32);
+    const layout = 'c'.repeat(32);
+    const plan = { kind: 'category', plentyId: 23, shopwareId: 'd'.repeat(32), name: 'Root branch',
+        fields: { parentId: root, cmsPageId: layout }, translations: [
+            { language: 'de', name: 'Kategorie', description: '<p>Beispiel</p>', metaTitle: null },
+            { language: 'en', name: 'Category', metaTitle: 'Title' },
+        ] };
+    const configuration = { ...config, shopwareCategoryRootId: root, shopwareCategoryCmsPageId: layout };
+    assert.deepEqual(referenceDataPlans(preview([plan]), configuration).get(plan.shopwareId), plan);
+    assert.throws(() => referenceDataPlans(preview([plan]), { ...configuration, shopwareCategoryCmsPageId: root }), /catalogue_reference_plan_invalid/);
+    assert.throws(() => referenceDataPlans(preview([{ ...plan, translations: [{ ...plan.translations[0], mediaId: layout }] }]),
+        configuration), /catalogue_reference_plan_invalid/);
+});
+
 test('Shopware reference writes obey the final guard and require a scoped confirmation', async () => {
     const origin = 'https://shop.invalid';
     const scope = 'd'.repeat(64);

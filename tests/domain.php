@@ -116,6 +116,9 @@ rejected(fn () => SetupConfiguration::normalize($draft + ['purchasePriceCurrency
 same($purchaseCurrency, SetupConfiguration::normalize($draft + ['shopwareCategoryRootId' => $purchaseCurrency])['shopwareCategoryRootId'],
     'Accept an existing Shopware category as configuration target');
 rejected(fn () => SetupConfiguration::normalize($draft + ['shopwareCategoryRootId' => '5']), 'shopwareCategoryRootId');
+same($purchaseCurrency, SetupConfiguration::normalize($draft + ['shopwareCategoryCmsPageId' => $purchaseCurrency])['shopwareCategoryCmsPageId'],
+    'Accept an optional Shopware category layout');
+rejected(fn () => SetupConfiguration::normalize($draft + ['shopwareCategoryCmsPageId' => '../cms']), 'shopwareCategoryCmsPageId');
 $costRow = ['variationId' => 91, 'productNumber' => 'COST-91', 'name' => 'Fixture cost', 'plentyTaxId' => 1,
     'priceGross' => '14.00', 'priceNet' => '12.00', 'purchasePriceGross' => '4.20', 'purchasePriceNet' => '3.50', 'stock' => 0];
 $costTaxes = [1 => str_repeat('a', 32)];

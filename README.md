@@ -96,9 +96,13 @@ Shopware category ID in **Shopware-Oberkategorie für Katalogkategorien** or set
 PlentyONE ancestors and translates their names from the configured client.
 A mapped category is reused as it is. Unmapped descendants of a mapped
 category are created beneath that target. The configured root is used for
-branches without a mapped ancestor. The relay syncs category names and parent
-relationships. Shopware keeps the local category ordering and CMS settings.
-Category provisioning requires PlentyONE 0.2.45 and companion 0.1.23.
+branches without a mapped ancestor. The relay syncs category names,
+descriptions, SEO metadata, and parent relationships. Add
+`shopwareCategoryCmsPageId` or enter the layout ID under **Shopware-Erlebniswelt
+für Katalogkategorien** to assign an existing shop or category page layout to the
+managed categories. An empty layout setting leaves the current layout in
+Shopware. Category ordering is managed in Shopware.
+The localized content and layout require PlentyONE 0.2.46 and companion 0.1.24.
 
 Enable **Sichtbarkeit in Shopware** in the connection or set
 `exportProductVisibility` through REST or MCP to publish products in mapped

@@ -320,7 +320,7 @@
                     "items": {
                       "type": "object",
                       "properties": {
-                        "kind": {"enum": ["salesChannel", "payment", "shipping", "tax", "mediaFolder", "customerGroup", "currency", "rule", "product", "manufacturer", "deliveryTime", "unit", "category", "propertyOption", "propertyGroup", "tag"]},
+                        "kind": {"enum": ["salesChannel", "payment", "shipping", "tax", "mediaFolder", "customerGroup", "currency", "rule", "product", "manufacturer", "deliveryTime", "unit", "category", "cmsPage", "propertyOption", "propertyGroup", "tag"]},
                         "id": {"type": "string", "pattern": "^[a-f0-9]{32}$"}
                       },
                       "required": ["kind", "id"]
@@ -1908,7 +1908,7 @@
             "items": {
               "type": "object",
               "properties": {
-                "kind": {"enum": ["salesChannel", "payment", "shipping", "tax", "mediaFolder", "customerGroup", "currency", "rule", "product", "manufacturer", "deliveryTime", "unit", "category", "propertyOption", "propertyGroup", "tag"]},
+                "kind": {"enum": ["salesChannel", "payment", "shipping", "tax", "mediaFolder", "customerGroup", "currency", "rule", "product", "manufacturer", "deliveryTime", "unit", "category", "cmsPage", "propertyOption", "propertyGroup", "tag"]},
                 "id": {"type": "string", "pattern": "^[a-f0-9]{32}$"}
               },
               "required": ["kind", "id"]
@@ -2271,6 +2271,7 @@
           "priceCurrencyId": { "type": ["string", "null"], "pattern": "^[a-f0-9]{32}$" },
           "purchasePriceCurrencyId": { "type": ["string", "null"], "pattern": "^[a-f0-9]{32}$" },
           "shopwareCategoryRootId": { "type": ["string", "null"], "pattern": "^[a-f0-9]{32}$", "description": "Existing Shopware parent category for catalogue categories when jobs.referenceData is enabled. Explicit category mappings take precedence." },
+          "shopwareCategoryCmsPageId": { "type": ["string", "null"], "pattern": "^[a-f0-9]{32}$", "description": "Optional existing Shopware shop page or category layout assigned to managed catalogue categories." },
           "advancedPrices": {
             "type": "array", "maxItems": 100,
             "description": "Manage Shopware rule prices by PlentyONE price ID. An explicit empty list clears rows owned by this connection.",
@@ -2511,8 +2512,10 @@
           "issue": {"const": "reference_source_unavailable"},
           "name": {"type": "string"},
           "translations": {"type": "array", "items": {"type": "object", "required": ["language", "name"],
-            "properties": {"language": {"type": "string", "pattern": "^[a-z]{2}$"}, "name": {"type": "string"}}}},
-          "fields": {"type": "object", "description": "Category entries carry the destination parentId. The parent is an existing configured or mapped category, or another category in this plan."}
+            "properties": {"language": {"type": "string", "pattern": "^[a-z]{2}$"}, "name": {"type": "string"},
+              "description": {"type": ["string", "null"]}, "metaTitle": {"type": ["string", "null"]},
+              "metaDescription": {"type": ["string", "null"]}, "keywords": {"type": ["string", "null"]}}}},
+          "fields": {"type": "object", "description": "Category entries carry parentId and, if configured, cmsPageId. The parent is an existing configured or mapped category, or another category in this plan."}
         },
         "oneOf": [{"required": ["issue"]}, {"required": ["name", "translations"]}]
       },
