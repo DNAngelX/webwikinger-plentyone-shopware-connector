@@ -13,6 +13,7 @@
   <script src="setup.js" defer></script>
   <script src="catalogue-setup-ui.js" defer></script>
   <script src="legacy-catalogue-ui.js" type="module"></script>
+  <script src="legacy-product-candidates.js" defer></script>
 </head>
 <body>
   <main>
@@ -304,6 +305,30 @@
             <summary>Feldzuordnungen und offene Punkte</summary>
             <ul id="legacy-catalogue-fields"></ul>
           </details>
+        </div>
+      </section>
+      <section id="legacy-product-candidates" class="panel catalogue" aria-labelledby="legacy-product-heading" hidden>
+        <h2 id="legacy-product-heading">Alte Produktzuordnungen prüfen</h2>
+        <p>Wähle Varianten aus dem Katalog dieses Entwurfs. Lade die Auswahl für die Prüfung der bestehenden Shopware-Zuordnungen am Relay herunter.</p>
+        <form id="legacy-product-selection">
+          <div class="fields">
+            <label>Alte PlentyONE-Markt-ID<input name="market" type="number" min="0.000001" step="any" required></label>
+            <label>Alte PlentyONE-Konto-ID<input name="account" type="number" min="0" step="1" required></label>
+            <label><input name="mainCopies" type="checkbox"> Variantenkopien mitprüfen</label>
+          </div>
+          <div class="actions reference-actions">
+            <button type="button" id="load-legacy-product-candidates">Varianten laden</button>
+            <button type="button" id="prev-legacy-product-candidates" disabled>Zurück</button>
+            <button type="button" id="next-legacy-product-candidates" disabled>Weiter</button>
+            <button id="download-legacy-product-candidates" type="submit" disabled>Auswahl herunterladen</button>
+          </div>
+        </form>
+        <p id="legacy-product-candidate-status" role="status"></p>
+        <div class="table-scroll" id="legacy-product-candidate-results" hidden>
+          <table aria-label="Varianten für die Altprüfung">
+            <thead><tr><th scope="col">Auswahl</th><th scope="col">Artikel-ID</th><th scope="col">Varianten-ID</th><th scope="col">Shopware-Artikelnummer</th><th scope="col">Prüfstatus</th></tr></thead>
+            <tbody id="legacy-product-candidate-rows"></tbody>
+          </table>
         </div>
       </section>
       <section id="connection-state" class="panel connection-state" aria-labelledby="connection-heading" hidden>

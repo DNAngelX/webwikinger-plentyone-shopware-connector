@@ -20,6 +20,7 @@ use WebwikingerShopware\Jobs\RunReport;
 use WebwikingerShopware\Jobs\RunRepository;
 use WebwikingerShopware\Setup\Administrator;
 use WebwikingerShopware\Setup\ConnectionRepository;
+use WebwikingerShopware\Setup\CoreAccountApi;
 use WebwikingerShopware\Setup\DraftRepository;
 use WebwikingerShopware\Setup\ProductMappingRepository;
 use WebwikingerShopware\Setup\ReferenceLookup;
@@ -49,7 +50,7 @@ class SetupController extends Controller
             'api' => 'v1',
             'plentySystemId' => $system > 0 ? $system : null,
             'operations' => ['setup.preview', 'setup.draft.list', 'setup.draft.get', 'setup.draft.save',
-                'catalogue.template', 'catalogue.preview', 'run.report', 'run.list', 'reference.list',
+                'catalogue.template', 'catalogue.preview', 'catalogue.legacy-product-candidates', 'run.report', 'run.list', 'reference.list',
                 'connection.state', 'connection.change', 'catalogue.issues', 'catalogue.retry', 'automation.schedule',
                 'connection.domain', 'connection.cleanup', 'catalogue.product-details', 'catalogue.product-associations',
                 'catalogue.dynamic-properties', 'catalogue.cross-selling', 'catalogue.contextual-prices', 'catalogue.advanced-prices',
@@ -242,6 +243,29 @@ class SetupController extends Controller
             return $response->json(['error' => $exception->getMessage()], 422);
         } catch (Throwable $exception) {
             return $response->json(['error' => 'catalogue_preview_failed'], 502);
+        }
+    }
+
+    public function legacyProductCandidates(string $revision, Request $request, Response $response, CatalogueService $catalogues, CoreAccountApi $api)
+    {
+        if (!$this->administrator->allows($request)) {
+            return $this->forbidden($response);
+        }
+        $draft = $this->drafts->get($revision);
+        if ($draft === null) {
+            return $response->json(['error' => 'draft_not_found'], 404);
+        }
+        $page = filter_var($request->get('page', 1), FILTER_VALIDATE_INT);
+        if ($page === false || $page < 1 || $page > 10000) {
+            return $response->json(['error' => 'invalid_catalogue_page'], 422);
+        }
+        try {
+            return $response->json(['revision' => $revision]
+                + $catalogues->legacyProductCandidates($request, $api, $draft->configuration, $page));
+        } catch (InvalidArgumentException $exception) {
+            return $response->json(['error' => $exception->getMessage()], 422);
+        } catch (Throwable $exception) {
+            return $response->json(['error' => 'catalogue_variation_source_unavailable'], 502);
         }
     }
 

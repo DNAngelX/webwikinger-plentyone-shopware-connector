@@ -1746,6 +1746,36 @@
         ]
       }
     },
+    "/setup/drafts/{revision}/legacy-product-candidates": {
+      "get": {
+        "operationId": "listLegacyProductCandidates",
+        "summary": "Read migration candidates from one page of the saved draft's native catalogue",
+        "parameters": [
+          {"name": "revision", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"}},
+          {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000, "default": 1}}
+        ],
+        "responses": {
+          "200": {"description": "Catalogue article numbers and verified native item and variation IDs", "content": {"application/json": {"schema": {
+            "type": "object", "required": ["revision", "catalogueId", "page", "nextPage", "entries"],
+            "properties": {
+              "revision": {"type": "string", "pattern": "^[a-f0-9]{64}$"}, "catalogueId": {"type": "string"},
+              "page": {"type": "integer"}, "nextPage": {"type": ["integer", "null"]},
+              "entries": {"type": "array", "maxItems": 25, "items": {"type": "object",
+                "required": ["itemId", "variationId", "productNumber", "issue"], "properties": {
+                  "itemId": {"type": ["integer", "null"], "minimum": 1, "maximum": 2147483647},
+                  "variationId": {"type": ["integer", "null"], "minimum": 1, "maximum": 2147483647},
+                  "productNumber": {"type": ["string", "null"], "maxLength": 64},
+                  "issue": {"enum": [null, "variation_id_required", "duplicate_catalogue_variation", "product_number_invalid", "catalogue_variation_unavailable"]}
+                }}}
+            }
+          }}}},
+          "403": {"description": "Administrator required"},
+          "404": {"description": "Draft not found"},
+          "422": {"description": "Invalid catalogue or page, or unconfirmed native variation data"},
+          "502": {"description": "The catalogue or variation source is unavailable"}
+        }
+      }
+    },
     "/setup/drafts/{revision}/reference-data-preview": {
       "get": {
         "operationId": "previewCatalogueReferenceData",

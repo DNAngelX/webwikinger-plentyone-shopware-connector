@@ -1134,9 +1134,22 @@ relay. The input contains `legacyMarketId`, `legacyAccountId` and an `items`
 array with `itemId`, `variationId` and the expected `productNumber` from the
 new catalogue for each selected product.
 
+In **Alte Produktzuordnungen prüfen**, load candidates from a saved draft's
+catalogue and download selected rows as the CLI selection JSON. The list uses
+the catalogue article number and the native PlentyONE item's ID. Rows with
+missing identifiers, ambiguous catalogue variants or invalid article numbers
+are marked in the list. REST exposes this list at
+`GET /setup/drafts/{revision}/legacy-product-candidates?page=1`, and MCP offers
+`legacy_product_candidates` even without a configured Shopware connection.
+To review a full page in the CLI or through MCP, submit `cataloguePage` in
+place of `items`. The review reports excluded rows and the next page. On
+apply, the automation reads the page again and compares the review ID before
+saving any mappings.
+
 The report proposes overrides for uniquely verified targets. It flags
 conflicts with the draft, ambiguous SKUs, missing target products and product
-number differences.
+number differences. Product and copy targets already assigned to an
+incompatible role are reported before saving the review.
 
 Set `includeMainCopies` to `true` to inspect legacy main-variation copy pairs
 in the CLI or `legacy_products_preview` MCP tool. The report checks both

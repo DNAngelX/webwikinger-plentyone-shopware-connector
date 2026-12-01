@@ -14,7 +14,7 @@ import { syncActiveOrderPaymentMethod } from "../relay/order-payment-method.mjs"
 import { previewActiveOrderCancellation } from "../relay/order-cancellation.mjs";
 import { verifyActiveOrderBackendLink } from "../relay/verify-order-backend-link.mjs";
 import { providerReferenceTypes } from "../relay/order-payment-reference.mjs";
-import { reviewLegacyProducts } from "../relay/legacy-product-preflight.mjs";
+import { catalogueLegacyProductCandidates, reviewLegacyProducts } from "../relay/legacy-product-preflight.mjs";
 import { legacyReferenceId } from "../relay/legacy-product-references.mjs";
 import { reviewLegacyVisibility } from "../relay/legacy-visibility.mjs";
 import { reviewLegacyOrders } from "../relay/legacy-orders.mjs";
@@ -731,6 +731,12 @@ server.registerTool("legacy_catalogue_apply_review", {
     annotations: { destructiveHint: false, idempotentHint: true },
 }, ({ sourceId, reviewId, ...options }) => legacyTool(() => migrateLegacyCatalogue(readLegacy, sourceId, options, reviewId)));
 
+server.registerTool("legacy_product_candidates", {
+    description: "Read one page of migration candidates from a saved draft's native catalogue, with the original PlentyONE item and variation IDs.",
+    inputSchema: { revision: issueId, page: z.number().int().min(1).max(10000).default(1) },
+    annotations: { readOnlyHint: true },
+}, ({ revision, page }) => legacyTool(() => catalogueLegacyProductCandidates(revision, page, readLegacy)));
+
 if (process.env.SHOPWARE_CONNECTOR_URL) {
     const legacyOrderSelection = { connectionKey: key, salesChannelId: shopwareId, orderIds: z.array(shopwareId).min(1).max(100) };
     server.registerTool("legacy_orders_preview", {
@@ -758,20 +764,26 @@ if (process.env.SHOPWARE_CONNECTOR_URL) {
         annotations: { destructiveHint: false, idempotentHint: true },
     }, ({ revision, legacyConnectionId, ...review }) => legacyTool(() =>
         reviewLegacySettings(revision, legacyConnectionId, readLegacy, process.env, review)));
-    const legacyProductSource = {
+    const legacyMarket = {
         legacyMarketId: z.number().positive(),
         legacyAccountId: z.number().int().nonnegative(),
+    };
+    const legacyProductSource = {
+        ...legacyMarket,
         items: z.array(z.strictObject({
             itemId: z.number().int().positive(), variationId: z.number().int().positive(),
             productNumber: z.string().min(1).max(64),
         })).min(1).max(100),
     };
-    const productSelection = { revision: issueId, selection: z.strictObject({
-        ...legacyProductSource,
+    const productReviewFlags = {
         includeVariantOptions: z.boolean().optional(),
         includeProductReferences: z.boolean().optional(),
         includeMainCopies: z.boolean().optional(),
-    }) };
+    };
+    const productSelection = { revision: issueId, selection: z.union([
+        z.strictObject({ ...legacyProductSource, ...productReviewFlags }),
+        z.strictObject({ ...legacyMarket, ...productReviewFlags, cataloguePage: z.number().int().min(1).max(10000) }),
+    ]) };
     server.registerTool("legacy_products_preview", {
         description: "Verify legacy product links and optionally inspect main-variation copy pairs, variant options and product reference mappings.",
         inputSchema: productSelection,

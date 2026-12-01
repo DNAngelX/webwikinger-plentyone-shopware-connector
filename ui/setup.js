@@ -409,6 +409,12 @@ async function api(path, body) {
     }
     if (!response.ok) {
         const data = await response.json().catch(() => ({}));
+        if (data.error === 'catalogue_required') {
+            throw new Error('Verknüpfe zuerst einen Shopware-Katalog mit dem Entwurf.');
+        }
+        if (data.error === 'catalogue_variation_source_unavailable') {
+            throw new Error('Die PlentyONE-Varianten konnten nicht gelesen werden. Lade die Katalogseite erneut.');
+        }
         if (data.error === 'product_mapping_set_missing' || data.field === 'product_mapping_set_missing') {
             throw new Error('Diese Produktzuordnungsliste wurde für die Verbindung nicht gefunden.');
         }

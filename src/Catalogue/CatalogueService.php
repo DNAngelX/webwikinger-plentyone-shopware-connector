@@ -12,6 +12,7 @@ use Plenty\Modules\Catalog\Contracts\CatalogRepositoryContract;
 use Plenty\Modules\Catalog\Contracts\TemplateContainerContract;
 use Plenty\Modules\Catalog\Models\Catalog;
 use Plenty\Plugin\Http\Request;
+use WebwikingerShopware\Setup\CoreAccountApi;
 use WebwikingerShopware\Setup\ProductMappingRepository;
 
 class CatalogueService
@@ -155,6 +156,30 @@ class CatalogueService
         }
 
         return $result + $this->mappingEvidence($configuration, array_intersect_key($overrides, $ids));
+    }
+
+    public function legacyProductCandidates(Request $request, CoreAccountApi $api, array $configuration, int $page): array
+    {
+        $catalogue = $configuration['catalogueId'];
+        [$rows, $next] = $this->pageRows($catalogue, $page, null, null, null);
+        $ids = [];
+        foreach ($rows as $row) {
+            $id = LegacyProductCandidates::id($row['variationId'] ?? null);
+            if ($id !== null) {
+                $ids[$id] = true;
+            }
+        }
+        $native = [];
+        if ($ids !== []) {
+            $result = $api->variationsWithBase($request, array_keys($ids));
+            if (!is_array($result['entries'] ?? null) || ($result['isLastPage'] ?? false) !== true) {
+                throw new InvalidArgumentException('catalogue_variation_source_unavailable');
+            }
+            $native = $result['entries'];
+        }
+
+        return ['catalogueId' => $catalogue, 'page' => $page, 'nextPage' => $next,
+            'entries' => LegacyProductCandidates::entries($rows, $native)];
     }
 
     public function targeted(Request $request, array $configuration, ?string $currencyId, string $sourceKey, bool $priceStock,

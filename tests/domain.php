@@ -11,6 +11,7 @@ use WebwikingerShopware\Catalogue\ProductSeoPlan;
 use WebwikingerShopware\Catalogue\ProductTranslationPlan;
 use WebwikingerShopware\Catalogue\ProductVisibilitySource;
 use WebwikingerShopware\Catalogue\ProductReferenceSource;
+use WebwikingerShopware\Catalogue\LegacyProductCandidates;
 use WebwikingerShopware\Catalogue\IssueInput;
 use WebwikingerShopware\Catalogue\RetryInput;
 use WebwikingerShopware\Jobs\AutomationInput;
@@ -27,6 +28,7 @@ require __DIR__ . '/../src/Catalogue/ProductSeoPlan.php';
 require __DIR__ . '/../src/Catalogue/ProductTranslationPlan.php';
 require __DIR__ . '/../src/Catalogue/ProductVisibilitySource.php';
 require __DIR__ . '/../src/Catalogue/ProductReferenceSource.php';
+require __DIR__ . '/../src/Catalogue/LegacyProductCandidates.php';
 require __DIR__ . '/../src/Catalogue/ProductDetails.php';
 require __DIR__ . '/../src/Catalogue/ProductLinks.php';
 require __DIR__ . '/../src/Catalogue/PropertyValues.php';
@@ -43,6 +45,22 @@ function same($expected, $actual, string $test): void
         throw new RuntimeException($test);
     }
 }
+
+$migrationCandidates = LegacyProductCandidates::entries([
+    ['variationId' => '20', 'productNumber' => ' SHOP-20 '],
+    ['variationId' => 21, 'productNumber' => 'SHOP-21'],
+    ['variationId' => 21, 'productNumber' => 'SHOP-21-ALT'],
+    ['variationId' => 22, 'productNumber' => 'SHOP-22'],
+    ['variationId' => 23, 'productNumber' => ''],
+    ['variationId' => true, 'productNumber' => 'UNKNOWN'],
+], [
+    ['id' => 20, 'base' => ['itemId' => 7]],
+    ['id' => 21, 'base' => ['itemId' => 7]],
+]);
+same(['itemId' => 7, 'variationId' => 20, 'productNumber' => 'SHOP-20', 'issue' => null], $migrationCandidates[0],
+    'Reuse the catalogue article number and the verified item ID');
+same([null, 'duplicate_catalogue_variation', 'duplicate_catalogue_variation', 'catalogue_variation_unavailable',
+    'product_number_invalid', 'variation_id_required'], array_column($migrationCandidates, 'issue'), 'Explain unusable candidate rows');
 
 function rejected(callable $run, string $field): void
 {

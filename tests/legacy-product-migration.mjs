@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import assert from 'node:assert/strict';
-import { inspectLegacyProducts, withReviewedOverrides } from '../relay/legacy-product-preflight.mjs';
+import { catalogueLegacyProductCandidates, inspectLegacyProducts, withReviewedOverrides } from '../relay/legacy-product-preflight.mjs';
 
 const origin = 'https://shop.example.invalid';
 const mapped = '1'.repeat(32);
@@ -40,6 +40,27 @@ const otherTarget = await inspectLegacyProducts(draft, selection, 'https://other
 assert.throws(() => withReviewedOverrides(draft, otherTarget, review), /review_stale/);
 
 const id = value => String(value).padStart(32, '0');
+const candidatePage = { revision: draft.revision, catalogueId: 'native', page: 2, nextPage: 3,
+    entries: [{ ...selection.items[0], issue: null }, { itemId: null, variationId: 16, productNumber: 'MISSING', issue: 'catalogue_variation_unavailable' }] };
+assert.deepEqual(await catalogueLegacyProductCandidates(draft.revision, 2, async path => {
+    assert.match(path, /legacy-product-candidates\?page=2$/);
+    return candidatePage;
+}), candidatePage);
+await assert.rejects(() => catalogueLegacyProductCandidates(draft.revision, 2, async () => ({ ...candidatePage, nextPage: 4 })),
+    /legacy_catalogue_candidates_unconfirmed/);
+const occupiedSet = 'e'.repeat(64);
+const copyMappedDraft = { ...draft, configuration: { ...draft.configuration, productCopyMappingSetId: occupiedSet } };
+function copyLookup(path, mappings) {
+    const url = new URL(path, origin);
+    assert.equal(url.searchParams.get('role'), 'copy');
+    const item = Number(url.searchParams.get('variationId'));
+    const target = url.searchParams.get('shopwareId');
+    return { setId: occupiedSet, entry: mappings.find(row => row.variationId === item || row.shopwareId === target) ?? null };
+}
+const roleConflict = await inspectLegacyProducts(copyMappedDraft, selection, origin,
+    async path => path.includes('/product-mapping?') ? copyLookup(path, [{ variationId: 26, shopwareId: target }]) : plentyRead(path), shopware);
+assert.equal(roleConflict.entries[0].status, 'draft_override_conflict');
+assert.deepEqual(roleConflict.proposedOverrides, []);
 const copySelection = { ...selection, items: [{ itemId: 10, variationId: 25, productNumber: 'LEGACY-MAIN' }], includeMainCopies: true };
 const copyReads = [];
 const copyRead = async path => {
@@ -61,6 +82,16 @@ assert.deepEqual(copyReport.mainCopies, [{ variationId: 25, status: 'verified_pa
 const brokenCopy = await inspectLegacyProducts(draft, copySelection, origin, copyRead, { productVariantById: async productId => productId === id(225)
     ? { parentId: id(126), productNumber: 'LEGACY-MAIN', optionIds: [id(6)] } : await copyShop.productVariantById(productId) });
 assert.equal(brokenCopy.mainCopies[0].status, 'legacy_main_copy_variant_unverified');
+for (const mapped of [[{ variationId: 25, shopwareId: id(325) }], [{ variationId: 26, shopwareId: id(225) }],
+    [{ variationId: 26, shopwareId: id(125) }]]) {
+    const conflict = await inspectLegacyProducts(copyMappedDraft, copySelection, origin,
+        async path => path.includes('/product-mapping?') ? copyLookup(path, mapped) : copyRead(path), copyShop);
+    assert.equal(conflict.mainCopies[0].status, 'legacy_main_copy_mapping_conflict');
+    assert.throws(() => withReviewedOverrides(copyMappedDraft, conflict, { reviewId: conflict.reviewId, copyVariationIds: [25] }), /selection_unverified/);
+}
+const sameCopy = await inspectLegacyProducts(copyMappedDraft, copySelection, origin,
+    async path => path.includes('/product-mapping?') ? copyLookup(path, [{ variationId: 25, shopwareId: id(225) }]) : copyRead(path), copyShop);
+assert.equal(sameCopy.mainCopies[0].status, 'verified_pair');
 assert.throws(() => withReviewedOverrides(draft, copyReport, { reviewId: copyReport.reviewId, variationIds: [25] }), /selection_unverified/);
 const adoptedMain = withReviewedOverrides(draft, copyReport, { reviewId: copyReport.reviewId, copyVariationIds: [25] });
 assert.equal(adoptedMain.exportMainVariationCopies, true);
