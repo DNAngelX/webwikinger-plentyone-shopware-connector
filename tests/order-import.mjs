@@ -95,6 +95,15 @@ const paidSource = { ...discountedSource, transactions: [paidTransaction] };
 const paidConfiguration = { ...config, mappings: { ...config.mappings,
     payment: [{ ...config.mappings.payment[0], importPaid: true }] } };
 const paidPlan = await planOrder(paidSource, assignment, paidConfiguration, read);
+const partialSource = { ...paidSource, transactions: [{ ...paidTransaction, stateMachineState: { technicalName: 'paid_partially' },
+    captures: [{ id: uuid('9'), stateMachineState: { technicalName: 'completed' }, amount: { totalPrice: 5 }, refunds: [] }] }] };
+const captureConfiguration = { ...paidConfiguration, mappings: { ...paidConfiguration.mappings,
+    payment: [{ ...paidConfiguration.mappings.payment[0], importCaptures: true }] } };
+const partialPlan = await planOrder(partialSource, assignment, captureConfiguration, read);
+assert.equal(partialPlan.payment, undefined);
+assert.equal(partialPlan.captures.paid, 500);
+assert.equal(partialPlan.gross, 2374);
+await assert.rejects(() => planOrder(partialSource, assignment, paidConfiguration, read), /order_or_payment_state_unsupported/);
 assert.deepEqual({ ...paidPlan.payment, reference: null }, {
     reference: null, shopwareTransactionId: paidTransaction.id, methodId: 4, currency: 'EUR', gross: 2374,
 });
