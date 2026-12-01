@@ -120,7 +120,31 @@ namespace Plenty\Modules\Plugin\DataBase\Contracts {
     }
 }
 
+namespace Plenty\Modules\Order\Contracts {
+    class OrderRepositoryContract
+    {
+        public function __construct(public array $order)
+        {
+        }
+
+        public function findById(int $id, array $relations): ?self
+        {
+            if ($relations !== ['properties']) {
+                throw new \RuntimeException('Expected order properties');
+            }
+
+            return $id === $this->order['id'] ? $this : null;
+        }
+
+        public function toArray(): array
+        {
+            return $this->order;
+        }
+    }
+}
+
 namespace {
+    use Plenty\Modules\Order\Contracts\OrderRepositoryContract;
     use Plenty\Modules\Plugin\DataBase\Contracts\DataBase;
     use Plenty\Plugin\CachingRepository;
     use WebwikingerShopware\Models\SetupDraft;
@@ -130,12 +154,14 @@ namespace {
     use WebwikingerShopware\Setup\ConnectionLifecycle;
     use WebwikingerShopware\Setup\DraftRepository;
     use WebwikingerShopware\Jobs\ShipmentOrder;
+    use WebwikingerShopware\Jobs\LegacyOrderRepository;
     use WebwikingerShopware\Models\LegacyOrderReference;
 
     require __DIR__ . '/../src/Models/ConnectionState.php';
     require __DIR__ . '/../src/Models/ConnectionCleanup.php';
     require __DIR__ . '/../src/Models/LegacyOrderReference.php';
     require __DIR__ . '/../src/Jobs/ShipmentOrder.php';
+    require __DIR__ . '/../src/Jobs/LegacyOrderRepository.php';
     require __DIR__ . '/../src/Models/SetupDraft.php';
     require __DIR__ . '/../src/Models/SyncRun.php';
     require __DIR__ . '/../src/Models/AutomationState.php';
@@ -179,17 +205,27 @@ namespace {
     $other->connectionKey = 'other-connection';
     $other->revision = str_repeat('b', 64);
     $database->save($other);
-    $historical = new LegacyOrderReference();
-    $historical->id = str_repeat('c', 64);
-    $historical->connectionKey = $draft->connectionKey;
-    $historical->shopwareOrderId = str_repeat('b', 32);
-    $historical->installationId = str_repeat('a', 32);
-    $historical->salesChannelId = str_repeat('c', 32);
-    $historical->plentyOrderId = 44;
-    $historical->orderNumber = 'LEGACY-7';
-    $database->save($historical);
     $sale = ['id' => 44, 'typeId' => 1, 'plentyId' => 1, 'referrerId' => 7.25,
         'properties' => [['typeId' => 7, 'value' => 'LEGACY-7']]];
+    $receipt = ['plentyOrderId' => 44, 'orderNumber' => 'LEGACY-7', 'shopwareOrderId' => str_repeat('b', 32),
+        'salesChannelId' => str_repeat('c', 32), 'installationId' => str_repeat('a', 32), 'revision' => $draft->revision];
+    $bound = $lifecycle->find($draft->connectionKey);
+    $bound->targetIdentity = $receipt['installationId'];
+    $database->save($bound);
+    $draft->configuration = ['plentyClientId' => 1, 'channelAssignments' => [
+        ['shopwareSalesChannelId' => $receipt['salesChannelId'], 'plentyReferrerId' => 7.25],
+    ]];
+    $database->save($draft);
+    $orders = new LegacyOrderRepository($database, new OrderRepositoryContract($sale), new DraftRepository($database, $lifecycle), $lifecycle);
+    $adopted = $orders->adopt($draft->connectionKey, $receipt);
+    expect($adopted, $orders->adopt($draft->connectionKey, $receipt), 'Repeating adoption returns the same PlentyONE receipt');
+    try {
+        $orders->adopt($draft->connectionKey, array_replace($receipt, ['shopwareOrderId' => str_repeat('d', 32)]));
+        throw new RuntimeException('An adopted PlentyONE order cannot be assigned to a different Shopware order');
+    } catch (RuntimeException $exception) {
+        expect('legacy_order_reference_conflict', $exception->getMessage(), 'Conflicting adoption is rejected');
+    }
+    $historical = $orders->find($sale['id']);
     $scope = ShipmentOrder::scope($sale, $sale, 'shipment', $historical);
     expect($historical->connectionKey, $scope['legacyConnectionKey'], 'Historical order keeps its original connection scope');
     expect($historical->shopwareOrderId, $scope['shopwareOrderId'], 'Historical order resolves the migrated Shopware UUID');

@@ -106,7 +106,7 @@ class LegacyOrderRepository
 
     private static function hex($value, int $length): bool
     {
-        return is_string($value) && strlen($value) === $length && ctype_xdigit($value) && strtolower($value) === $value;
+        return is_string($value) && preg_match('/\A[a-f0-9]{' . $length . '}\z/', $value) === 1;
     }
 
     private static function id(int $orderId): string
