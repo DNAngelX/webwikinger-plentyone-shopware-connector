@@ -106,7 +106,10 @@ function show(review) {
         items.push('Die Quellfilter ' + unsupportedFilters.join(', ') + ' benötigen eine manuelle Übernahme.');
     }
     if (review.manual.some(row => row.reason === 'purchase_prices')) {
-        items.push('Die Preisfelder des Altformats enthalten Einkaufspreise.');
+        items.push('Die Preisfelder des Altformats werden als Einkaufspreise übernommen. Hinterlege die Shopware-Währungs-ID in der Verbindung.');
+    }
+    if (review.manual.some(row => row.reason === 'purchase_price_pair')) {
+        items.push('Ergänze den fehlenden Brutto- oder Netto-Einkaufspreis vor dem Abgleich.');
     }
     if (review.manual.some(row => row.reason === 'stock_buffer')) {
         items.push('Bestandsquelle und Puffer müssen gemeinsam geprüft werden.');

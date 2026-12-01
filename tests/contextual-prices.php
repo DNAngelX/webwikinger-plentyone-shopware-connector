@@ -58,9 +58,14 @@ namespace {
             if ($request->referrerId === 7.0) {
                 return null;
             }
-            return $request->type === 'rrp'
-                ? new SalesPriceSearchResponse(21, 17, 'EUR')
-                : new SalesPriceSearchResponse(14, 11, 'EUR');
+            if ($request->type === 'rrp') {
+                return new SalesPriceSearchResponse(21, 17, 'EUR');
+            }
+            $base = new SalesPriceSearchResponse(14, 11, 'EUR');
+            $base->lowestPrice = 13;
+            $base->lowestPriceNet = 10;
+
+            return $base;
         }
     };
     $countries = new class implements CountryRepositoryContract {
@@ -99,6 +104,7 @@ namespace {
     $row = ['variationId' => 21, 'name' => 'Sample', 'productNumber' => 'TEST-21', 'plentyTaxId' => 5, 'stock' => 9];
     $rows = $source->enrich([$row, ['variationId' => 22], ['variationId' => 23], ['variationId' => 24]], $configured, [23 => null], [21 => true, 22 => true, 23 => true]);
     $eurPrice = ['currencyId' => $eur, 'gross' => 14.0, 'net' => 11.0, 'linked' => false,
+        'regulationPrice' => ['gross' => 13.0, 'net' => 10.0, 'linked' => false],
         'listPrice' => ['gross' => 21.0, 'net' => 17.0, 'linked' => false]];
     $plnPrice = ['currencyId' => $pln, 'gross' => 0.0, 'net' => 0.0, 'linked' => false, 'listPrice' => null];
     same(['prices' => [$eurPrice, $plnPrice], 'issues' => []], $rows[0]['_contextualPrices'], 'Resolve and group prices');

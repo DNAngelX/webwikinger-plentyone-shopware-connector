@@ -42,6 +42,8 @@ class ProductTemplate extends AbstractGroupedTemplateProvider
                 'plentyTaxId' => 'Steuersatz-ID / Tax rate ID',
                 'priceGross' => 'Bruttopreis / Gross price',
                 'priceNet' => 'Nettopreis / Net price',
+                'purchasePriceGross' => 'Einkaufspreis brutto / Gross purchase price',
+                'purchasePriceNet' => 'Einkaufspreis netto / Net purchase price',
             ]],
         ] + ProductDetails::GROUPS;
 

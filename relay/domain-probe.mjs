@@ -21,7 +21,7 @@ export async function inspectDomain(source, target, configuration) {
             ['propertyOption', [...(configuration.mappings.propertyOption ?? []), ...(configuration.mappings.variantOption ?? []),
                 ...dynamicProperties.flatMap(rule => rule.values)].map(row => row.shopwareId)],
             ['propertyGroup', dynamicProperties.map(rule => rule.shopwareGroupId).filter(Boolean)],
-            ['currency', [configuration.priceCurrencyId,
+            ['currency', [configuration.priceCurrencyId, configuration.purchasePriceCurrencyId,
                 ...[...(configuration.priceContexts ?? []), ...(configuration.advancedPrices ?? [])].map(row => row.shopwareCurrencyId)].filter(Boolean)],
             ['rule', (configuration.advancedPrices ?? []).map(row => row.ruleId)],
             ['product', (configuration.productOverrides ?? []).map(row => row.shopwareId).filter(Boolean)],

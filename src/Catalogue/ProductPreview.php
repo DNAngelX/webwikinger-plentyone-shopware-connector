@@ -68,6 +68,23 @@ final class ProductPreview
         }
 
         $details = $priceStock === null ? ProductDetails::inspect($row, $references) : ['fields' => [], 'issues' => [], 'unmapped' => []];
+        $purchasePriceIssue = null;
+        if ($priceStock === null) {
+            $gross = $row['purchasePriceGross'] ?? null;
+            $net = $row['purchasePriceNet'] ?? null;
+            $purchaseCurrency = $references['purchasePriceCurrencyId'] ?? null;
+            if (!in_array($gross, [null, ''], true) || !in_array($net, [null, ''], true)) {
+                if ($purchaseCurrency === null) {
+                    $purchasePriceIssue = 'purchase_price_currency_required';
+                } elseif (!self::nonNegativeNumber($gross) || !self::nonNegativeNumber($net)) {
+                    $issues[] = 'purchase_price_pair_invalid';
+                } else {
+                    $details['fields']['purchasePrices'] = [[
+                        'currencyId' => $purchaseCurrency, 'gross' => (float)$gross, 'net' => (float)$net, 'linked' => false,
+                    ]];
+                }
+            }
+        }
 
         $crossSelling = $priceStock === null ? ($row['_crossSelling'] ?? null) : null;
         if ($crossSelling !== null) {
@@ -79,7 +96,8 @@ final class ProductPreview
             'productNumber' => $number,
             'issues' => array_merge($issues, $details['issues']),
         ] + ($details['unmapped'] === [] ? [] : ['unmappedDynamicProperties' => $details['unmapped']])
-            + (isset($crossSelling['issue']) ? ['crossSellingIssue' => $crossSelling['issue']] : []), $details['fields']];
+            + (isset($crossSelling['issue']) ? ['crossSellingIssue' => $crossSelling['issue']] : [])
+            + ($purchasePriceIssue === null ? [] : ['purchasePriceIssue' => $purchasePriceIssue]), $details['fields']];
     }
 
     public static function prepare(array $row, array $taxMappings, string $currencyId, string $sourceKey, array $overrides = [], array $references = []): array
@@ -157,7 +175,7 @@ final class ProductPreview
             if ($id !== null && array_key_exists($id, $overrides) && $overrides[$id] === null) {
                 $entry['excluded'] = true;
                 $entry['issues'] = [];
-                unset($entry['unmappedDynamicProperties'], $entry['crossSellingIssue']);
+                unset($entry['unmappedDynamicProperties'], $entry['crossSellingIssue'], $entry['purchasePriceIssue']);
                 $entries[$index] = $entry;
                 continue;
             }

@@ -71,5 +71,14 @@ await assert.rejects(() => shop.updatePriceStock({ id, productNumber, prices: ma
     /invalid_price_stock_payload/);
 await shop.upsertProduct({ id, productNumber, name: 'Updated fixture', price: managed }, { contextualPrices: true });
 assert.deepEqual(product.price.find(price => price.currencyId === zloty), foreignPrice);
+const originalRetail = structuredClone(product.price);
+const manualPurchase = { currencyId: zloty, net: 11, gross: 14, linked: false };
+const desiredPurchase = { currencyId: euro, net: 5, gross: 6, linked: false };
+product.purchasePrices = [manualPurchase];
+await shop.upsertProduct({ id, productNumber, name: 'Updated fixture', purchasePrices: [desiredPurchase] });
+assert.deepEqual(product.purchasePrices, [manualPurchase, desiredPurchase]);
+assert.deepEqual(product.price, originalRetail);
+await shop.updatePriceStock({ id, productNumber, price: { ...managed[0], gross: 16 } });
+assert.deepEqual(product.purchasePrices, [manualPurchase, desiredPurchase]);
 
 console.log('Stock and price update only the selected fields, preserve other prices, and skip unchanged writes.');

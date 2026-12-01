@@ -1434,6 +1434,7 @@
                     "targeted": { "type": "array", "items": { "type": "integer", "minimum": 1 } },
                     "priceSource": { "const": "contextual", "description": "PlentyONE resolved base and list prices using the configured contexts." },
                     "advancedPriceSource": { "const": "salesPriceIds", "description": "PlentyONE planned rule prices from explicit sale-price IDs for this job." },
+                    "purchasePriceSource": { "const": "catalogue", "description": "The full plan can include purchase prices in the configured currency." },
                     "variantOptionSource": { "const": "attributes", "description": "Variant options can be resolved from native PlentyONE attribute value mappings." },
                     "exportCrossSelling": { "const": true, "description": "This plan includes Cross-Selling for main variations." },
                     "job": { "const": "price-stock" },
@@ -1463,6 +1464,7 @@
                           "shopwareProductId": { "type": "string", "pattern": "^[a-f0-9]{32}$" },
                           "excluded": { "type": "boolean" },
                           "crossSellingIssue": {"type": "string", "description": "Cross-Selling planning issue. The base product can still be exported."},
+                          "purchasePriceIssue": {"type": "string", "description": "Purchase prices are present without a configured currency."},
                           "unmappedDynamicProperties": {"type": "array", "items": {
                             "type": "object", "required": ["propertyId", "value"],
                             "properties": {"propertyId": {"type": "integer", "minimum": 1}, "value": {"type": "string"}}
@@ -1491,6 +1493,7 @@
                         "type": "object",
                         "properties": {
                           "attributeOptions": { "const": true, "description": "Options on this variant came from PlentyONE attribute value mappings." },
+                          "purchasePrices": {"type": "array", "items": {"$ref": "#/components/schemas/ShopwareBasePrice"}},
                           "advancedPrices": {
                             "type": "array", "maxItems": 100,
                             "items": {
@@ -1943,6 +1946,7 @@
             "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"
           },
           "priceCurrencyId": { "type": ["string", "null"], "pattern": "^[a-f0-9]{32}$" },
+          "purchasePriceCurrencyId": { "type": ["string", "null"], "pattern": "^[a-f0-9]{32}$" },
           "advancedPrices": {
             "type": "array", "maxItems": 100,
             "description": "Manage Shopware rule prices by PlentyONE price ID. An explicit empty list clears rows owned by this connection.",

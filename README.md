@@ -497,6 +497,8 @@ For each destination currency, the first rule with an applicable base price
 wins. Its higher recommended retail price becomes the Shopware list price.
 When the matching rule has no higher recommendation, the previous list price
 for that currency is cleared. Other currencies and their prices are retained.
+A lowest gross and net price returned by PlentyONE is transferred to
+Shopware's lowest-price field for the corresponding currency.
 A missing or invalid PlentyONE base price is reported for that currency and
 blocks the product row before any change in Shopware. The relay checks the
 destination currency IDs against Shopware's ISO currency codes.
@@ -524,6 +526,15 @@ write. Overlapping manual or externally managed prices are reported as
 conflicts. An enabled empty schedule removes the connection's own tiers
 from products included in the run. Disable the option to leave schedules
 as they currently are.
+
+### Transfer purchase costs
+
+Map both purchase-price fields in the product catalogue and set **Shopware-Währungs-ID
+für Einkaufspreise** in the connection. The REST and MCP configuration key is
+`purchasePriceCurrencyId`. The full product run writes the cost in that currency
+and keeps other Shopware purchase prices. Two empty fields leave the value as it
+is. If only one amount is available, the preview identifies the affected product.
+The separate price and stock job continues to handle retail prices and stock.
 
 ## Migrate saved settings from the previous connector
 
@@ -573,7 +584,9 @@ legacy catalogues and review one source. You can narrow the source to selected
 PlentyONE item IDs. The preview copies compatible field sources in their
 original order, includes native variation and VAT identifiers, and reports
 any filters and fields that need manual attention. Review the sale prices
-before the first run. The old catalogue price fields are purchase prices.
+before the first run. The old catalogue price fields are copied as purchase
+prices. Complete a missing gross or net source and select the purchase currency
+before enabling the purchase-cost transfer.
 For variants, use **Verkaufskanäle und Zuordnungen → Variantenattribute**
 to map each PlentyONE attribute value ID to a Shopware property-option ID.
 In REST and MCP these are `mappings.variantOption` entries. The reference

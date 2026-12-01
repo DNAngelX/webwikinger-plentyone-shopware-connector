@@ -74,6 +74,7 @@ const catalogueIssueLabels = {
     name_required: 'Der Produktname fehlt.',
     tax_mapping_required: 'Für diesen Steuersatz fehlt die Shopware-Zuordnung.',
     valid_price_required: 'Brutto- oder Nettopreis fehlt oder ist ungültig.',
+    purchase_price_pair_invalid: 'Gib für den Einkaufspreis sowohl den Brutto- als auch den Nettobetrag an.',
     stock_invalid: 'Der Bestand muss eine ganze Zahl ab null sein.',
     variant_options_required: 'Für diese Variante fehlen die Shopware-Optionen.',
     duplicate_catalogue_entry: 'Varianten-ID oder Artikelnummer ist mehrfach zugeordnet.',
@@ -143,6 +144,7 @@ const catalogueErrors = {
     sales_price_context_unknown: 'PlentyONE kennt ein Land oder eine Währung der Preisregeln nicht.',
     price_context_currency_override: 'Die Währungen für diesen Lauf sind im Entwurf festgelegt.',
     variant_option_source_unavailable: 'PlentyONE konnte die Variantenattribute nicht vollständig lesen. Wiederhole die Prüfung.',
+    purchase_price_source_unavailable: 'Die Vorschau der Einkaufspreise ist vorübergehend nicht verfügbar.',
 };
 const runLabels = {
     completed: 'Abgeschlossen', no_work: 'Keine Katalogtreffer',
@@ -594,6 +596,7 @@ function configuration() {
         plentyClientId: Number(fields.get('plentyClientId')),
         catalogueId: fields.get('catalogueId') || null,
         priceCurrencyId: fields.get('priceCurrencyId') || null,
+        ...(fields.get('purchasePriceCurrencyId') ? { purchasePriceCurrencyId: fields.get('purchasePriceCurrencyId') } : {}),
         ...(priceContexts.length ? { priceContexts: normalizedPriceContexts(channel) } : {}),
         ...(fields.has('manageAdvancedPrices') ? { advancedPrices: normalizedAdvancedPrices() } : {}),
         ...(fields.has('exportCrossSelling') ? { exportCrossSelling: true } : {}),
@@ -726,7 +729,7 @@ async function openDraft(revision) {
     try {
         const report = await api('/setup/drafts/' + encodeURIComponent(revision));
         const config = report.configuration;
-        for (const key of ['label', 'connectionKey', 'shopwareUrl', 'transport', 'plentyClientId', 'catalogueId', 'priceCurrencyId']) {
+        for (const key of ['label', 'connectionKey', 'shopwareUrl', 'transport', 'plentyClientId', 'catalogueId', 'priceCurrencyId', 'purchasePriceCurrencyId']) {
             form.elements.namedItem(key).value = config[key] ?? '';
         }
         showTransportOptions();
@@ -846,8 +849,15 @@ async function checkCatalogue(job) {
                     }
                     issues.append(unmapped);
                 }
-            } else if (entry.crossSellingIssue) {
-                issues.textContent = crossSellingIssue(entry.crossSellingIssue) ?? 'Produktempfehlungen konnten nicht vorbereitet werden.';
+            } else if (entry.crossSellingIssue || entry.purchasePriceIssue) {
+                const notices = [];
+                if (entry.crossSellingIssue) {
+                    notices.push(crossSellingIssue(entry.crossSellingIssue) ?? 'Produktempfehlungen konnten nicht vorbereitet werden.');
+                }
+                if (entry.purchasePriceIssue) {
+                    notices.push('Hinterlege eine Shopware-Währungs-ID, wenn Einkaufspreise übertragen werden sollen.');
+                }
+                issues.textContent = notices.join(' ');
             } else {
                 issues.textContent = 'Exportdaten vollständig';
                 issues.className = 'catalogue-ok';

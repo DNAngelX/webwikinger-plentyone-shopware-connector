@@ -377,7 +377,8 @@ export class ShopwareAdmin {
             data: {
                 limit: 2,
                 filter: [{ type: 'equals', field: 'productNumber', value: payload.productNumber }],
-                includes: { product: ['id', 'productNumber', 'price', ...(attributeOptions ? ['parentId', 'optionIds'] : [])] },
+                includes: { product: ['id', 'productNumber', 'price', ...(attributeOptions ? ['parentId', 'optionIds'] : []),
+                    ...(payload.purchasePrices === undefined ? [] : ['purchasePrices'])] },
             },
         });
         const found = matches?.data ?? [];
@@ -392,6 +393,9 @@ export class ShopwareAdmin {
         const currentPrices = current?.price;
         if (contextualPrices || (Array.isArray(currentPrices) && payload.price?.length === 1)) {
             payload = { ...payload, price: mergePrices(currentPrices ?? [], desiredPrices(payload.price)) };
+        }
+        if (payload.purchasePrices !== undefined) {
+            payload = { ...payload, purchasePrices: mergePrices(current?.purchasePrices ?? [], desiredPrices(payload.purchasePrices)) };
         }
 
         let variantOptions = null;
@@ -440,6 +444,9 @@ export class ShopwareAdmin {
         }
         if (contextualPrices && !priceListsMatch(product.price, payload.price)) {
             throw new Error('product_price_write_mismatch');
+        }
+        if (payload.purchasePrices !== undefined && !priceListsMatch(product.purchasePrices, payload.purchasePrices)) {
+            throw new Error('product_purchase_price_write_mismatch');
         }
         if (variantOptions !== null && (product.parentId !== payload.parentId || !Array.isArray(product.optionIds)
             || JSON.stringify([...product.optionIds].sort()) !== JSON.stringify(variantOptions))) {

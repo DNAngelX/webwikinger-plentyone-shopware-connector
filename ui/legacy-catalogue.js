@@ -16,6 +16,7 @@ const reviewedFields = {
     seo_title: 'metaTitle', seo_description: 'metaDescription', seo_keywords: 'keywords',
     map_width: 'width', map_height: 'height', map_length: 'length', map_weight: 'weightGrams',
     map_sellingUnit: 'purchaseUnit', map_packagingUnit: 'packUnit', map_packagingUnitPlural: 'packUnitPlural', map_basicUnit: 'referenceUnit',
+    prices_gross: 'purchasePriceGross', prices_net: 'purchasePriceNet',
 };
 const supportedFilters = new Set(['itemHasIds', 'variationIsActive', 'variationIsVisibleForAtLeastOneMarket']);
 const requiredMappings = ['variationId', 'productNumber', 'name', 'plentyTaxId', 'priceGross', 'priceNet', 'stock'];
@@ -188,6 +189,9 @@ export function catalogueMigrationPlan(sourceContent, requestedItems = [], templ
     const manual = [];
     if (byKey.has('prices_gross') || byKey.has('prices_net')) {
         manual.push({ field: 'prices_gross / prices_net', reason: 'purchase_prices' });
+        if (!byKey.has('prices_gross') || !byKey.has('prices_net')) {
+            manual.push({ field: !byKey.has('prices_gross') ? 'purchasePriceGross' : 'purchasePriceNet', reason: 'purchase_price_pair' });
+        }
     }
     const buffered = byKey.has('deliverability_stock_buffer');
     const copied = new Set();
@@ -204,7 +208,7 @@ export function catalogueMigrationPlan(sourceContent, requestedItems = [], templ
         copied.add(from);
     }
     if (buffered) copied.add('deliverability_stock_buffer');
-    const known = new Set([...copied, 'prices_gross', 'prices_net', 'plentymarkets_variationId']);
+    const known = new Set([...copied, 'plentymarkets_variationId']);
     for (const field of [...byKey.keys()].filter(key => typeof key === 'string' && !known.has(key)).sort()) {
         manual.push({ field, reason: 'no_equivalent_field' });
     }

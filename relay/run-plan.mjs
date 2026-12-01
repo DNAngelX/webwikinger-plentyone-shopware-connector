@@ -166,6 +166,8 @@ try {
     const contextual = priceContexts.length > 0 && !imagesOnly && (!priceStock || jobs.prices);
     const advancedPrices = draft.configuration.advancedPrices;
     const advanced = Array.isArray(advancedPrices) && !imagesOnly && (!priceStock || jobs.prices);
+    const purchaseCurrency = draft.configuration.purchasePriceCurrencyId;
+    const purchasePrices = !priceStock && !imagesOnly && shopwareId.test(purchaseCurrency ?? '');
     if (!priceStock && !imagesOnly && !contextual) {
         const currency = required('SHOPWARE_CURRENCY_ID');
         if (!shopwareId.test(currency)) throw new Error('invalid_SHOPWARE_CURRENCY_ID');
@@ -178,7 +180,7 @@ try {
     const exportCrossSelling = draft.configuration.exportCrossSelling === true;
     const nativeOptions = draft.configuration.mappings?.variantOption?.length > 0;
     if (imagesOnly && (draft.configuration.dynamicProperties?.length || exportCrossSelling || priceContexts.length
-        || nativeOptions || Array.isArray(advancedPrices))) {
+        || nativeOptions || Array.isArray(advancedPrices) || purchaseCurrency)) {
         query.set('job', 'images');
     }
     if (targeted) query.set('variationIds', variationIds.join(','));
@@ -189,6 +191,7 @@ try {
         ...(!priceStock && !imagesOnly && nativeOptions ? [['variantOptionSource', 'attributes', 'variant_option_source_unavailable']] : []),
         ...(contextual ? [['priceSource', 'contextual', 'contextual_prices_source_unavailable']] : []),
         ...(advanced ? [['advancedPriceSource', 'salesPriceIds', 'advanced_price_source_unavailable']] : []),
+        ...(purchasePrices ? [['purchasePriceSource', 'catalogue', 'purchase_price_source_unavailable']] : []),
     ];
     let preview;
     for (let attempt = 0; ; attempt++) {
@@ -214,7 +217,12 @@ try {
         || preview.products.some(product => !Array.isArray(product.advancedPrices)))) {
         throw new Error('advanced_price_source_unavailable');
     }
-    if (apply && (contextual || advanced || (!priceStock && !imagesOnly && (exportCrossSelling
+    if (!imagesOnly && preview.products.some(product => product.purchasePrices !== undefined
+        && (!purchasePrices || !Array.isArray(product.purchasePrices) || product.purchasePrices.length !== 1
+            || product.purchasePrices[0]?.currencyId !== purchaseCurrency))) {
+        throw new Error('purchase_price_source_unavailable');
+    }
+    if (apply && (contextual || advanced || purchasePrices || (!priceStock && !imagesOnly && (exportCrossSelling
         || preview.products.some(product => Object.hasOwn(product, 'catalogueAssociations')))))) {
         guard = true;
         await beforeWrite();
@@ -297,6 +305,9 @@ try {
                 await assertShopwareInstallation(shopware, connectionState?.targetIdentity);
                 if (contextual) await shopware.verifyPriceContexts(priceContexts);
                 if (advanced) await shopware.verifyAdvancedPriceTargets(advancedPrices);
+                if (purchasePrices && (await shopware.missingReferences('currency', [purchaseCurrency])).length) {
+                    throw new Error('purchase_price_shopware_currency_missing');
+                }
                 return shopware;
             });
         for (const id of targets) {

@@ -33,6 +33,11 @@ assert.deepEqual(independent.filters, [{ key: 'itemHasIds', values: '8' }]);
 assert.ok(independent.missingRequired.includes('stock'));
 assert.ok(independent.manual.some(row => row.reason === 'stock_buffer'));
 assert.ok(independent.manual.some(row => row.reason === 'purchase_prices'));
+assert.deepEqual(independent.mappings.filter(row => row.to.startsWith('purchasePrice')).map(row => row.to),
+    ['purchasePriceGross', 'purchasePriceNet']);
+const incompletePurchase = legacyContent();
+incompletePurchase.mappings.product.fields.find(row => row.key === 'prices_gross').sources = [];
+assert.ok(catalogueMigrationPlan(incompletePurchase, []).manual.some(row => row.reason === 'purchase_price_pair'));
 assert.ok(independent.missingRequired.includes('priceGross'));
 assert.ok(independent.missingRequired.includes('priceNet'));
 assert.throws(() => catalogueMigrationPlan(legacyContent(), [16]), /outside_source/);
@@ -44,7 +49,7 @@ function setup({ data = legacyContent(), targetActive = false, existing = false,
     const source = { id: sourceId, name: 'Previous Shopware catalogue', active: true, templateType: 'PlentymarketsShopwareCore',
         template: 'legacy-template-ref', templateName: 'legacy.example.invalid' };
     const newFields = ['variationId', 'parentVariationId', 'plentyTaxId', 'productNumber', 'name',
-        'description', 'stock', 'priceGross', 'priceNet'];
+        'description', 'stock', 'priceGross', 'priceNet', 'purchasePriceGross', 'purchasePriceNet'];
     const empty = { mappings: { product: { fields: newFields.map(key => ({ key, sources: [], value: null })) } },
         filters: [], customMappings: [] };
     const configuration = { connectionKey: 'fixture', catalogueId: 'prior-id', jobs: { products: false } };

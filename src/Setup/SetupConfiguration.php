@@ -16,7 +16,7 @@ final class SetupConfiguration
     {
         $allowed = ['connectionKey', 'label', 'shopwareUrl', 'transport', 'plentyClientId', 'catalogueId',
             'channelAssignments', 'mappings', 'jobs', 'productOverrides', 'orderImport', 'priceCurrencyId',
-            'dynamicProperties', 'exportCrossSelling', 'priceContexts', 'advancedPrices'];
+            'dynamicProperties', 'exportCrossSelling', 'priceContexts', 'advancedPrices', 'purchasePriceCurrencyId'];
         self::assertKeys($input, $allowed);
         $transport = $input['transport'] ?? 'direct';
         if (!in_array($transport, ['direct', 'lanRelay'], true)) {
@@ -52,12 +52,13 @@ final class SetupConfiguration
         if (array_key_exists('orderImport', $input)) {
             $configuration['orderImport'] = self::orderImport($input['orderImport']);
         }
-        if (isset($input['priceCurrencyId'])) {
-            $currency = $input['priceCurrencyId'];
-            if (!self::isShopwareId($currency)) {
-                throw new InvalidArgumentException('priceCurrencyId');
+        foreach (['priceCurrencyId', 'purchasePriceCurrencyId'] as $field) {
+            if (isset($input[$field])) {
+                if (!self::isShopwareId($input[$field])) {
+                    throw new InvalidArgumentException($field);
+                }
+                $configuration[$field] = $input[$field];
             }
-            $configuration['priceCurrencyId'] = $currency;
         }
         $contexts = self::priceContexts($input['priceContexts'] ?? [], $configuration['channelAssignments']);
         if ($contexts !== []) {

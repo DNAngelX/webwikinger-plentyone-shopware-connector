@@ -104,6 +104,9 @@ class CatalogueService
         if ($advancedPrices) {
             $result['advancedPriceSource'] = 'salesPriceIds';
         }
+        if (!$priceStock && !$imagesOnly && isset($references['purchasePriceCurrencyId'])) {
+            $result['purchasePriceSource'] = 'catalogue';
+        }
         if (!$priceStock && !$imagesOnly && $variantMappings !== []) {
             $result['variantOptionSource'] = 'attributes';
         }
@@ -232,6 +235,9 @@ class CatalogueService
         if ($advancedPrices) {
             $result['advancedPriceSource'] = 'salesPriceIds';
         }
+        if (!$priceStock && !$imagesOnly && isset($references['purchasePriceCurrencyId'])) {
+            $result['purchasePriceSource'] = 'catalogue';
+        }
         if (!$priceStock && !$imagesOnly && $variantMappings !== []) {
             $result['variantOptionSource'] = 'attributes';
         }
@@ -248,7 +254,7 @@ class CatalogueService
 
     private function productReferences(array $configuration): array
     {
-        $references = [];
+        $references = ['purchasePriceCurrencyId' => $configuration['purchasePriceCurrencyId'] ?? null];
         foreach (array_merge(array_column(ProductDetails::REFERENCES, 0), array_values(ProductLinks::SOURCES)) as $kind) {
             $references[$kind] = array_column($configuration['mappings'][$kind] ?? [], 'shopwareId', 'plentyId');
         }

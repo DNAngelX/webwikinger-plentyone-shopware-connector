@@ -62,6 +62,23 @@ same(SetupConfiguration::revision($normalized),
     SetupConfiguration::revision(SetupConfiguration::normalize(array_reverse($draft, true))),
     'Canonical revision stable across reordered keys');
 same($normalized, SetupConfiguration::normalize($normalized), 'Round trip');
+$purchaseCurrency = str_repeat('b', 32);
+same($purchaseCurrency, SetupConfiguration::normalize($draft + ['purchasePriceCurrencyId' => $purchaseCurrency])['purchasePriceCurrencyId'],
+    'Accept an explicit purchase currency');
+rejected(fn () => SetupConfiguration::normalize($draft + ['purchasePriceCurrencyId' => 'EUR']), 'purchasePriceCurrencyId');
+$costRow = ['variationId' => 91, 'productNumber' => 'COST-91', 'name' => 'Fixture cost', 'plentyTaxId' => 1,
+    'priceGross' => '14.00', 'priceNet' => '12.00', 'purchasePriceGross' => '4.20', 'purchasePriceNet' => '3.50', 'stock' => 0];
+$costTaxes = [1 => str_repeat('a', 32)];
+$costReferences = ['purchasePriceCurrencyId' => $purchaseCurrency];
+$cost = ProductPreview::batch([$costRow], $costTaxes, $purchaseCurrency, 'purchase-probe', [], null, $costReferences);
+same([['currencyId' => $purchaseCurrency, 'gross' => 4.2, 'net' => 3.5, 'linked' => false]], $cost['products'][0]['purchasePrices'],
+    'Map purchase prices separately from retail');
+$partialCost = ProductPreview::check(array_diff_key($costRow, ['purchasePriceNet' => true]), $costTaxes, null, $costReferences);
+same(['purchase_price_pair_invalid'], $partialCost['issues'], 'Require both purchase amounts when enabled');
+same('purchase_price_currency_required', ProductPreview::check($costRow, $costTaxes)['purchasePriceIssue'],
+    'Show why costs without a currency are left untouched');
+$retailOnly = ProductPreview::batch([$costRow], [], $purchaseCurrency, 'purchase-probe', [], ['prices' => true, 'stocks' => false], $costReferences);
+same(false, isset($retailOnly['products'][0]['purchasePrices']), 'Keep purchase amounts out of targeted retail updates');
 $emptyProductMappings = $draft + ['mappings' => ['manufacturer' => [], 'deliveryTime' => [], 'unit' => []]];
 same($normalized, SetupConfiguration::normalize($emptyProductMappings), 'Empty product mappings preserve existing draft revisions');
 $manufacturerId = str_repeat('b', 32);

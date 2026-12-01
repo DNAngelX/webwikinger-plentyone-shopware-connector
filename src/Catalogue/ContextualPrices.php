@@ -113,7 +113,8 @@ class ContextualPrices
             $request->referrerId = $context['referrerId'];
             $request->quantity = 1;
             $request->type = 'default';
-            $base = $this->amounts($this->prices->search($request), $context['currency']);
+            $source = $this->prices->search($request);
+            $base = $this->amounts($source, $context['currency']);
             if ($base === null) {
                 continue;
             }
@@ -121,6 +122,13 @@ class ContextualPrices
             $listPrice = $this->amounts($this->prices->search($request), $context['currency']);
             if ($listPrice !== null && ($listPrice['net'] <= $base['net'] || $listPrice['gross'] <= $base['gross'])) {
                 $listPrice = null;
+            }
+            $lowestGross = $source->lowestPrice ?? null;
+            $lowestNet = $source->lowestPriceNet ?? null;
+            if (is_numeric($lowestGross) && is_numeric($lowestNet)
+                && (float)$lowestGross > 0 && (float)$lowestGross <= PHP_FLOAT_MAX
+                && (float)$lowestNet > 0 && (float)$lowestNet <= PHP_FLOAT_MAX) {
+                $base['regulationPrice'] = ['gross' => (float)$lowestGross, 'net' => (float)$lowestNet, 'linked' => false];
             }
 
             return ['currencyId' => $destination] + $base + ['listPrice' => $listPrice];
