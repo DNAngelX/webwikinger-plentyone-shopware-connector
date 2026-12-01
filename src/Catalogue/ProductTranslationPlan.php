@@ -4,6 +4,8 @@
 
 namespace WebwikingerShopware\Catalogue;
 
+use InvalidArgumentException;
+
 final class ProductTranslationPlan
 {
     public const SYSTEM_LANGUAGE = '2fbb5fe2e29a4d70aa5854ce7ce3e20b';
@@ -90,39 +92,15 @@ final class ProductTranslationPlan
                 }
             }
         }
-        $custom = $row['translationCustomFields'] ?? null;
-        if ($custom !== null && $custom !== '') {
-            $custom = is_string($custom) && strlen($custom) <= 16384 ? json_decode($custom) : null;
-            if (!is_object($custom) || !self::validCustom((array)$custom)) {
-                $entry['issues'][] = 'translation_field_invalid:customFields';
-            } elseif ((array)$custom !== []) {
-                $entry['fields']['customFields'] = (array)$custom;
+        try {
+            $custom = ProductCustomFields::values($row['translationCustomFields'] ?? null);
+            if ($custom !== []) {
+                $entry['fields']['customFields'] = $custom;
             }
+        } catch (InvalidArgumentException $exception) {
+            $entry['issues'][] = 'translation_field_invalid:customFields';
         }
         $entry['skipped'] = $entry['fields'] === [] && $entry['issues'] === [] && $seo === null;
-    }
-
-    private static function validCustom(array $fields): bool
-    {
-        if (count($fields) > 50) {
-            return false;
-        }
-        foreach ($fields as $key => $value) {
-            if (!is_string($key) || preg_match('/\A[a-zA-Z][a-zA-Z0-9_]{0,63}\z/', $key) !== 1) {
-                return false;
-            }
-            $values = is_array($value) ? $value : [$value];
-            if (count($values) > 100) {
-                return false;
-            }
-            foreach ($values as $entry) {
-                if ($entry !== null && !is_string($entry) && !is_int($entry) && !is_bool($entry)
-                    && !(is_float($entry) && $entry >= -PHP_FLOAT_MAX && $entry <= PHP_FLOAT_MAX)) {
-                    return false;
-                }
-            }
-        }
-        return true;
     }
 
     private static function excluded(?int $id, array $overrides): bool

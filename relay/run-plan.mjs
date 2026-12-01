@@ -273,7 +273,8 @@ try {
     }
     const referencePlans = provisionReferences ? referenceDataPlans(preview, draft.configuration) : new Map();
     if (apply && (contextual || advanced || purchasePrices || provisionOptions || provisionReferences || (!priceStock && !imagesOnly && (exportCrossSelling
-        || preview.products.some(product => Object.hasOwn(product, 'catalogueAssociations') || Object.hasOwn(product, 'seoUrl')))))) {
+        || preview.products.some(product => product.catalogueAssociations !== undefined || product.seoUrl !== undefined
+            || product.productCustomFields !== undefined))))) {
         guard = true;
         await beforeWrite();
     }
@@ -424,7 +425,7 @@ try {
                         }
                         await referenceWrites.get(target);
                     }
-                    const { catalogueAssociations, dynamicPropertyOptions, crossSelling, attributeOptions, optionProvisioning, seoUrl,
+                    const { catalogueAssociations, dynamicPropertyOptions, crossSelling, attributeOptions, optionProvisioning, seoUrl, productCustomFields,
                         advancedPrices: priceTiers, ...shopwareProduct } = product;
                     if (nativeOptions && mappedIds.has(product.id)) delete shopwareProduct.configuratorSettings;
                     if (dynamicPropertyOptions !== undefined && (!Array.isArray(dynamicPropertyOptions)
@@ -458,6 +459,9 @@ try {
                     if (advanced) {
                         await beforeWrite();
                         await shopware.syncAdvancedPrices(saved, associationScope, priceTiers);
+                    }
+                    if (productCustomFields !== undefined) {
+                        await shopware.syncBaseProductCustomFields(saved, productCustomFields, beforeWrite);
                     }
                     if (catalogueAssociations !== undefined) {
                         if (dynamicPropertyOptions?.length) {

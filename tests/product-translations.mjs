@@ -6,12 +6,14 @@ import { ShopwareAdmin } from '../relay/shopware.mjs';
 const origin = 'https://shop.example.invalid';
 const productId = 'c'.repeat(32);
 const languageId = 'd'.repeat(32);
+const systemLanguageId = '2fbb5fe2e29a4d70aa5854ce7ce3e20b';
 const productNumber = 'WW-TEST';
 const shop = new ShopwareAdmin(origin, 'test-token');
 const originalFetch = globalThis.fetch;
 const guardEvents = [];
 let confirmedNumber = productNumber;
 let result = { productId, languageId, name: 'Old name', metaTitle: 'Manual title', customFields: { manual_marker: 'keep' } };
+let base = { productId, languageId: systemLanguageId, name: 'Base product', customFields: { base_manual: 'keep' } };
 let writes = 0;
 let guard = async () => { guardEvents.push('guard'); };
 const sourceDescription = '<div>Product text<br></div>';
@@ -29,6 +31,7 @@ globalThis.fetch = async (target, options) => {
     }
     if (target === origin + '/api/search/product-translation') {
         const body = JSON.parse(options.body);
+        if (body.filter[1].value === systemLanguageId) return Response.json({ data: [base] });
         assert.deepEqual(body.filter, [{ type: 'equals', field: 'productId', value: productId }, { type: 'equals', field: 'languageId', value: languageId }]);
         return Response.json({ data: result === null ? [] : [result] });
     }
@@ -48,10 +51,16 @@ globalThis.fetch = async (target, options) => {
     assert.equal(entity, 'product_translation');
     assert.equal(guardEvents.pop(), 'guard');
     assert.equal(row.productId, productId);
+    if (row.languageId === systemLanguageId) {
+        assert.deepEqual(row, { productId, languageId: systemLanguageId, customFields: { count: 0, eco: false } });
+        base = { ...base, ...row, customFields: { ...base.customFields, ...row.customFields } };
+        return new Response(null, { status: 204 });
+    }
     assert.equal(row.languageId, languageId);
     assert.equal(row.metaTitle, undefined);
     assert.equal(row.description, sourceDescription);
-    result = { ...result, ...row, description: shopwareDescription };
+    assert.deepEqual(row.customFields, { imported_count: 7, imported_flag: true });
+    result = { ...result, ...row, description: shopwareDescription, customFields: { ...result.customFields, ...row.customFields } };
     writes++;
     return new Response(null, { status: 204 });
 };
@@ -68,7 +77,12 @@ try {
     assert.equal(await shop.syncProductSeo(seoTarget, seoPlan, new Set([salesChannelId]), guard), false);
     await assert.rejects(() => shop.syncProductSeo(seoTarget, seoPlan, new Set(), guard), /product_seo_plan_invalid/);
     assert.equal(seoWrites, 1);
-    await assert.rejects(() => shop.syncProductTranslation({ ...plan, languageId: '2fbb5fe2e29a4d70aa5854ce7ce3e20b' }, guard), /product_translation_plan_invalid/);
+    assert.equal(await shop.syncBaseProductCustomFields({ id: productId, productNumber }, { count: 0, eco: false }, guard), true);
+    assert.equal(await shop.syncBaseProductCustomFields({ id: productId, productNumber }, { count: 0, eco: false }, guard), false);
+    assert.equal(base.name, 'Base product');
+    assert.equal(base.customFields.base_manual, 'keep');
+    assert.deepEqual(result.customFields, { manual_marker: 'keep', imported_count: 7, imported_flag: true });
+    await assert.rejects(() => shop.syncProductTranslation({ ...plan, languageId: systemLanguageId }, guard), /product_translation_plan_invalid/);
     confirmedNumber = 'WRONG-SKU';
     await assert.rejects(() => shop.syncProductTranslation(plan, guard), /translation_product_number_mismatch/);
     confirmedNumber = null;

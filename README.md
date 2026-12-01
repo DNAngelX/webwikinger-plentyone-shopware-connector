@@ -690,6 +690,15 @@ The option requires the Shopware companion and is off on existing drafts.
 The run history, REST route and `catalogue_checkpoint` MCP tool expose the
 chosen export window.
 
+### Export product custom fields
+
+Map `productCustomFields` in the main catalogue to a JSON object with the target
+Shopware field names. The product job updates those fields in the Shopware system
+language. Use strings, numbers, booleans, nulls or lists of those values. Existing
+keys outside the mapping stay in place. Configure Shopware custom field
+definitions and product assignment for fields you want visible in Administration.
+Use the translation catalogue's `translationCustomFields` for other languages.
+
 ### Export product translations
 
 Assign a native catalogue to each additional Shopware language in **Übersetzungskataloge**.

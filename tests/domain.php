@@ -21,6 +21,7 @@ require __DIR__ . '/../src/Setup/SetupConfiguration.php';
 require __DIR__ . '/../src/Setup/DomainChange.php';
 require __DIR__ . '/../src/Media/ImageWork.php';
 require __DIR__ . '/../src/Catalogue/ProductPreview.php';
+require __DIR__ . '/../src/Catalogue/ProductCustomFields.php';
 require __DIR__ . '/../src/Catalogue/ProductSeoPlan.php';
 require __DIR__ . '/../src/Catalogue/ProductTranslationPlan.php';
 require __DIR__ . '/../src/Catalogue/ProductVisibilitySource.php';
@@ -66,6 +67,14 @@ $seoOnly = ProductTranslationPlan::rows([['variationId' => 42, 'productNumber' =
     'seoPath' => 'localized/path', '_seoChannels' => [$seoChannel]]], [], 'fixture');
 same(false, $seoOnly[0]['skipped'], 'A translated SEO path can be exported independently of product texts');
 same(['path' => 'localized/path', 'salesChannelIds' => [$seoChannel]], $seoOnly[0]['seoUrl'], 'Localized SEO plan retains matching channels');
+$customProduct = \WebwikingerShopware\Catalogue\ProductDetails::inspect([
+    'productCustomFields' => '{"fabric":"linen","count":0,"eco":false,"colors":["blue","black"]}',
+], []);
+same(['fabric' => 'linen', 'count' => 0, 'eco' => false, 'colors' => ['blue', 'black']], $customProduct['fields']['productCustomFields'],
+    'Base custom fields preserve typed values including zero and false');
+same(['product_custom_fields_invalid'], \WebwikingerShopware\Catalogue\ProductDetails::inspect([
+    'productCustomFields' => '{"fabric":{"invalid":true}}',
+], [])['issues'], 'Objects nested within base custom fields are rejected');
 
 $draft = [
     'connectionKey' => 'demo',

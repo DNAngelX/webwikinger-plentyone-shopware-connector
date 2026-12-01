@@ -108,6 +108,7 @@ const catalogueIssueLabels = {
     tax_mapping_required: 'Für diesen Steuersatz fehlt die Shopware-Zuordnung.',
     valid_price_required: 'Brutto- oder Nettopreis fehlt oder ist ungültig.',
     product_visibility_source_unavailable: 'Die Märkte der Variante konnten in PlentyONE nicht vollständig gelesen werden.',
+    product_custom_fields_invalid: 'Gib Produktzusatzfelder als JSON-Objekt mit Text, Zahlen, Wahrheitswerten oder Listen dieser Werte an.',
     purchase_price_pair_invalid: 'Gib für den Einkaufspreis sowohl den Brutto- als auch den Nettobetrag an.',
     stock_invalid: 'Der Bestand muss eine ganze Zahl ab null sein.',
     variant_options_required: 'Für diese Variante fehlen die Shopware-Optionen.',

@@ -1235,7 +1235,17 @@ export class ShopwareAdmin {
     }
 
     async syncProductTranslation({ productId, productNumber, languageId, fields }, beforeWrite) {
-        if (!shopwareId.test(productId ?? '') || !shopwareId.test(languageId ?? '') || languageId === systemLanguageId
+        if (languageId === systemLanguageId) throw new Error('product_translation_plan_invalid');
+        return await this.#syncProductTranslation({ productId, productNumber, languageId, fields }, beforeWrite);
+    }
+
+    async syncBaseProductCustomFields({ id, productNumber }, customFields, beforeWrite) {
+        return await this.#syncProductTranslation({ productId: id, productNumber, languageId: systemLanguageId,
+            fields: { customFields } }, beforeWrite);
+    }
+
+    async #syncProductTranslation({ productId, productNumber, languageId, fields }, beforeWrite) {
+        if (!shopwareId.test(productId ?? '') || !shopwareId.test(languageId ?? '')
             || typeof productNumber !== 'string' || productNumber === '' || Buffer.byteLength(productNumber) > 64
             || !validTranslationFields(fields)) throw new Error('product_translation_plan_invalid');
         const product = await this.#request('/api/product/' + productId, { allowNotFound: true });
@@ -1264,10 +1274,8 @@ export class ShopwareAdmin {
             expected = { ...fields, description: sanitized.preview || null };
             if (translationFieldsMatch(current, expected)) return false;
         }
-        const values = { ...fields };
-        if (fields.customFields) values.customFields = { ...current?.customFields, ...fields.customFields };
         await beforeWrite();
-        await this.#upsert('product_translation', { productId, languageId, ...values });
+        await this.#upsert('product_translation', { productId, languageId, ...fields });
         if (!translationFieldsMatch(await read(), expected)) throw new Error('product_translation_write_unconfirmed');
         return true;
     }

@@ -4,6 +4,8 @@
 
 namespace WebwikingerShopware\Catalogue;
 
+use InvalidArgumentException;
+
 final class ProductDetails
 {
     public const GROUPS = [
@@ -16,6 +18,7 @@ final class ProductDetails
                 'metaTitle' => 'Meta-Titel / Meta title',
                 'metaDescription' => 'Meta-Beschreibung / Meta description',
                 'keywords' => 'SEO-Schlagwörter / SEO keywords',
+                'productCustomFields' => 'Produktzusatzfelder (JSON) / Product custom fields (JSON)',
             ],
         ],
         'delivery' => [
@@ -64,6 +67,14 @@ final class ProductDetails
     {
         $fields = [];
         $issues = [];
+        try {
+            $customFields = ProductCustomFields::values($row['productCustomFields'] ?? null);
+            if ($customFields !== []) {
+                $fields['productCustomFields'] = $customFields;
+            }
+        } catch (InvalidArgumentException $exception) {
+            $issues[] = $exception->getMessage();
+        }
         foreach (self::TEXT_LENGTHS as $field => $limit) {
             $raw = $row[$field] ?? null;
             if (self::blank($raw)) {
