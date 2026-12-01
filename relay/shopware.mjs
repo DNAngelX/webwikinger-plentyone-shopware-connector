@@ -75,6 +75,12 @@ function pricesMatch(current, desired) {
         && price.gross === desired.gross && price.net === desired.net && price.linked === desired.linked);
 }
 
+function priceListsMatch(current, expected) {
+    if (!Array.isArray(current) || current.length !== expected.length) return false;
+    const normalize = rows => rows.map(priceRow).sort((a, b) => a.currencyId.localeCompare(b.currencyId));
+    return JSON.stringify(normalize(current)) === JSON.stringify(normalize(expected));
+}
+
 export class ShopwareAdmin {
     #origin;
     #accessToken;
@@ -268,7 +274,9 @@ export class ShopwareAdmin {
 
         await this.#request(path, { method: 'PATCH', data: patch });
         const saved = await read();
-        if ((stock !== undefined && saved.stock !== stock) || (desiredPrice !== null && !pricesMatch(saved.price, desiredPrice))) {
+        if ((stock !== undefined && saved.stock !== stock)
+            || (desiredPrice !== null && !pricesMatch(saved.price, desiredPrice))
+            || (patch.price !== undefined && !priceListsMatch(saved.price, patch.price))) {
             throw new Error('price_stock_write_not_confirmed');
         }
         return { id, productNumber, changed: true };

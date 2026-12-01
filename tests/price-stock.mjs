@@ -22,6 +22,11 @@ globalThis.fetch = async (target, options) => {
         Object.assign(product, requests.at(-1).body);
         return new Response(null, { status: 204 });
     }
+    if (path === '/api/search/product') return Response.json({ data: [product] });
+    if (path === '/api/_action/sync') {
+        Object.assign(product, requests.at(-1).body.webwikinger.payload[0]);
+        return Response.json({});
+    }
     if (path === '/api/product/' + 'd'.repeat(32)) return Response.json({}, { status: 404 });
     throw new Error('unexpected_test_request');
 };
@@ -44,5 +49,9 @@ await assert.rejects(() => shop.updatePriceStock({ id: 'd'.repeat(32), productNu
 product.price = null;
 await assert.rejects(() => shop.updatePriceStock({ id, productNumber, price: euroPrice }), /price_stock_price_inherited/);
 assert.equal(requests.filter(request => request.method === 'PATCH').length, 2);
+const foreignPrice = { currencyId: zloty, net: 39, gross: 45, linked: true };
+product.price = [euroPrice, foreignPrice];
+await shop.upsertProduct({ id, productNumber, name: 'Updated fixture', price: [{ ...euroPrice, gross: 12.5 }] });
+assert.deepEqual(product.price, [{ ...euroPrice, gross: 12.5 }, foreignPrice]);
 
 console.log('Stock and price update only the selected fields, preserve other prices, and skip unchanged writes.');
