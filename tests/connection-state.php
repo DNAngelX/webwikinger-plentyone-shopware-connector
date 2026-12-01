@@ -201,9 +201,11 @@ namespace {
     use WebwikingerShopware\Setup\ConnectionLifecycle;
     use WebwikingerShopware\Setup\DraftRepository;
     use WebwikingerShopware\Jobs\ShipmentOrder;
+    use WebwikingerShopware\Jobs\LegacyOrderJobRepository;
     use WebwikingerShopware\Jobs\LegacyOrderRepository;
     use WebwikingerShopware\Jobs\RunRepository;
     use WebwikingerShopware\Models\LegacyOrderReference;
+    use WebwikingerShopware\Models\LegacyOrderJob;
     use WebwikingerShopware\Models\LegacyProductJob;
     use WebwikingerShopware\Models\LegacySettingsJob;
     use WebwikingerShopware\Models\ImageQueueProduct;
@@ -217,6 +219,7 @@ namespace {
     require __DIR__ . '/../src/Models/ConnectionState.php';
     require __DIR__ . '/../src/Models/ConnectionCleanup.php';
     require __DIR__ . '/../src/Models/LegacyOrderReference.php';
+    require __DIR__ . '/../src/Models/LegacyOrderJob.php';
     require __DIR__ . '/../src/Models/LegacySettingsJob.php';
     require __DIR__ . '/../src/Models/LegacyProductJob.php';
     require __DIR__ . '/../src/Catalogue/LegacyProductCandidates.php';
@@ -225,6 +228,8 @@ namespace {
     require __DIR__ . '/../src/Setup/LegacyProductJobInput.php';
     require __DIR__ . '/../src/Setup/LegacyProductJobRepository.php';
     require __DIR__ . '/../src/Jobs/ShipmentOrder.php';
+    require __DIR__ . '/../src/Jobs/LegacyOrderJobInput.php';
+    require __DIR__ . '/../src/Jobs/LegacyOrderJobRepository.php';
     require __DIR__ . '/../src/Jobs/LegacyOrderRepository.php';
     require __DIR__ . '/../src/Jobs/RunRepository.php';
     require __DIR__ . '/../src/Models/SetupDraft.php';
@@ -296,6 +301,12 @@ namespace {
     $adopted = $orders->adopt($draft->connectionKey, $receipt);
     expect($adopted, $orders->adopt($draft->connectionKey, $receipt), 'Repeating adoption returns the same PlentyONE receipt');
     try {
+        $orders->adopt($draft->connectionKey, $receipt + ['stateVersion' => str_repeat('0', 64)]);
+        throw new RuntimeException('An expired pause version should fail');
+    } catch (RuntimeException $exception) {
+        expect('legacy_order_connection_conflict', $exception->getMessage(), 'Old pause versions cannot write an order receipt');
+    }
+    try {
         $orders->adopt($draft->connectionKey, array_replace($receipt, ['shopwareOrderId' => str_repeat('d', 32)]));
         throw new RuntimeException('An adopted PlentyONE order cannot be assigned to a different Shopware order');
     } catch (RuntimeException $exception) {
@@ -363,7 +374,7 @@ namespace {
     $plan = $cleanup->execute('domain-test', 'plan', [
         'groups' => ['runHistory', 'configuration'], 'expectedStateVersion' => $detached['stateVersion'],
     ])['plan'];
-    expect(['drafts' => 1, 'automation' => 0, 'legacyOrderReferences' => 1, 'legacySettingsJob' => 0, 'legacyProductJob' => 0, 'productMappingSets' => 1,
+    expect(['drafts' => 1, 'automation' => 0, 'legacyOrderReferences' => 1, 'legacySettingsJob' => 0, 'legacyProductJob' => 0, 'legacyOrderJob' => 0, 'productMappingSets' => 1,
         'productMappingBlocks' => 5, 'runs' => 1], $plan['counts'], 'Preview counts records for the selected connection and groups');
     $incorrect = $cleanup->execute('domain-test', 'purge', ['planId' => $plan['id'], 'confirmConnectionKey' => 'other-connection']);
     expect('cleanup_confirmation_required', $incorrect['error'], 'Confirmation is checked against the actual scope');
@@ -710,5 +721,63 @@ namespace {
     expect(1, $purgeProduct['plan']['counts']['legacyProductJob'], 'Cleanup includes the product review');
     $cleanup->execute($productKey, 'purge', ['planId' => $purgeProduct['plan']['id'], 'confirmConnectionKey' => $productKey]);
     expect(null, $products->show($productKey)['job'], 'Cleanup removes the product review');
+
+    $ordersKey = 'legacy-order-job-test';
+    $ordersDraft = $drafts->save(SetupConfiguration::normalize([
+        'connectionKey' => $ordersKey, 'label' => 'Order review', 'plentyClientId' => 123, 'transport' => 'lanRelay',
+        'channelAssignments' => [['shopwareSalesChannelId' => $receipt['salesChannelId'], 'plentyReferrerId' => 7.25]],
+    ]));
+    $activeOrderState = $repo->change($ordersKey, 'active', $ordersDraft, null);
+    $boundOrderState = $lifecycle->find($ordersKey);
+    $boundOrderState->targetIdentity = $receipt['installationId'];
+    $database->save($boundOrderState);
+    $orderJobs = new LegacyOrderJobRepository($database, $drafts, $lifecycle);
+    $goodOrder = str_repeat('5', 32);
+    $blockedOrder = str_repeat('6', 32);
+    $secondOrder = str_repeat('7', 32);
+    $orderPreview = ['requestKey' => str_repeat('4', 32), 'expectedJobId' => null, 'stateVersion' => $activeOrderState['stateVersion'],
+        'salesChannelId' => $receipt['salesChannelId'], 'orderIds' => [$goodOrder, $blockedOrder, $secondOrder]];
+    $orderReport = [
+        ['orderId' => $goodOrder, 'status' => 'verified', 'orderNumber' => 'SHOP-41', 'plentyOrderId' => 41, 'currency' => 'EUR', 'grossMinor' => 1482],
+        ['orderId' => $blockedOrder, 'status' => 'blocked', 'issue' => 'order_legacy_receipt_conflict'],
+        ['orderId' => $secondOrder, 'status' => 'already_referenced', 'orderNumber' => 'SHOP-42', 'plentyOrderId' => 42, 'currency' => 'EUR', 'grossMinor' => 499],
+    ];
+    $orderPreviewJob = $orderJobs->execute($ordersKey, 'preview', $orderPreview)['job'];
+    expect($orderPreviewJob, $orderJobs->execute($ordersKey, 'preview', $orderPreview)['job'], 'Repeating the order review command keeps its job');
+    $orderJobs->execute($ordersKey, 'claim', ['workerKey' => $firstWorker]);
+    $orderFinish = ['jobId' => $orderPreviewJob['id'], 'workerKey' => $firstWorker, 'entries' => $orderReport];
+    expect('reviewed', $orderJobs->execute($ordersKey, 'finish', $orderFinish)['job']['status'], 'An active connection accepts a read-only order review');
+    $orderApply = ['requestKey' => str_repeat('8', 32), 'expectedJobId' => $orderPreviewJob['id'], 'orderIds' => [$goodOrder, $secondOrder]];
+    expect('order_legacy_pause_required', $orderJobs->execute($ordersKey, 'apply', $orderApply)['error'], 'Approval requires a paused connection');
+    $pausedOrderState = $repo->change($ordersKey, 'paused', null, $activeOrderState['stateVersion']);
+    expect('order_legacy_pause_required', $orderJobs->execute($ordersKey, 'apply', $orderApply)['error'], 'Pausing requires a fresh review');
+    $orderPreview = array_replace($orderPreview, ['requestKey' => str_repeat('9', 32), 'stateVersion' => $pausedOrderState['stateVersion'],
+        'expectedJobId' => $orderPreviewJob['id']]);
+    $orderPreviewJob = $orderJobs->execute($ordersKey, 'preview', $orderPreview)['job'];
+    $orderJobs->execute($ordersKey, 'claim', ['workerKey' => $firstWorker]);
+    $orderJobs->execute($ordersKey, 'finish', array_replace($orderFinish, ['jobId' => $orderPreviewJob['id']]));
+    $orderApply['expectedJobId'] = $orderPreviewJob['id'];
+    expect('order_legacy_selection_unverified', $orderJobs->execute($ordersKey, 'apply', array_replace($orderApply, ['orderIds' => [$blockedOrder]]))['error'],
+        'The order queue rejects blocked rows');
+    $orderApplyJob = $orderJobs->execute($ordersKey, 'apply', $orderApply)['job'];
+    $orderJobs->execute($ordersKey, 'claim', ['workerKey' => $firstWorker]);
+    $orderLease = ['jobId' => $orderApplyJob['id'], 'workerKey' => $firstWorker];
+    expect('running', $orderJobs->execute($ordersKey, 'renew', $orderLease)['job']['status'], 'The paused order adoption lease can be renewed');
+    expect('cleanup_work_still_running', $cleanup->execute($ordersKey, 'detach', ['expectedStateVersion' => $pausedOrderState['stateVersion']])['error'],
+        'Cleanup holds the connection while references are being written');
+    $part = [array_replace($orderReport[0], ['status' => 'migrated']), ['orderId' => $secondOrder, 'status' => 'blocked', 'issue' => 'plenty_http_502']];
+    expect('partial', $orderJobs->execute($ordersKey, 'finish', $orderLease + ['entries' => $part])['job']['status'],
+        'A partial order adoption stores individual outcomes');
+    $retryOrder = ['requestKey' => str_repeat('a', 32), 'expectedJobId' => $orderApplyJob['id'], 'orderIds' => [$secondOrder]];
+    $orderRetryJob = $orderJobs->execute($ordersKey, 'apply', $retryOrder)['job'];
+    $orderJobs->execute($ordersKey, 'claim', ['workerKey' => $secondWorker]);
+    $completeOrder = $orderJobs->execute($ordersKey, 'finish', ['jobId' => $orderRetryJob['id'], 'workerKey' => $secondWorker,
+        'entries' => [array_replace($orderReport[2], ['status' => 'migrated'])]])['job'];
+    expect(['migrated', 'migrated'], array_column($completeOrder['result'], 'status'), 'A subset retry preserves previous successful outcomes');
+    $retiredOrder = $cleanup->execute($ordersKey, 'detach', ['expectedStateVersion' => $pausedOrderState['stateVersion']]);
+    $purgeOrder = $cleanup->execute($ordersKey, 'plan', ['groups' => ['configuration'], 'expectedStateVersion' => $retiredOrder['stateVersion']]);
+    expect(1, $purgeOrder['plan']['counts']['legacyOrderJob'], 'Cleanup includes the old order review');
+    $cleanup->execute($ordersKey, 'purge', ['planId' => $purgeOrder['plan']['id'], 'confirmConnectionKey' => $ordersKey]);
+    expect(null, $orderJobs->show($ordersKey)['job'], 'Cleanup removes the old order review');
     echo "Connection cleanup preview, isolation and recovery passed.\n";
 }

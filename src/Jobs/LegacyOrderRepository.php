@@ -38,7 +38,8 @@ class LegacyOrderRepository
             || trim($number) !== $number || preg_match('/[\x00-\x1f\x7f]/', $number) === 1
             || preg_match('/\Aww-sw-[0-9a-f]{32}\z/', $number) === 1
             || !self::hex($receipt['revision'] ?? null, 64) || !self::hex($receipt['installationId'] ?? null, 32)
-            || !self::hex($receipt['shopwareOrderId'] ?? null, 32) || !self::hex($receipt['salesChannelId'] ?? null, 32)) {
+            || !self::hex($receipt['shopwareOrderId'] ?? null, 32) || !self::hex($receipt['salesChannelId'] ?? null, 32)
+            || (array_key_exists('stateVersion', $receipt) && !self::hex($receipt['stateVersion'], 64))) {
             throw new InvalidArgumentException('legacy_order_reference_invalid');
         }
         $owner = $this->lifecycle->beginWrite(ConnectionLifecycle::SHIPMENTS, $key);
@@ -51,7 +52,8 @@ class LegacyOrderRepository
             }
             $connection = $this->lifecycle->find($key);
             if ($connection?->status !== 'paused' || $connection->revision !== $receipt['revision']
-                || $connection->targetIdentity !== $receipt['installationId']) {
+                || $connection->targetIdentity !== $receipt['installationId']
+                || (isset($receipt['stateVersion']) && $connection->stateVersion !== $receipt['stateVersion'])) {
                 throw new RuntimeException('legacy_order_connection_conflict');
             }
             $configuration = $this->drafts->get($connection->revision)?->configuration;

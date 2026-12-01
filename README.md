@@ -1070,6 +1070,24 @@ Pass `nextCursor` as `before` to continue and `limit` to request up to 100 rows.
 An empty result indicates a missing legacy receipt table only when
 `sourceAvailable` is false. The endpoint requires the Shopware `order:read` ACL.
 
+In PlentyONE 0.2.100 and later, open the released connection in Terra and
+choose **Alte Bestellreferenzen übernehmen**. Import the JSON selection from
+Shopware or paste the order IDs and pick the assigned channel. Queue
+**Bestellreferenzen prüfen**. The configured relay returns one result per
+order. Pause the connection and preview again if the initial review ran
+while it was active. Select verified rows and choose **Ausgewählte Referenzen
+übernehmen**. The relay rechecks the subset before registering each reference
+and displays per-order results. You can retry failed rows in the same paused
+state. The work writes connector references only.
+
+The same queue uses `GET /connections/{connectionKey}/legacy-order-review`
+and `POST /connections/{connectionKey}/legacy-order-review/{preview|apply}`
+under the connector REST prefix. Send the latest job's ID as `expectedJobId`
+and the connection's `stateVersion` for preview. Use a unique hexadecimal
+`requestKey` of 32 characters per command and reuse it for retries of that
+command. MCP exposes `legacy_order_job_preview`, `legacy_order_job_status`
+and `legacy_order_job_apply` for the same workflow.
+
 Run `node relay/legacy-orders-review.mjs <connection-key> <sales-channel-id> <shopware-order-id> [...]`
 or use the read-only MCP tool `legacy_orders_preview`. Supply up to 100 order
 UUIDs for one sales channel. Use PlentyONE plugin 0.2.42 and Shopware companion

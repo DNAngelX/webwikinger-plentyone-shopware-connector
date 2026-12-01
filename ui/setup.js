@@ -428,6 +428,9 @@ async function api(path, body) {
         if (typeof data.error === 'string' && Object.hasOwn(window.legacyProductErrors ?? {}, data.error)) {
             throw new Error(window.legacyProductErrors[data.error]);
         }
+        if (typeof data.error === 'string' && Object.hasOwn(window.legacyOrderErrors ?? {}, data.error)) {
+            throw new Error(window.legacyOrderErrors[data.error]);
+        }
         if (data.error === 'product_mapping_set_missing' || data.field === 'product_mapping_set_missing') {
             throw new Error('Diese Produktzuordnungsliste wurde für die Verbindung nicht gefunden.');
         }
@@ -1545,11 +1548,13 @@ function showReport(report, message, saved = false) {
     runsResults.hidden = true;
     if (stateDraft?.revision !== report.revision || !saved) selectedProductMappings.clear();
     stateDraft = runConnection === null ? null : { key: runConnection, revision: report.revision,
+        channelAssignments: report.configuration?.channelAssignments ?? [],
         productMappingSetId: report.configuration?.productMappingSetId,
         productCopyMappingSetId: report.configuration?.productCopyMappingSetId,
         exportMainVariationCopies: report.configuration?.exportMainVariationCopies === true };
     refreshProductMappingSelection();
     connectionState = null;
+    showLegacyOrderConnection(null, stateDraft);
     connectionPanel.hidden = stateDraft === null;
     connectionActivate.hidden = true;
     connectionPause.hidden = true;
@@ -1558,6 +1563,7 @@ function showReport(report, message, saved = false) {
 
 function showConnectionState(state, draft) {
     connectionState = state;
+    showLegacyOrderConnection(state, draft);
     updateDomainControls();
     connectionActivate.hidden = ['detached', 'purged'].includes(state.status)
         || state.status === 'active' && state.revision === draft.revision;
@@ -1594,6 +1600,7 @@ function refreshMaintenanceConnection(key, status) {
     showImageQueueConnection(null);
     showLegacySettingsConnection(null, null);
     showLegacyProductConnection(null, null);
+    showLegacyOrderConnection(null, null);
     form.reset();
     productMappingSearch.value = '';
     resetProductMappingList();

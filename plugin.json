@@ -7,7 +7,7 @@
     "en": "Webwikinger Shopware Connector"
   },
   "description": "Shopware 6 connector for PlentyONE",
-  "version": "0.2.99",
+  "version": "0.2.100",
   "type": "integration",
   "isClosedSource": false,
   "authorIcon": "webwikinger.png",
@@ -32,6 +32,7 @@
     "WebwikingerShopware\\Migrations\\CreateImageQueueTable",
     "WebwikingerShopware\\Migrations\\CreateLegacySettingsJobTable",
     "WebwikingerShopware\\Migrations\\UpdateLegacySettingsJobForReferenceScan",
-    "WebwikingerShopware\\Migrations\\CreateLegacyProductJobTable"
+    "WebwikingerShopware\\Migrations\\CreateLegacyProductJobTable",
+    "WebwikingerShopware\\Migrations\\CreateLegacyOrderJobTable"
   ]
 }

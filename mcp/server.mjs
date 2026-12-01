@@ -826,8 +826,27 @@ server.registerTool("legacy_product_job_apply", {
     annotations: { destructiveHint: false, idempotentHint: true },
 }, ({ connectionKey, ...body }) => call('connections/' + encodeURIComponent(connectionKey) + '/legacy-products/apply', body));
 
+const legacyOrderIds = z.array(shopwareId).min(1).max(100);
+server.registerTool("legacy_order_job_status", {
+    description: "Read a connection's current historical order reference review and adoption results.",
+    inputSchema: { connectionKey: key }, annotations: { readOnlyHint: true },
+}, ({ connectionKey }) => call('connections/' + encodeURIComponent(connectionKey) + '/legacy-order-review'));
+
+server.registerTool("legacy_order_job_preview", {
+    description: "Queue an independently verified historical order reference review. Creates no orders, payments or references.",
+    inputSchema: { connectionKey: key, stateVersion: issueId, salesChannelId: shopwareId, orderIds: legacyOrderIds,
+        requestKey: legacyJobKey, expectedJobId: issueId.nullable() },
+    annotations: { destructiveHint: false, idempotentHint: true },
+}, ({ connectionKey, ...body }) => call('connections/' + encodeURIComponent(connectionKey) + '/legacy-order-review/preview', body));
+
+server.registerTool("legacy_order_job_apply", {
+    description: "Queue a recheck and adoption of the selected existing order references on a paused connection.",
+    inputSchema: { connectionKey: key, orderIds: legacyOrderIds, requestKey: legacyJobKey, expectedJobId: issueId },
+    annotations: { destructiveHint: false, idempotentHint: true },
+}, ({ connectionKey, ...body }) => call('connections/' + encodeURIComponent(connectionKey) + '/legacy-order-review/apply', body));
+
 if (process.env.SHOPWARE_CONNECTOR_URL) {
-    const legacyOrderSelection = { connectionKey: key, salesChannelId: shopwareId, orderIds: z.array(shopwareId).min(1).max(100) };
+    const legacyOrderSelection = { connectionKey: key, salesChannelId: shopwareId, orderIds: legacyOrderIds };
     server.registerTool("legacy_orders_preview", {
         description: "Verify selected historical Shopware orders against their legacy receipts and existing PlentyONE orders. Creates no orders or payments.",
         inputSchema: legacyOrderSelection,

@@ -73,7 +73,13 @@ export async function inspectLegacyOrder(orderId, assignment, clientId, request,
         status: existing?.legacyExternalOrderId ? 'already_referenced' : 'verified' };
 }
 
-export async function reviewLegacyOrders(connectionKey, channel, ids, request, environment, approval) {
+export function legacyOrderReviewId(connectionKey, { stateVersion, revision, targetIdentity }, channel, entries) {
+    const proposals = entries.map(({ orderId, orderNumber, plentyOrderId, currency, grossMinor }) =>
+        ({ orderId, orderNumber, plentyOrderId, currency, grossMinor }));
+    return createHash('sha256').update(JSON.stringify([connectionKey, stateVersion, revision, targetIdentity, channel, proposals])).digest('hex');
+}
+
+export async function reviewLegacyOrders(connectionKey, channel, ids, request, environment, approval, options = {}) {
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(connectionKey ?? '') || !shopwareOrderId.test(channel ?? '')
         || !Array.isArray(ids) || !ids.length || ids.length > 100 || new Set(ids).size !== ids.length
         || ids.some(id => !shopwareOrderId.test(id ?? '')) || (approval !== undefined && !hash.test(approval))) {
@@ -85,17 +91,18 @@ export async function reviewLegacyOrders(connectionKey, channel, ids, request, e
         || !shopwareOrderId.test(state.targetIdentity ?? '') || !['active', 'paused'].includes(state.status)) {
         throw new Error('order_legacy_connection_unverified');
     }
+    if (options.stateVersion !== undefined && options.stateVersion !== state.stateVersion) throw new Error('order_legacy_connection_changed');
     if (approval !== undefined && state.status !== 'paused') throw new Error('order_legacy_pause_required');
     const draft = await request(prefix + 'setup/drafts/' + state.revision);
     const configuration = draft.configuration;
     const assignment = configuration?.channelAssignments?.find(row => row.shopwareSalesChannelId === channel);
     if (draft.revision !== state.revision || configuration?.connectionKey !== connectionKey || !assignment
         || !nativeId(configuration.plentyClientId)) throw new Error('order_legacy_connection_unverified');
-    const options = { allowPrivateHttp: configuration.transport === 'lanRelay' };
-    const target = shopwareOrigin(environment.SHOPWARE_CONNECTOR_URL, options);
+    const transport = { allowPrivateHttp: configuration.transport === 'lanRelay' };
+    const target = shopwareOrigin(environment.SHOPWARE_CONNECTOR_URL, transport);
     if (configuration.shopwareUrl === null ? environment.SHOPWARE_CONNECTOR_CONNECTION_KEY !== connectionKey
         : configuration.shopwareUrl !== target) throw new Error('unexpected_shopware_target');
-    const shop = new ShopwareAdmin(target, await shopwareAccessToken(target, environment, options), options);
+    const shop = new ShopwareAdmin(target, await shopwareAccessToken(target, environment, transport), transport);
     await assertShopwareInstallation(shop, state.targetIdentity);
     const entries = [];
     for (const orderId of ids) {
@@ -106,6 +113,16 @@ export async function reviewLegacyOrders(connectionKey, channel, ids, request, e
             entries.push({ orderId, status: 'blocked', issue });
         }
     }
+    const claims = new Map();
+    for (const entry of entries) {
+        if (entry.status !== 'blocked') claims.set(entry.plentyOrderId, (claims.get(entry.plentyOrderId) ?? 0) + 1);
+    }
+    for (const entry of entries) {
+        if (claims.get(entry.plentyOrderId) > 1) {
+            entry.status = 'blocked';
+            entry.issue = 'order_legacy_duplicate_target';
+        }
+    }
     const guard = async () => {
         const current = await request(statePath);
         if (current.revision !== state.revision || current.targetIdentity !== state.targetIdentity
@@ -114,21 +131,22 @@ export async function reviewLegacyOrders(connectionKey, channel, ids, request, e
         }
     };
     await guard();
-    const proposals = entries.map(({ status, ...entry }) => entry);
     const ready = state.status === 'paused' && !entries.some(row => row.status === 'blocked');
-    const reviewId = ready ? createHash('sha256').update(JSON.stringify([connectionKey, state.stateVersion, state.revision,
-        state.targetIdentity, channel, proposals])).digest('hex') : null;
+    const reviewId = ready ? legacyOrderReviewId(connectionKey, state, channel, entries) : null;
     if (approval !== undefined) {
         if (approval !== reviewId) throw new Error('order_legacy_review_changed');
         const plentySystemId = await orderBackendSystemId(shop, request);
         for (const entry of entries) {
             try {
                 await guard();
+                await options.beforeWrite?.();
                 await shop.adoptLegacyOrder(entry.orderId, channel, configuration.plentyClientId, entry.plentyOrderId, entry.orderNumber, plentySystemId);
                 await guard();
+                await options.beforeWrite?.();
                 const receipt = await request(prefix + 'connections/' + encodeURIComponent(connectionKey) + '/legacy-orders', {
                     revision: state.revision, installationId: state.targetIdentity, salesChannelId: channel,
                     orderNumber: entry.orderNumber, plentyOrderId: entry.plentyOrderId, shopwareOrderId: entry.orderId,
+                    ...(options.stateVersion === undefined ? {} : { stateVersion: state.stateVersion }),
                 });
                 if (receipt?.connectionKey !== connectionKey || receipt.installationId !== state.targetIdentity || receipt.salesChannelId !== channel
                     || receipt.orderNumber !== entry.orderNumber || receipt.plentyOrderId !== entry.plentyOrderId || receipt.shopwareOrderId !== entry.orderId) {

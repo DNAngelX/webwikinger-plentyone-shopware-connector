@@ -17,6 +17,7 @@
   <script src="legacy-product-candidates.js" defer></script>
   <script src="legacy-product-review.js" defer></script>
   <script src="legacy-settings.js" defer></script>
+  <script src="legacy-order-review.js" defer></script>
 </head>
 <body>
   <main>
@@ -416,6 +417,29 @@
           <ul id="domain-missing" hidden></ul>
           <button type="button" id="domain-apply" hidden>Geprüfte Adresse übernehmen</button>
         </details>
+      </section>
+      <section id="legacy-order-review" class="panel catalogue" aria-labelledby="legacy-order-heading" hidden>
+        <h2 id="legacy-order-heading">Alte Bestellreferenzen übernehmen</h2>
+        <p>Wähle vorhandene Shopware-Bestellungen zur Prüfung gegen PlentyONE. Die Übernahme bestätigt Referenzen zu bestehenden Aufträgen.</p>
+        <form id="legacy-order-selection">
+          <div class="fields">
+            <label>Shopware-Verkaufskanal<select name="channel" required></select></label>
+            <label>Prüfauswahl aus Shopware<input name="selectionFile" type="file" accept=".json,application/json"></label>
+            <label>Shopware-Bestell-IDs<textarea name="orders" rows="3" maxlength="4000" required placeholder="Eine ID pro Zeile"></textarea></label>
+          </div>
+          <div class="actions reference-actions">
+            <button type="submit" id="preview-legacy-orders" disabled>Bestellreferenzen prüfen</button>
+            <button type="button" id="refresh-legacy-orders">Prüfstatus laden</button>
+            <button type="button" id="apply-legacy-orders" disabled>Ausgewählte Referenzen übernehmen</button>
+          </div>
+        </form>
+        <p id="legacy-order-status" role="status"></p>
+        <div class="table-scroll" id="legacy-order-results" hidden>
+          <table aria-label="Alte Bestellreferenzen">
+            <thead><tr><th scope="col">Auswahl</th><th scope="col">Shopware-Bestellung</th><th scope="col">PlentyONE-Auftrag</th><th scope="col">Bruttobetrag</th><th scope="col">Prüfergebnis</th></tr></thead>
+            <tbody id="legacy-order-rows"></tbody>
+          </table>
+        </div>
       </section>
       <section id="catalogue" class="panel catalogue" aria-labelledby="catalogue-heading" hidden>
         <h2 id="catalogue-heading">Katalogprüfung</h2>

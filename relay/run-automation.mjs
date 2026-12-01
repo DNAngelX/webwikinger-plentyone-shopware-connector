@@ -8,6 +8,7 @@ import { plentyAccessToken, plentyApi } from './plenty-session.mjs';
 import { automationGuard } from './automation-guard.mjs';
 import { workLegacySettings } from './legacy-settings-job.mjs';
 import { workLegacyProducts } from './legacy-product-job.mjs';
+import { workLegacyOrders } from './legacy-order-job.mjs';
 
 const execute = promisify(execFile);
 const hash = /^[a-f0-9]{64}$/;
@@ -140,14 +141,21 @@ try {
     };
     const health = await request(prefix + 'health');
     const read = plentyApi(origin, token);
-    const legacySettings = health.operations?.includes('legacy.settings-jobs')
-        ? await workLegacySettings(key, request, read, process.env) : null;
-    const legacyProducts = legacySettings === null && health.operations?.includes('legacy.product-jobs')
-        ? await workLegacyProducts(key, request, read, process.env) : null;
-    if (legacySettings !== null || legacyProducts !== null) {
-        console.log(JSON.stringify({ connectionKey: key, ...(legacySettings === null ? { legacyProducts } : { legacySettings }) }));
-        if ((legacySettings ?? legacyProducts).status === 'failed') process.exitCode = 1;
-    } else {
+    const migrations = [
+        ['legacy.settings-jobs', 'legacySettings', workLegacySettings],
+        ['legacy.product-jobs', 'legacyProducts', workLegacyProducts],
+        ['legacy.order-jobs', 'legacyOrders', workLegacyOrders],
+    ];
+    let migration = null;
+    for (const [operation, label, work] of migrations) {
+        if (!health.operations?.includes(operation)) continue;
+        migration = await work(key, request, read, process.env);
+        if (migration === null) continue;
+        console.log(JSON.stringify({ connectionKey: key, [label]: migration }));
+        if (['failed', 'partial'].includes(migration.status)) process.exitCode = 1;
+        break;
+    }
+    if (migration === null) {
         const automation = prefix + 'connections/' + encodeURIComponent(key) + '/automation/';
         const workerKey = randomUUID().replaceAll('-', '');
         const orderWrites = process.env.PLENTY_SCHEDULE_ORDER_WRITES === '1' && Boolean(process.env.PLENTY_ORDER_JOURNAL);

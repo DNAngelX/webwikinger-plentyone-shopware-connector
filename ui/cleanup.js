@@ -34,6 +34,7 @@ const maintenanceLabels = {
     legacyOrderReferences: 'Migrierte Bestellreferenzen',
     legacySettingsJob: 'Prüfauftrag für alte Verbindungseinstellungen',
     legacyProductJob: 'Prüfauftrag für alte Produktzuordnungen',
+    legacyOrderJob: 'Prüfauftrag für alte Bestellreferenzen',
     productMappingSets: 'Produktzuordnungslisten',
     productMappingBlocks: 'Blöcke in Produktzuordnungslisten',
 };

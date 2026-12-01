@@ -23,7 +23,7 @@ h2 { font-size: 1.15rem; margin-bottom: 16px; }
 .panel { min-width: 0; padding: clamp(14px, 2.5vw, 24px); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
 .fields, .checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 label { display: block; font-weight: 550; }
-input:not([type=checkbox]), select { display: block; width: 100%; margin-top: 5px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); font: inherit; }
+input:not([type=checkbox]), select, textarea { display: block; width: 100%; margin-top: 5px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); font: inherit; }
 fieldset { min-width: 0; margin: 18px 0; padding: 12px; border: 1px solid var(--line); border-radius: 6px; }
 details { margin-bottom: 16px; }
 summary { color: var(--accent); }

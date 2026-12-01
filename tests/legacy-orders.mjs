@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { assertNoLegacyOrder, inspectLegacyOrder, reviewLegacyOrders } from '../relay/legacy-orders.mjs';
+import { workLegacyOrders } from '../relay/legacy-order-job.mjs';
 import { readFeedbackOrders } from '../relay/order-feedback-source.mjs';
 import { ShopwareAdmin } from '../relay/shopware.mjs';
 
@@ -149,14 +150,65 @@ test('reviewed adoption resumes a partial write and enables only a feedback path
         assert.equal(shopReceipt, firstReceipt);
         assert.equal(plentyReceipt.plentyOrderId, native.id);
         assert.equal((await review()).reviewId, preview.reviewId);
+
+        const unknown = '4'.repeat(32);
+        const job = { id: '5'.repeat(64), connectionKey, status: 'running', action: 'preview', scope: { ...state },
+            salesChannelId: channelId, orderIds: [id, unknown] };
+        let renewals = 0;
+        let refuseLease = false;
+        let terminal;
+        let workerKey;
+        const queueRequest = async (path, body) => {
+            if (path.endsWith('/claim')) {
+                workerKey = body.workerKey;
+                return { job };
+            }
+            if (path.endsWith('/renew')) {
+                assert.deepEqual(body, { jobId: job.id, workerKey });
+                if (refuseLease) throw new Error('order_legacy_connection_changed');
+                renewals++;
+                return { job };
+            }
+            if (path.endsWith('/finish')) {
+                assert.equal(body.jobId, job.id);
+                assert.equal(body.workerKey, workerKey);
+                terminal = body;
+                const status = body.error ? 'failed' : job.action === 'preview' ? 'reviewed'
+                    : body.entries.some(row => row.status === 'blocked') ? 'partial' : 'applied';
+                return { job: { ...job, status, error: body.error ?? null } };
+            }
+            assert.equal(body.stateVersion, state.stateVersion);
+            assert.equal(renewals, 2);
+            return request(path, body);
+        };
+        const work = () => workLegacyOrders(connectionKey, queueRequest, request, environment);
+        assert.equal((await work()).status, 'reviewed');
+        assert.deepEqual(terminal.entries.map(row => row.status), ['already_referenced', 'blocked']);
+        job.preview = terminal.entries;
+        job.action = 'apply';
+        job.selectedIds = [id];
+        const initialWrites = shopWrites;
+        refuseLease = true;
+        assert.equal((await work()).status, 'partial');
+        assert.equal(terminal.entries[0].issue, 'order_legacy_connection_changed');
+        assert.equal(shopWrites, initialWrites);
+        refuseLease = false;
+        assert.equal((await work()).status, 'applied');
+        assert.equal(terminal.entries[0].status, 'migrated');
+        assert.equal(shopWrites, initialWrites + 1);
+        assert.equal(renewals, 2);
+        state.stateVersion = '6'.repeat(64);
+        assert.equal((await work()).error, 'order_legacy_connection_changed');
+        assert.equal(shopWrites, initialWrites + 1);
+
         state.status = 'active';
         await assert.rejects(() => review(preview.reviewId), /order_legacy_pause_required/);
 
-        const job = { shopwareOrderId: id, salesChannelId: channelId, plentyOrderId: native.id, sourceOrderId: native.id };
+        const feedbackJob = { shopwareOrderId: id, salesChannelId: channelId, plentyOrderId: native.id, sourceOrderId: native.id };
         const fetchNative = async () => native;
         const companion = new ShopwareAdmin(environment.SHOPWARE_CONNECTOR_URL, 'test');
-        assert.equal((await readFeedbackOrders(job, assignment, config, fetchNative, [1], 'test', [], companion)).sale, native);
-        await assert.rejects(() => readFeedbackOrders(job, assignment, config, fetchNative, [1], 'test', [], {
+        assert.equal((await readFeedbackOrders(feedbackJob, assignment, config, fetchNative, [1], 'test', [], companion)).sale, native);
+        await assert.rejects(() => readFeedbackOrders(feedbackJob, assignment, config, fetchNative, [1], 'test', [], {
             orderShipmentReference: async () => ({ ...shopReceipt, legacyExternalOrderId: 'other' }),
         }), /test_source_unverified/);
     } finally {
