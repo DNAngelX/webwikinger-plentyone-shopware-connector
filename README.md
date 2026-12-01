@@ -1013,7 +1013,7 @@ Use `scan: { "kind": "manufacturer" }` in REST or MCP, or
 `--shopware-references=manufacturer` on the CLI. Pass the reported `nextCursor`
 as `scan.after` or `--after=<cursor>` for another page. Use the same scan when
 rechecking the direct CLI or MCP review. This option requires PlentyONE
-0.2.96 and Shopware companion 0.1.40.
+0.2.97 and Shopware companion 0.1.40.
 
 Run `node relay/legacy-settings-review.mjs --list` to find configuration IDs
 with saved assistant data. Run

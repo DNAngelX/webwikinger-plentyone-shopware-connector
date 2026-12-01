@@ -49,9 +49,11 @@
 
     const path = current => '/connections/' + encodeURIComponent(current.key) + '/legacy-settings';
     const pending = job => ['queued', 'running'].includes(job?.status);
-    const selectable = current => current.job?.status === 'reviewed' && current.job.baseRevision === current.revision
-        && (source.value === '' || Number(source.value) === current.job.legacyConnectionId)
-        && (referenceKind.value === '' || referenceKind.value === current.job.scan?.kind);
+    const sameSource = current => (source.value === '' || Number(source.value) === current.job.legacyConnectionId)
+        && referenceKind.value === (current.job.scan?.kind ?? '');
+    const selectable = current => current.job?.status === 'reviewed' && current.job.baseRevision === current.revision && sameSource(current);
+    const nextPage = current => (selectable(current) || (current.job?.status === 'saved'
+        && current.job.draftRevision === current.revision && sameSource(current))) && current.job.report?.shopwareReferences?.nextCursor;
 
     function controls(current) {
         source.disabled = current.busy || pending(current.job);
@@ -61,8 +63,8 @@
         refresh.disabled = current.busy;
         apply.disabled = current.busy || !selectable(current) || current.ids.size === 0 || current.ids.size > 250;
         open.hidden = !current.job?.draftRevision || current.job.draftRevision === current.revision;
-        next.hidden = !selectable(current) || !current.job.report?.shopwareReferences?.nextCursor;
-        next.disabled = current.busy || source.value === '';
+        next.hidden = !nextPage(current);
+        next.disabled = current.busy;
     }
 
     function values(row) {
@@ -77,7 +79,10 @@
 
     function render(current, previousId) {
         const job = current.job;
-        if (previousId !== job?.id) current.ids.clear();
+        if (previousId !== job?.id) {
+            current.ids.clear();
+            referenceKind.value = job?.scan?.kind ?? '';
+        }
         status.textContent = job?.status === 'failed' ? errors[job.error] ?? 'Der Relay konnte die Übernahme nicht abschließen.' : ({
             queued: 'Der Auftrag wartet auf den Shopware-Relay.', running: 'Der Shopware-Relay prüft Quelle und Ziel.',
             reviewed: job ? 'Altverbindung ' + job.legacyConnectionId + ' geprüft. Wähle die Zuordnungen für den neuen Entwurf aus.' : '',
@@ -170,8 +175,8 @@
     source.addEventListener('change', () => { if (view) render(view, view.job?.id); });
     referenceKind.addEventListener('change', () => { if (view) render(view, view.job?.id); });
     refresh.addEventListener('click', () => { const current = view; perform(current, () => api(path(current))); });
-    function queuePreview(current, scan) {
-        perform(current, () => api(path(current) + '/preview', { revision: current.revision, legacyConnectionId: Number(source.value),
+    function queuePreview(current, scan, sourceId = Number(source.value)) {
+        perform(current, () => api(path(current) + '/preview', { revision: current.revision, legacyConnectionId: sourceId,
             requestKey: crypto.randomUUID().replaceAll('-', ''), expectedJobId: current.job?.id ?? null, ...(scan ? { scan } : {}) }));
     }
     form.addEventListener('submit', event => {
@@ -184,7 +189,7 @@
         const current = view;
         if (!current || next.hidden || next.disabled) return;
         const scan = current.job.report.shopwareReferences;
-        queuePreview(current, { kind: scan.kind, after: scan.nextCursor });
+        queuePreview(current, { kind: scan.kind, after: scan.nextCursor }, current.job.legacyConnectionId);
     });
     apply.addEventListener('click', () => {
         const current = view;
