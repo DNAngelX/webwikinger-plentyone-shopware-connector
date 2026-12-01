@@ -17,6 +17,11 @@ export function referenceCategoryImagesMissing(preview, configuration) {
         && preview.referenceData.some(row => row?.kind === 'category' && row.issue === undefined && !Object.hasOwn(row, 'image'));
 }
 
+export function referenceCategoryOrderMissing(preview, configuration) {
+    return configuration.exportCategoryOrder === true && Array.isArray(preview.referenceData)
+        && preview.referenceData.some(row => row?.kind === 'category' && row.issue === undefined && !Object.hasOwn(row, 'position'));
+}
+
 export function referenceDataPlans(preview, configuration) {
     if (preview.referenceDataSource !== 'catalogue' || preview.catalogueId !== configuration.catalogueId
         || !Array.isArray(preview.referenceData)) {
@@ -80,6 +85,8 @@ function validPlan(plan, configuration) {
             && (fields.cmsPageId === undefined || shopwareId.test(fields.cmsPageId))
             && (plan.image === undefined || configuration.exportCategoryImages === true)
             && validCategoryImage(plan.image)
+            && (plan.position === undefined || (configuration.exportCategoryOrder === true
+                && (plan.position === null || (Number.isInteger(plan.position) && plan.position >= -2147483648 && plan.position <= 2147483647))))
             && translations.every(({ language, name, ...content }) => Object.entries(content).every(([key, value]) =>
                 Object.hasOwn(categoryTextLimits, key) && (value === null || (text(value, categoryTextLimits[key]) && !/[\x00\x7f]/.test(value)))));
     }

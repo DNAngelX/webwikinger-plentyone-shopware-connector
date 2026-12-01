@@ -73,6 +73,7 @@ const configuration = z.strictObject({
     exportCrossSelling: z.boolean().optional(),
     exportProductVisibility: z.boolean().optional(),
     exportCategoryImages: z.boolean().optional(),
+    exportCategoryOrder: z.boolean().optional(),
     exportShipments: z.boolean().optional(),
     orderStatusExports: z.partialRecord(orderStatusAction, z.number().positive()).optional(),
     orderDocumentExports: z.array(orderDocumentType).max(4).optional(),

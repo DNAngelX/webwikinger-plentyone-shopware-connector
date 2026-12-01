@@ -23,8 +23,43 @@ final class CatalogueReferenceController
 
     public function __construct(
         private readonly CatalogueReferences $references,
-        private readonly CatalogueCategoryImage $categoryImage
+        private readonly CatalogueCategoryImage $categoryImage,
+        private readonly CatalogueCategoryOrder $categoryOrder
     ) {
+    }
+
+    #[Route(path: '/category/{id}/order', name: 'api.action.webwikinger_plenty.set_category_order', methods: ['PUT'],
+        requirements: ['id' => self::ID], defaults: ['_acl' => ['category:read', 'category:update']])]
+    public function order(string $id, Request $request, Context $context): JsonResponse
+    {
+        if ($context->getVersionId() !== Defaults::LIVE_VERSION) {
+            return new JsonResponse(['error' => 'catalogue_reference_context_invalid'], 409);
+        }
+        $body = json_decode($request->getContent(), true);
+        $scope = $body['scope'] ?? null;
+        $ordered = $body['categoryIds'] ?? null;
+        if (!is_string($scope) || preg_match('/\A[a-f0-9]{64}\z/', $scope) !== 1 || !is_array($ordered)
+            || !array_is_list($ordered) || $ordered === [] || count($ordered) > CatalogueCategoryOrder::MAX_SIBLINGS) {
+            return new JsonResponse(['error' => 'catalogue_reference_input_invalid'], 422);
+        }
+        foreach ($ordered as $child) {
+            if (!is_string($child) || preg_match('/\A' . self::ID . '\z/', $child) !== 1 || $child === $id) {
+                return new JsonResponse(['error' => 'catalogue_reference_input_invalid'], 422);
+            }
+        }
+        if (count(array_unique($ordered)) !== count($ordered)) {
+            return new JsonResponse(['error' => 'catalogue_reference_input_invalid'], 422);
+        }
+        try {
+            $result = $this->categoryOrder->apply($id, $scope, $ordered, $context);
+        } catch (RuntimeException $exception) {
+            if ($exception->getMessage() !== 'catalogue_category_order_unconfirmed') {
+                throw $exception;
+            }
+            $result = ['error' => 'catalogue_category_order_unconfirmed'];
+        }
+
+        return new JsonResponse($result, isset($result['error']) ? 409 : 200);
     }
 
     #[Route(path: '/category/{id}/image', name: 'api.action.webwikinger_plenty.get_category_image', methods: ['GET'],

@@ -101,7 +101,7 @@ descriptions, SEO metadata, and parent relationships. Add
 `shopwareCategoryCmsPageId` or enter the layout ID under **Shopware-Erlebniswelt
 für Katalogkategorien** to assign an existing shop or category page layout to the
 managed categories. An empty layout setting leaves the current layout in
-Shopware. Category ordering is managed in Shopware.
+Shopware.
 The localized content and layout require PlentyONE 0.2.46 and companion 0.1.24.
 
 Enable **Kategoriebilder im Stammdatenlauf übertragen** or set
@@ -114,6 +114,16 @@ The relay reuses matching media, retains manually assigned images and clears
 only its own category link when a source image is removed. Media files are
 retained for other Shopware assignments. This requires PlentyONE 0.2.47 and
 companion 0.1.25.
+
+Enable **Kategoriesortierung aus PlentyONE übernehmen** or set
+`exportCategoryOrder` to sort connector-managed siblings after the
+reference-data job reads all catalogue pages. Equal positions are ordered by
+PlentyONE category ID. A valid Shopware chain keeps the manual categories in
+their existing slots. When new categories break the chain, the connector can
+rebuild it if the relative order of the other siblings is clear. It then
+places the managed siblings after those categories. In either case it updates
+the predecessor links needed for navigation. This requires PlentyONE 0.2.48
+and companion 0.1.26.
 
 Enable **Sichtbarkeit in Shopware** in the connection or set
 `exportProductVisibility` through REST or MCP to publish products in mapped

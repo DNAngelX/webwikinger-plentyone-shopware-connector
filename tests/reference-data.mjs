@@ -2,8 +2,9 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { referenceCategoryImagesMissing, referenceDataPlans, referenceLayoutMissing, referencesForProduct } from '../relay/reference-data.mjs';
+import { referenceCategoryImagesMissing, referenceCategoryOrderMissing, referenceDataPlans, referenceLayoutMissing, referencesForProduct } from '../relay/reference-data.mjs';
 import { syncCategoryImage } from '../relay/category-image.mjs';
+import { CategoryOrderPlans } from '../relay/category-order.mjs';
 import { ShopwareAdmin } from '../relay/shopware.mjs';
 
 const config = { catalogueId: 'native', mappings: { unit: [{ plentyId: '7', shopwareId: 'c'.repeat(32) }] } };
@@ -68,6 +69,29 @@ test('category image plans distinguish missing metadata from an absent image', (
     assert.equal(referenceDataPlans(preview([{ ...plan, image: null }]), configuration).get(plan.shopwareId).image, null);
     assert.throws(() => referenceDataPlans(preview([{ ...plan, image: { path: 'category/../image.png' } }]), configuration),
         /catalogue_reference_plan_invalid/);
+});
+
+test('category positions reconcile across pages without sorting stale sibling groups', () => {
+    const root = 'b'.repeat(32);
+    const target = 'c'.repeat(32);
+    const other = 'd'.repeat(32);
+    const configuration = { ...config, shopwareCategoryRootId: root, exportCategoryOrder: true };
+    const plan = { kind: 'category', plentyId: 23, shopwareId: target, name: 'Root branch',
+        fields: { parentId: root }, translations: [], position: 0 };
+    assert.equal(referenceCategoryOrderMissing(preview([{ ...plan, position: null }]), configuration), false);
+    const { position, ...withoutPosition } = plan;
+    assert.equal(referenceCategoryOrderMissing(preview([withoutPosition]), configuration), true);
+    assert.throws(() => referenceDataPlans(preview([{ ...plan, position: 1.5 }]), configuration), /catalogue_reference_plan_invalid/);
+    assert.equal(referenceDataPlans(preview([plan]), configuration).get(target).position, 0);
+    const orders = new CategoryOrderPlans();
+    const second = { ...plan, plentyId: 20, shopwareId: other };
+    orders.observe(plan);
+    orders.observe(second);
+    orders.observe(plan);
+    assert.deepEqual([...orders.groups(new Map())], [{ parentId: root, categories: [second, plan], issue: null }]);
+    assert.equal([...orders.groups(new Map([[target, 'shopware_http_503']]))][0].issue, 'catalogue_category_order_membership_changed');
+    orders.observe({ ...plan, position: 3 });
+    assert.equal([...orders.groups(new Map())][0].issue, 'catalogue_category_order_source_changed');
 });
 
 test('category image sync skips manual targets and validates all image reads before a guarded assignment', async () => {

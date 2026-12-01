@@ -773,6 +773,20 @@ export class ShopwareAdmin {
         return result;
     }
 
+    async syncCategoryOrder(id, scope, categoryIds) {
+        if (!shopwareId.test(id ?? '') || !/^[a-f0-9]{64}$/.test(scope ?? '') || !Array.isArray(categoryIds) || categoryIds.length < 1
+            || categoryIds.length > 5000 || categoryIds.some(child => !shopwareId.test(child ?? '') || child === id)
+            || new Set(categoryIds).size !== categoryIds.length) throw new Error('catalogue_category_order_input_invalid');
+        const result = await this.#request('/api/_action/webwikinger-plenty/v1/catalogue-references/category/' + id + '/order', {
+            method: 'PUT', data: { scope, categoryIds },
+        });
+        if (result?.id !== id || result.scope !== scope || result.confirmed !== categoryIds.length
+            || !Number.isSafeInteger(result.changed) || result.changed < 0 || result.changed > 5000) {
+            throw new Error('catalogue_category_order_unconfirmed');
+        }
+        return result;
+    }
+
     async ensureCategoryMedia(id, scope, bytes, extension, folder, beforeWrite) {
         if (!shopwareId.test(id ?? '') || !/^[a-f0-9]{64}$/.test(scope ?? '')
             || !Buffer.isBuffer(bytes) || bytes.length < 1 || bytes.length > 12_000_000

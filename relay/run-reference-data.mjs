@@ -3,9 +3,10 @@
 import { randomUUID } from 'node:crypto';
 import { automationGuard } from './automation-guard.mjs';
 import { syncCategoryImage } from './category-image.mjs';
+import { CategoryOrderPlans } from './category-order.mjs';
 import { catalogueOwnershipScope } from './cross-selling.mjs';
 import { plentyAccessToken } from './plenty-session.mjs';
-import { referenceCategoryImagesMissing, referenceDataPlans, referenceLayoutMissing } from './reference-data.mjs';
+import { referenceCategoryImagesMissing, referenceCategoryOrderMissing, referenceDataPlans, referenceLayoutMissing } from './reference-data.mjs';
 import { ShopwareAdmin, assertShopwareInstallation, shopwareAccessToken, shopwareOrigin } from './shopware.mjs';
 
 const prefix = 'webwikinger-shopware/v1/';
@@ -30,7 +31,18 @@ async function runReferences(request, origin, key, state, config, draftPath) {
     const scope = catalogueOwnershipScope(origin.origin, key);
     const counts = { scanned: 0, valid: 0, confirmed: 0, failed: 0, imagesWaiting: 0, imagesConfirmed: 0, imagesFailed: 0 };
     const referenceFailures = [];
+    const failedCategories = new Set();
     const seen = new Map();
+    const ordering = config.exportCategoryOrder ? new CategoryOrderPlans() : null;
+    const recordFailure = (plan, code, wasConfirmed = false) => {
+        if (plan.kind === 'category') {
+            if (failedCategories.has(plan.shopwareId)) return;
+            failedCategories.add(plan.shopwareId);
+        }
+        counts.failed++;
+        if (wasConfirmed) counts.confirmed--;
+        if (referenceFailures.length < failureLimit) referenceFailures.push({ kind: plan.kind, plentyId: plan.plentyId, code });
+    };
     const startedAt = Math.floor(Date.now() / 1000);
     let interruption = null;
     let page = 1;
@@ -42,8 +54,13 @@ async function runReferences(request, origin, key, state, config, draftPath) {
             for (let attempt = 0; ; attempt++) {
                 preview = await request(draftPath + '/reference-data-preview?page=' + page);
                 const imagesMissing = referenceCategoryImagesMissing(preview, config);
-                if (!imagesMissing && !referenceLayoutMissing(preview, config)) break;
-                if (attempt === 2) throw new Error(imagesMissing ? 'category_image_source_unavailable' : 'catalogue_category_layout_source_unavailable');
+                const orderMissing = referenceCategoryOrderMissing(preview, config);
+                if (!imagesMissing && !orderMissing && !referenceLayoutMissing(preview, config)) break;
+                if (attempt === 2) {
+                    if (imagesMissing) throw new Error('category_image_source_unavailable');
+                    if (orderMissing) throw new Error('catalogue_category_order_source_unavailable');
+                    throw new Error('catalogue_category_layout_source_unavailable');
+                }
                 await new Promise(resolve => setTimeout(resolve, 750 * (attempt + 1)));
             }
             if (preview.page !== page || (preview.nextPage !== null && (preview.nextPage !== page + 1 || page >= 10000))) {
@@ -51,6 +68,7 @@ async function runReferences(request, origin, key, state, config, draftPath) {
             }
             const plans = referenceDataPlans(preview, config);
             for (const [id, plan] of plans) {
+                ordering?.observe(plan);
                 if (seen.has(id)) continue;
                 let issue = plan.issue;
                 if (!issue && plan.kind === 'category' && seen.get(plan.fields.parentId)) {
@@ -79,12 +97,25 @@ async function runReferences(request, origin, key, state, config, draftPath) {
                 }
                 counts.scanned++;
                 counts.valid++;
-                if (issue) {
-                    counts.failed++;
-                    if (referenceFailures.length < failureLimit) referenceFailures.push({ kind: plan.kind, plentyId: plan.plentyId, code: issue });
-                } else counts.confirmed++;
+                if (issue) recordFailure(plan, issue);
+                else counts.confirmed++;
             }
             page = preview.nextPage;
+        }
+        for (const group of ordering?.groups(seen) ?? []) {
+            let issue = group.issue;
+            if (!issue) {
+                try {
+                    await guard();
+                    await client.syncCategoryOrder(group.parentId, scope, group.categories.map(row => row.shopwareId));
+                } catch (error) {
+                    issue = safeError(error);
+                    if (/^(connection_revision_|automation_)/.test(issue)) throw error;
+                }
+            }
+            if (issue) {
+                for (const plan of group.categories) recordFailure(plan, issue, true);
+            }
         }
     } catch (error) {
         interruption = safeError(error);

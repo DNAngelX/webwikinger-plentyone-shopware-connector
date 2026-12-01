@@ -75,6 +75,7 @@ const warningLabels = {
     payment_export_order_job_required: 'Aktiviere für den Zahlungsstatusabgleich den Job Bestellungen.',
     price_currency_required: 'Für den Preisabgleich fehlt die Shopware-Währungs-ID.',
     category_image_setup_required: 'Aktiviere Stammdaten und hinterlege eine Shopware-Oberkategorie für Kategoriebilder.',
+    category_order_setup_required: 'Aktiviere Stammdaten und hinterlege eine Shopware-Oberkategorie für die Kategoriesortierung.',
 };
 const catalogueIssueLabels = {
     variation_id_required: 'Varianten-ID fehlt in der Katalogzuordnung.',
@@ -818,6 +819,7 @@ function configuration() {
         ...(fields.has('exportCrossSelling') ? { exportCrossSelling: true } : {}),
         ...(fields.has('exportProductVisibility') ? { exportProductVisibility: true } : {}),
         ...(fields.has('exportCategoryImages') ? { exportCategoryImages: true } : {}),
+        ...(fields.has('exportCategoryOrder') ? { exportCategoryOrder: true } : {}),
         ...(fields.has('exportShipments') ? { exportShipments: true } : {}),
         ...(Object.keys(orderStatusExports).length ? { orderStatusExports } : {}),
         ...(orderDocumentExports.length ? { orderDocumentExports } : {}),
@@ -961,6 +963,7 @@ async function openDraft(revision) {
         form.elements.namedItem('exportCrossSelling').checked = config.exportCrossSelling === true;
         form.elements.namedItem('exportProductVisibility').checked = config.exportProductVisibility === true;
         form.elements.namedItem('exportCategoryImages').checked = config.exportCategoryImages === true;
+        form.elements.namedItem('exportCategoryOrder').checked = config.exportCategoryOrder === true;
         form.elements.namedItem('exportShipments').checked = config.exportShipments === true;
         for (const input of form.querySelectorAll('input[name^=orderStatus_]')) {
             input.value = config.orderStatusExports?.[input.name.slice('orderStatus_'.length)] ?? '';
@@ -1242,6 +1245,11 @@ function referenceFailureMessage(code) {
     if (code.startsWith('plenty_image_http_')) return 'Das Kategoriebild konnte von PlentyONE nicht geladen werden.';
     if (code.startsWith('image_file_')) return 'Prüfe das Dateiformat und die Größe des Kategoriebilds.';
     if (code.endsWith(':catalogue_category_image_changed')) return 'Die Bildzuordnung wurde während des Laufs geändert. Wiederhole den Stammdatenlauf.';
+    if (code.endsWith('catalogue_category_order_ambiguous')) return 'Die bestehende Reihenfolge der übrigen Shopware-Kategorien ist mehrdeutig. Prüfe den Kategoriebaum.';
+    if (code.endsWith('catalogue_category_order_source_changed')) return 'Position oder Elternkategorie haben sich während des Laufs geändert. Wiederhole den Stammdatenlauf.';
+    if (code.endsWith('catalogue_category_order_position_missing')) return 'Für mindestens eine Kategorie fehlt die Position in PlentyONE.';
+    if (code.endsWith('catalogue_category_order_membership_changed')) return 'Die Geschwister unter dieser Shopware-Oberkategorie wurden noch nicht vollständig bestätigt.';
+    if (code.endsWith('catalogue_category_order_limit')) return 'Die Oberkategorie enthält mehr als 5.000 Kategorien.';
     if (code.endsWith(':catalogue_reference_manual_conflict')) return 'Die Ziel-ID gehört in Shopware zu einem manuell gepflegten Datensatz.';
     if (code.endsWith(':catalogue_reference_scope_conflict')) return 'Eine andere Verbindung verwaltet die Ziel-ID in Shopware.';
     if (code.includes('catalogue_reference_unconfirmed')) return 'Shopware hat die aktualisierten Stammdaten nicht bestätigt.';

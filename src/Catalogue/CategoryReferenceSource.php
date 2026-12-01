@@ -13,7 +13,7 @@ class CategoryReferenceSource
     {
     }
 
-    public function plan(array $ids, array $manual, string $root, int $clientId, string $sourceKey, ?string $cmsPageId, bool $images): array
+    public function plan(array $ids, array $manual, string $root, int $clientId, string $sourceKey, ?string $cmsPageId, bool $images, bool $order): array
     {
         $entries = [];
         $references = $manual;
@@ -47,6 +47,9 @@ class CategoryReferenceSource
                 if ($images) {
                     $entries[$sourceId]['image'] = $source['image'];
                 }
+                if ($order) {
+                    $entries[$sourceId]['position'] = $source['position'];
+                }
                 $parentId = $entry['shopwareId'];
                 $references[$sourceId] = $parentId;
             }
@@ -64,11 +67,17 @@ class CategoryReferenceSource
                 }
                 $translations = [];
                 $images = [];
+                $positions = [];
                 foreach ($row->details as $detail) {
                     $name = trim($detail->name ?? '');
                     if ($detail->plentyId === $clientId && preg_match('/\A[a-z]{2}\z/', $detail->lang ?? '') === 1
                         && $name !== '' && strlen($name) <= 255 && preg_match('/[\x00\x7f]/', $name) === 0) {
                         $translations[$detail->lang] = ['language' => $detail->lang, 'name' => $name] + self::content($detail);
+                        $position = filter_var($detail->position ?? null, FILTER_VALIDATE_INT,
+                            ['options' => ['min_range' => -2147483648, 'max_range' => 2147483647]]);
+                        if ($position !== false) {
+                            $positions[$detail->lang] = $position;
+                        }
                         $image = self::image($detail->imagePath ?? null, $detail->image ?? null, $detail->previewUrl ?? null);
                         if ($image !== null) {
                             $images[$detail->lang] = $image;
@@ -80,6 +89,7 @@ class CategoryReferenceSource
                 }
                 ksort($translations, SORT_STRING);
                 ksort($images, SORT_STRING);
+                ksort($positions, SORT_STRING);
                 $primary = $translations['de'] ?? $translations['en'] ?? array_values($translations)[0];
                 $parent = filter_var($row->parentCategoryId, FILTER_VALIDATE_INT);
                 if ($row->parentCategoryId !== null && ($parent === false || $parent < 1)) {
@@ -91,6 +101,7 @@ class CategoryReferenceSource
 
                 return ['parent' => $row->parentCategoryId === null ? null : $parent,
                     'name' => $primary['name'], 'translations' => array_values($translations),
+                    'position' => $positions['de'] ?? $positions['en'] ?? (array_values($positions)[0] ?? null),
                     'image' => $selectedImages['de'] ?? $selectedImages['en'] ?? (array_values($selectedImages)[0] ?? null)];
             }
         } catch (Throwable $exception) {

@@ -11,7 +11,12 @@
         <service id="Webwikinger\Plenty\Catalogue\CatalogueReferenceController" public="true">
             <argument type="service" id="Webwikinger\Plenty\Catalogue\CatalogueReferences"/>
             <argument type="service" id="Webwikinger\Plenty\Catalogue\CatalogueCategoryImage"/>
+            <argument type="service" id="Webwikinger\Plenty\Catalogue\CatalogueCategoryOrder"/>
             <tag name="controller.service_arguments"/>
+        </service>
+        <service id="Webwikinger\Plenty\Catalogue\CatalogueCategoryOrder">
+            <argument type="service" id="Doctrine\DBAL\Connection"/>
+            <argument type="service" id="Shopware\Core\Framework\DataAbstractionLayer\DefinitionInstanceRegistry"/>
         </service>
         <service id="Webwikinger\Plenty\Catalogue\CatalogueCategoryImage">
             <argument type="service" id="Doctrine\DBAL\Connection"/>
