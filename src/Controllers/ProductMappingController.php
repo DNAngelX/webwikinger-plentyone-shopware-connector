@@ -13,6 +13,7 @@ use Throwable;
 use WebwikingerShopware\Setup\Administrator;
 use WebwikingerShopware\Setup\CoreAccountApi;
 use WebwikingerShopware\Setup\DraftRepository;
+use WebwikingerShopware\Setup\ProductCopyMappingEdit;
 use WebwikingerShopware\Setup\ProductMappingRemoval;
 use WebwikingerShopware\Setup\ProductMappingRepository;
 
@@ -194,6 +195,22 @@ class ProductMappingController extends Controller
         }
     }
 
+    public function copyEdit(string $revision, string $action, Request $request, Response $response, ProductCopyMappingEdit $edit)
+    {
+        try {
+            $configuration = $this->configuration($revision, $request);
+            $input = json_decode($request->getContent(), true);
+            if (!is_array($input)) {
+                throw new InvalidArgumentException('product_copy_mapping_edit_invalid');
+            }
+
+            return $response->json($action === 'apply' ? $edit->apply($revision, $configuration, $input)
+                : $edit->preview($revision, $configuration, $input));
+        } catch (Throwable $exception) {
+            return $this->failure($response, $exception);
+        }
+    }
+
     private function configuration(string $revision, Request $request): array
     {
         if (!$this->administrator->allows($request)) {
@@ -219,7 +236,8 @@ class ProductMappingController extends Controller
         if ($exception instanceof InvalidArgumentException) {
             return $response->json(['error' => $code], 422);
         }
-        if (in_array($code, ['connection_update_in_progress', 'connection_key_mismatch', 'connection_detached', 'product_mapping_removal_stale'], true)) {
+        if (in_array($code, ['connection_update_in_progress', 'connection_key_mismatch', 'connection_detached',
+            'product_mapping_removal_stale', 'product_copy_mapping_edit_stale'], true)) {
             return $response->json(['error' => $code], 409);
         }
         if ($code === 'product_mapping_sku_unavailable') {

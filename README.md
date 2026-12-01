@@ -1087,6 +1087,11 @@ copy pair. In **Variantenkopie**, it clears only the explicit copy assignments
 and keeps the parent mappings. The preview shows which assignments are affected.
 Releasing that draft restores default mapping for those roles, which can create
 new Shopware products or copies.
+Choose **Variantenkopie zuordnen** to add an existing Shopware product as a
+copy, or **Im Entwurf bearbeiten** in its row to change the target. Save the
+draft with copy export enabled and an explicit parent assignment first.
+The preview shows the parent, old copy and new copy. The product worker
+checks the selected target against the expected Shopware parent and SKU.
 For the other mapping grids, filter by either ID and select the visible rows
 with the header checkbox. The resulting edits take effect when the draft is saved
 and released.
@@ -1100,6 +1105,8 @@ the REST lookup or `role: "copy"` to the MCP tool to look up a sellable copy.
 Choose **PlentyONE-SKU** in the grid, or send `sku` in REST or MCP, to search
 the saved draft by its exact PlentyONE variation number. The lookup resolves
 the effective assignment, including an individual override or exclusion.
+Use the REST `product-copy-mapping` preview and apply routes, or the MCP tools
+`product_copy_mapping_preview` and `product_copy_mapping_save`, to edit a copy.
 Use the REST removal preview and confirmation routes or the MCP tools
 `product_mapping_preview_removal` and `product_mapping_remove_from_draft`
 to save the same change. Pass `role: "copy"` to both calls to keep the parent.

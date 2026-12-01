@@ -182,6 +182,7 @@
               <p id="product-mapping-status" role="status"></p>
               <div class="actions reference-actions">
                 <button type="button" id="preview-product-mapping-removal" disabled>Entfernen prüfen</button>
+                <button type="button" id="add-product-copy-mapping" hidden>Variantenkopie zuordnen</button>
                 <span id="product-mapping-selection-status" role="status"></span>
               </div>
               <div class="table-scroll" id="product-mapping-results" hidden>
@@ -485,6 +486,28 @@
       <button type="button" id="cancel-product-mapping-removal" autofocus>Abbrechen</button>
       <button type="button" id="save-product-mapping-removal">Als Entwurf speichern</button>
     </div>
+  </dialog>
+  <dialog id="product-copy-mapping-edit" class="product-mapping-removal" aria-labelledby="product-copy-mapping-title">
+    <h2 id="product-copy-mapping-title">Variantenkopie zuordnen</h2>
+    <form id="product-copy-mapping-form">
+      <label>PlentyONE-Varianten-ID<input name="variationId" type="number" min="1" max="2147483647" step="1" required></label>
+      <label>Shopware-Produkt-ID der Kopie<input name="shopwareId" maxlength="32" pattern="[0-9a-f]{32}" spellcheck="false" required></label>
+      <div id="product-copy-mapping-review" class="table-scroll" hidden>
+        <table aria-label="Vorschau der Variantenkopie">
+          <tbody>
+            <tr><th scope="row">Hauptartikel in Shopware</th><td id="product-copy-mapping-parent"></td></tr>
+            <tr><th scope="row">Bisherige Kopie in Shopware</th><td id="product-copy-mapping-previous"></td></tr>
+            <tr><th scope="row">Neue Kopie in Shopware</th><td id="product-copy-mapping-target"></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p id="product-copy-mapping-status" role="status"></p>
+      <div class="actions">
+        <button type="button" id="cancel-product-copy-mapping">Abbrechen</button>
+        <button type="submit" id="preview-product-copy-mapping">Zuordnung prüfen</button>
+        <button type="button" id="save-product-copy-mapping" disabled>Als Entwurf speichern</button>
+      </div>
+    </form>
   </dialog>
 </body>
 </html>

@@ -48,20 +48,9 @@ class ProductMappingRepository
             }
         }
         usort($normalized, static fn (array $a, array $b): int => self::compare($a[$sort], $b[$sort]));
-        $blockId = self::digest([$key, $sort, $normalized]);
         $owner = $this->lifecycle->beginWrite(ConnectionLifecycle::PRODUCT_MAPPINGS, $key);
         try {
-            if ($this->blocks($key, [$blockId]) === []) {
-                $block = pluginApp(ProductMappingBlock::class);
-                $block->blockId = $blockId;
-                $block->connectionKey = $key;
-                $block->sort = $sort;
-                $block->entries = $normalized;
-                if (!$this->lifecycle->holds($key, [ConnectionLifecycle::PRODUCT_MAPPINGS], $owner)
-                    || !$this->database->save($block) instanceof ProductMappingBlock) {
-                    throw new RuntimeException('product_mapping_save_failed');
-                }
-            }
+            $blockId = $this->saveBlock($key, $sort, $normalized, $owner);
         } finally {
             $this->lifecycle->release($key, [ConnectionLifecycle::PRODUCT_MAPPINGS], $owner);
         }
@@ -155,6 +144,63 @@ class ProductMappingRepository
 
         return array_column($this->lookup($configuration['connectionKey'], $configuration['productCopyMappingSetId'],
             'variationId', $variationIds), 'shopwareId', 'variationId');
+    }
+
+    public function inspectCopyTarget(array $configuration, int $variationId, string $target): array
+    {
+        if ($variationId < 1 || $variationId > 2147483647 || !self::isProductId($target)
+            || !($configuration['exportMainVariationCopies'] ?? false)) {
+            throw new InvalidArgumentException('product_copy_mapping_edit_invalid');
+        }
+        $parent = $this->resolve($configuration, [$variationId])[$variationId] ?? null;
+        if ($parent === null) {
+            throw new InvalidArgumentException('product_copy_mapping_parent_required');
+        }
+        $key = $configuration['connectionKey'];
+        if (in_array($target, array_column($configuration['productOverrides'] ?? [], 'shopwareId'), true)
+            || (isset($configuration['productMappingSetId'])
+                && $this->lookup($key, $configuration['productMappingSetId'], 'shopwareId', [$target]) !== [])) {
+            throw new InvalidArgumentException('product_copy_mapping_target_conflict');
+        }
+        $previous = null;
+        if (isset($configuration['productCopyMappingSetId'])) {
+            $set = $this->get($key, $configuration['productCopyMappingSetId']);
+            $taken = $this->entries($set, 'shopwareId', [$target])[0] ?? null;
+            if ($taken !== null && $taken['variationId'] !== $variationId) {
+                throw new InvalidArgumentException('product_copy_mapping_target_conflict');
+            }
+            $previous = $this->entries($set, 'variationId', [$variationId])[0]['shopwareId'] ?? null;
+            if ($previous === null && $set->count >= self::BLOCK_SIZE * self::SET_BLOCK_LIMIT) {
+                throw new InvalidArgumentException('product_copy_mapping_capacity');
+            }
+        }
+
+        return ['variationId' => $variationId, 'parentShopwareId' => $parent, 'previousShopwareId' => $previous, 'shopwareId' => $target];
+    }
+
+    public function withCopyTarget(array $configuration, int $variationId, string $target): string
+    {
+        $change = $this->inspectCopyTarget($configuration, $variationId, $target);
+        $key = $configuration['connectionKey'];
+        $previous = $change['previousShopwareId'];
+        if ($previous === $target) {
+            return $configuration['productCopyMappingSetId'];
+        }
+        $set = isset($configuration['productCopyMappingSetId']) ? $this->get($key, $configuration['productCopyMappingSetId']) : null;
+        $row = ['variationId' => $variationId, 'shopwareId' => $target];
+        $owner = $this->lifecycle->beginWrite(ConnectionLifecycle::PRODUCT_MAPPINGS, $key);
+        try {
+            $variations = $this->replaceInIndex($key, $set?->variationBlocks ?? [], 'variationId', $previous === null ? null : $variationId, $row, $owner);
+            $products = $this->replaceInIndex($key, $set?->productBlocks ?? [], 'shopwareId', $previous, $row, $owner);
+            $newId = self::digest([$key, array_column($variations, 'id'), array_column($products, 'id')]);
+            if ($this->find($key, $newId) === null) {
+                $this->saveSet($key, $newId, ($set?->count ?? 0) + ($previous === null ? 1 : 0), $variations, $products, $owner);
+            }
+        } finally {
+            $this->lifecycle->release($key, [ConnectionLifecycle::PRODUCT_MAPPINGS], $owner);
+        }
+
+        return $newId;
     }
 
     public function validateConfiguration(array $configuration): void
@@ -273,6 +319,122 @@ class ProductMappingRepository
         }
 
         return $pruned;
+    }
+
+    private function replaceInIndex(string $key, array $index, string $sort, $previous, array $row, string $owner): array
+    {
+        if ($index === []) {
+            return [$this->indexBlock($key, $sort, [$row], $owner)];
+        }
+        $modified = [];
+        $rowsAt = function (int $position) use ($key, $index, &$modified): array {
+            $id = $index[$position]['id'];
+
+            return $modified[$position] ?? $this->requireBlocks($key, [$id])[$id]->entries;
+        };
+        if ($previous !== null) {
+            $position = self::insertionBlock($index, $previous);
+            $rows = $rowsAt($position);
+            $modified[$position] = array_values(array_filter($rows,
+                static fn (array $entry): bool => $entry[$sort] !== $previous));
+            if (count($modified[$position]) !== count($rows) - 1) {
+                throw new RuntimeException('product_mapping_indexes_differ');
+            }
+        }
+        $target = self::insertionBlock($index, $row[$sort]);
+        $rows = [...$rowsAt($target), $row];
+        usort($rows, static fn (array $a, array $b): int => self::compare($a[$sort], $b[$sort]));
+        $modified[$target] = $rows;
+        if (count($rows) > self::BLOCK_SIZE && count($index) === self::SET_BLOCK_LIMIT) {
+            $this->shiftIndexOverflow($index, $target, $rowsAt, $modified);
+        }
+        $result = [];
+        foreach ($index as $position => $block) {
+            if (!array_key_exists($position, $modified)) {
+                $result[] = $block;
+                continue;
+            }
+            $entries = $modified[$position];
+            $size = count($entries) > self::BLOCK_SIZE ? intdiv(count($entries) + 1, 2) : self::BLOCK_SIZE;
+            foreach (array_chunk($entries, $size) as $chunk) {
+                $result[] = $this->indexBlock($key, $sort, $chunk, $owner);
+            }
+        }
+
+        return $result;
+    }
+
+    private static function insertionBlock(array $index, $value): int
+    {
+        $first = 0;
+        $last = count($index) - 1;
+        while ($first < $last) {
+            $middle = ($first + $last) >> 1;
+            if (self::compare($value, $index[$middle]['last']) > 0) {
+                $first = $middle + 1;
+            } else {
+                $last = $middle;
+            }
+        }
+
+        return $first;
+    }
+
+    private function shiftIndexOverflow(array $index, int $target, callable $rowsAt, array &$modified): void
+    {
+        // At the block limit, move the extra row through adjacent blocks to the nearest vacant slot.
+        $blocks = count($index);
+        $cached = [];
+        $vacancy = null;
+        for ($distance = 1; $distance < $blocks && $vacancy === null; $distance++) {
+            foreach ([$target - $distance, $target + $distance] as $position) {
+                if ($position >= 0 && $position < $blocks) {
+                    $cached[$position] = $rowsAt($position);
+                    if (count($cached[$position]) < self::BLOCK_SIZE) {
+                        $vacancy = $position;
+                        break;
+                    }
+                }
+            }
+        }
+        if ($vacancy === null) {
+            throw new RuntimeException('product_mapping_indexes_differ');
+        }
+        $direction = $vacancy <=> $target;
+        for ($position = $target; $position !== $vacancy; $position += $direction) {
+            $neighbor = $position + $direction;
+            $next = $cached[$neighbor];
+            if ($direction === 1) {
+                array_unshift($next, array_pop($modified[$position]));
+            } else {
+                $next[] = array_shift($modified[$position]);
+            }
+            $modified[$neighbor] = $next;
+        }
+    }
+
+    private function indexBlock(string $key, string $sort, array $rows, string $owner): array
+    {
+        return ['id' => $this->saveBlock($key, $sort, $rows, $owner),
+            'first' => $rows[0][$sort], 'last' => $rows[count($rows) - 1][$sort]];
+    }
+
+    private function saveBlock(string $key, string $sort, array $rows, string $owner): string
+    {
+        $blockId = self::digest([$key, $sort, $rows]);
+        if ($this->blocks($key, [$blockId]) === []) {
+            $block = pluginApp(ProductMappingBlock::class);
+            $block->blockId = $blockId;
+            $block->connectionKey = $key;
+            $block->sort = $sort;
+            $block->entries = $rows;
+            if (!$this->lifecycle->holds($key, [ConnectionLifecycle::PRODUCT_MAPPINGS], $owner)
+                || !$this->database->save($block) instanceof ProductMappingBlock) {
+                throw new RuntimeException('product_mapping_save_failed');
+            }
+        }
+
+        return $blockId;
     }
 
     private function saveSet(string $key, string $id, int $count, array $variations, array $products, string $owner): ProductMappingSet

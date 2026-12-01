@@ -192,6 +192,7 @@ namespace {
     use WebwikingerShopware\Models\SyncRun;
     use WebwikingerShopware\Setup\ProductMappingRepository;
     use WebwikingerShopware\Setup\ProductMappingRemoval;
+    use WebwikingerShopware\Setup\ProductCopyMappingEdit;
     use WebwikingerShopware\Setup\SetupConfiguration;
     use WebwikingerShopware\Models\ProductMappingSet;
     use WebwikingerShopware\Models\ProductMappingBlock;
@@ -216,6 +217,7 @@ namespace {
     require __DIR__ . '/../src/Models/ProductMappingBlock.php';
     require __DIR__ . '/../src/Setup/ProductMappingRepository.php';
     require __DIR__ . '/../src/Setup/ProductMappingRemoval.php';
+    require __DIR__ . '/../src/Setup/ProductCopyMappingEdit.php';
     require __DIR__ . '/../src/Setup/SetupConfiguration.php';
     require __DIR__ . '/../src/Models/AutomationState.php';
     require __DIR__ . '/../src/Models/CatalogueRetry.php';
@@ -492,6 +494,64 @@ namespace {
     expect(false, array_key_exists(1, $mappingRepository->resolve($afterPair, [1])), 'The parent is removed from the draft too');
     expect(true, $afterPair['exportMainVariationCopies'], 'The export rule remains available after removing a stored pair');
     expect([$copyRow], $mappingRepository->lookup($mappingKey, $copies['setId'], 'variationId', [1]), 'The original copy remains available for rollback');
+
+    $copyEdit = new ProductCopyMappingEdit($mappingRepository, $drafts);
+    $updatedTarget = str_repeat('b', 32);
+    $updatedCopy = ['variationId' => 1, 'shopwareId' => $updatedTarget];
+    $editPlan = $copyEdit->preview($pairedDraft->revision, $paired, $updatedCopy);
+    expect($seed[0]['shopwareId'], $editPlan['parentShopwareId'], 'Copy edit shows the sealed parent assignment');
+    expect($copyRow['shopwareId'], $editPlan['previousShopwareId'], 'Copy edit shows the target from the base revision');
+    try {
+        $copyEdit->apply($pairedDraft->revision, $paired, ['variationId' => 1, 'shopwareId' => str_repeat('c', 32), 'editId' => $editPlan['editId']]);
+        throw new RuntimeException('An unrelated target was accepted');
+    } catch (RuntimeException $exception) {
+        expect('product_copy_mapping_edit_stale', $exception->getMessage(), 'Changing the target invalidates the preview');
+    }
+    $copyResult = $copyEdit->apply($pairedDraft->revision, $paired, $updatedCopy + ['editId' => $editPlan['editId']]);
+    $afterEdit = $copyResult['draft']['configuration'];
+    $copySet = $afterEdit['productCopyMappingSetId'];
+    expect($paired['productMappingSetId'], $afterEdit['productMappingSetId'], 'Copy edit preserves the parent set');
+    expect([$updatedCopy], $mappingRepository->lookup($mappingKey, $copySet, 'shopwareId', [$updatedTarget]), 'The new target resolves in the reverse index');
+    expect([], $mappingRepository->lookup($mappingKey, $copySet, 'shopwareId', [$copyRow['shopwareId']]), 'The reverse index drops the old target');
+    expect([$copyRow], $mappingRepository->lookup($mappingKey, $copies['setId'], 'shopwareId', [$copyRow['shopwareId']]),
+        'The original set remains available for an existing revision');
+    expect($copyResult, $copyEdit->apply($pairedDraft->revision, $paired, $updatedCopy + ['editId' => $editPlan['editId']]), 'A repeated edit returns the same saved draft');
+    expect($release, $repo->status($mappingKey), 'Copy edits do not release changes');
+    foreach ([
+        [['variationId' => 2, 'shopwareId' => $updatedTarget], 'product_copy_mapping_target_conflict'],
+        [['variationId' => 2, 'shopwareId' => $seed[0]['shopwareId']], 'product_copy_mapping_target_conflict'],
+        [['variationId' => 400, 'shopwareId' => str_repeat('c', 32)], 'product_copy_mapping_parent_required'],
+    ] as [$badEdit, $expectedError]) {
+        try {
+            $copyEdit->preview($copyResult['draft']['revision'], $afterEdit, $badEdit);
+            throw new RuntimeException('A conflicting copy target was accepted');
+        } catch (InvalidArgumentException $exception) {
+            expect($expectedError, $exception->getMessage(), 'Copy edit checks the effective parent and both target indexes');
+        }
+    }
+    $firstCopy = $mappingRepository->withCopyTarget($afterCopy, 1, $updatedTarget);
+    expect([$updatedCopy], $mappingRepository->page($mappingKey, $firstCopy, 1)['entries'], 'Add the first explicit copy to a draft');
+
+    // Two full blocks followed by 248 singleton blocks exercise overflow in both directions at the page limit.
+    $copyIdentity = static fn (int $id): string => '3' . str_pad(dechex($id), 31, '0', STR_PAD_LEFT);
+    $packedRows = array_map(static fn (int $id): array => ['variationId' => $id, 'shopwareId' => $copyIdentity(2 * $id)], range(1, 648));
+    $packedBlocks = [array_slice($packedRows, 0, 200), array_slice($packedRows, 200, 200), ...array_chunk(array_slice($packedRows, 400), 1)];
+    $stagePacked = static fn (string $sort): array => array_map(static fn (array $block): string =>
+        $mappingRepository->storeBlock($mappingKey, $sort, $block)['blockId'], $packedBlocks);
+    $packed = $mappingRepository->seal($mappingKey, $stagePacked('variationId'), $stagePacked('shopwareId'));
+    $packedConfig = array_replace($paired, ['productCopyMappingSetId' => $packed['setId']]);
+    expect(250, $packed['pages'], 'Fixture reaches the limit on both indexes');
+    foreach ([[401, $copyIdentity(1)], [1, $copyIdentity(501)]] as [$variation, $target]) {
+        $packedEdited = $mappingRepository->withCopyTarget($packedConfig, $variation, $target);
+        expect(648, $mappingRepository->page($mappingKey, $packedEdited, 1)['count'], 'An edit at capacity retains every row');
+        expect([['variationId' => $variation, 'shopwareId' => $target]], $mappingRepository->lookup($mappingKey, $packedEdited, 'shopwareId', [$target]),
+            'The new target resolves after shifting adjacent blocks');
+        expect([], $mappingRepository->lookup($mappingKey, $packedEdited, 'shopwareId', [$copyIdentity(2 * $variation)]),
+            'The overwritten target is absent after shifting');
+        expect([$packedRows[249]], $mappingRepository->lookup($mappingKey, $packedEdited, 'shopwareId', [$copyIdentity(500)]),
+            'Unrelated rows still resolve across the affected blocks');
+    }
+
     $last = $mappingRepository->seal($mappingKey, $store('variationId', [['variationId' => 92, 'shopwareId' => null]]), []);
     expect(null, $mappingRepository->withoutVariations($mappingKey, $last['setId'], [92]), 'Removing the last row clears the set reference');
     echo "Connection cleanup preview, isolation and recovery passed.\n";

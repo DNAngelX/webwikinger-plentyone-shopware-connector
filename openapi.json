@@ -1636,6 +1636,30 @@
         }
       }
     },
+    "/setup/drafts/{revision}/product-copy-mapping/{action}": {
+      "post": {
+        "operationId": "editProductCopyMapping",
+        "summary": "Review or save a specific sellable copy assignment in a new draft",
+        "parameters": [
+          {"name": "revision", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"}},
+          {"name": "action", "in": "path", "required": true, "schema": {"type": "string", "enum": ["preview", "apply"]}}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "required": ["variationId", "shopwareId"], "properties": {
+            "variationId": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+            "shopwareId": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+            "editId": {"type": "string", "pattern": "^[a-f0-9]{64}$", "description": "The confirmation from the preview is required for apply."}
+          }
+        }}}},
+        "responses": {
+          "200": {"description": "Preview with the parent, previous and proposed copy IDs, or the saved unpublished draft"},
+          "403": {"description": "Backend administrator required"},
+          "404": {"description": "Draft or mapping set not found"},
+          "409": {"description": "The edit confirmation is stale or the connection is unavailable for writes"},
+          "422": {"description": "Invalid copy mapping, missing explicit parent or conflicting target"}
+        }
+      }
+    },
     "/setup/drafts/{revision}/product-mapping": {
       "get": {
         "operationId": "lookupProductMapping",

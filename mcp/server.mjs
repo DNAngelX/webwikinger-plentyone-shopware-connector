@@ -230,6 +230,19 @@ server.registerTool("product_mapping_remove_from_draft", {
     annotations: { destructiveHint: false, idempotentHint: true },
 }, ({ revision, ...selection }) => call("setup/drafts/" + revision + "/product-mapping-removals", selection));
 
+const productCopyEdit = { revision: issueId, variationId: z.number().int().min(1).max(2147483647), shopwareId };
+server.registerTool("product_copy_mapping_preview", {
+    description: "Review an explicit Shopware target for a sellable copy, including the parent and previous copy assignment.",
+    inputSchema: productCopyEdit,
+    annotations: { readOnlyHint: true },
+}, ({ revision, ...change }) => call("setup/drafts/" + revision + "/product-copy-mapping/preview", change));
+
+server.registerTool("product_copy_mapping_save", {
+    description: "Save the reviewed copy assignment as a new unpublished draft.",
+    inputSchema: { ...productCopyEdit, editId: issueId },
+    annotations: { destructiveHint: false, idempotentHint: true },
+}, ({ revision, ...change }) => call("setup/drafts/" + revision + "/product-copy-mapping/apply", change));
+
 server.registerTool("catalogue_template", {
     description: "Get the PlentyONE template ID for the Shopware product catalogue.",
     annotations: { readOnlyHint: true },

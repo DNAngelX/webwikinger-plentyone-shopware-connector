@@ -38,6 +38,16 @@ const productMappingRemovalStatus = document.getElementById('product-mapping-rem
 const productMappingRemovalEffect = document.getElementById('product-mapping-removal-effect');
 const cancelProductMappingRemoval = document.getElementById('cancel-product-mapping-removal');
 const saveProductMappingRemoval = document.getElementById('save-product-mapping-removal');
+const addCopyMapping = document.getElementById('add-product-copy-mapping');
+const copyMappingDialog = document.getElementById('product-copy-mapping-edit');
+const copyMappingForm = document.getElementById('product-copy-mapping-form');
+const copyMappingReview = document.getElementById('product-copy-mapping-review');
+const copyMappingStatus = document.getElementById('product-copy-mapping-status');
+const cancelCopyMapping = document.getElementById('cancel-product-copy-mapping');
+const previewCopyMapping = document.getElementById('preview-product-copy-mapping');
+const saveCopyMapping = document.getElementById('save-product-copy-mapping');
+let copyMappingDraft = null;
+let copyMappingPlan = null;
 const selectedProductMappings = new Set();
 let productMappingRemovalPlan = null;
 let productMappingRemovalLoading = false;
@@ -407,6 +417,18 @@ async function api(path, body) {
         if (data.error === 'product_mapping_sku_unavailable') {
             throw new Error('PlentyONE konnte die SKU gerade nicht nachschlagen.');
         }
+        if (data.error === 'product_copy_mapping_parent_required') {
+            throw new Error('Ordne dieser PlentyONE-Variante zuerst einen Hauptartikel in Shopware zu.');
+        }
+        if (data.error === 'product_copy_mapping_target_conflict') {
+            throw new Error('Diese Shopware-ID ist bereits einem Hauptartikel oder einer anderen Kopie zugeordnet.');
+        }
+        if (data.error === 'product_copy_mapping_capacity') {
+            throw new Error('Die Kopienliste enthält bereits 50.000 Zuordnungen.');
+        }
+        if (data.error === 'product_copy_mapping_edit_stale') {
+            throw new Error('Die Bestätigung passt nicht zur angezeigten Änderung. Prüfe die Zuordnung erneut.');
+        }
         if (typeof data.error === 'string' && Object.hasOwn(shipmentErrors, data.error)) {
             throw new Error(shipmentErrors[data.error]);
         }
@@ -641,6 +663,8 @@ function productMappingRemovalBase() {
 
 function refreshProductMappingSelection() {
     const canSelect = productMappingRemovalBase() !== null;
+    addCopyMapping.hidden = productMappingRole.value !== 'copy';
+    addCopyMapping.disabled = !productMappingRemovalBase()?.exportMainVariationCopies;
     const checkboxes = [...productMappingRows.querySelectorAll('input[data-variation-id]')];
     let checked = 0;
     for (const checkbox of checkboxes) {
@@ -654,6 +678,100 @@ function refreshProductMappingSelection() {
     previewProductMappingRemoval.disabled = !canSelect || selectedProductMappings.size === 0 || productMappingRemovalLoading;
     productMappingSelectionStatus.textContent = selectedProductMappings.size ? selectedProductMappings.size + ' ausgewählt' : '';
 }
+
+function resetCopyMappingReview() {
+    copyMappingPlan = null;
+    copyMappingReview.hidden = true;
+    saveCopyMapping.disabled = true;
+    copyMappingStatus.textContent = '';
+}
+
+function openCopyMapping(variationId = '', shopwareId = '') {
+    const draft = productMappingRemovalBase();
+    if (!draft?.exportMainVariationCopies) {
+        productMappingStatus.textContent = 'Aktiviere Variantenkopien in einem gespeicherten Entwurf.';
+        return;
+    }
+    copyMappingDraft = draft;
+    copyMappingForm.elements.namedItem('variationId').value = variationId;
+    copyMappingForm.elements.namedItem('shopwareId').value = shopwareId;
+    resetCopyMappingReview();
+    copyMappingDialog.showModal();
+    copyMappingForm.elements.namedItem(variationId ? 'shopwareId' : 'variationId').focus();
+}
+
+function setCopyMappingBusy(busy) {
+    cancelCopyMapping.disabled = previewCopyMapping.disabled = busy;
+    saveCopyMapping.disabled = busy || !copyMappingPlan;
+    copyMappingForm.elements.namedItem('variationId').disabled = busy;
+    copyMappingForm.elements.namedItem('shopwareId').disabled = busy;
+}
+
+addCopyMapping.addEventListener('click', () => openCopyMapping());
+cancelCopyMapping.addEventListener('click', () => copyMappingDialog.close());
+copyMappingDialog.addEventListener('cancel', event => {
+    if (cancelCopyMapping.disabled) event.preventDefault();
+});
+copyMappingForm.addEventListener('input', resetCopyMappingReview);
+copyMappingForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    resetCopyMappingReview();
+    const draft = copyMappingDraft;
+    if (!draft || draft !== productMappingRemovalBase()) {
+        copyMappingStatus.textContent = 'Der gespeicherte Entwurf hat gewechselt.';
+        return;
+    }
+    const fields = new FormData(copyMappingForm);
+    const selection = { variationId: Number(fields.get('variationId')), shopwareId: fields.get('shopwareId') };
+    setCopyMappingBusy(true);
+    try {
+        const path = '/setup/drafts/' + draft.revision + '/product-copy-mapping/';
+        const plan = await api(path + 'preview', selection);
+        if (plan.baseRevision !== draft.revision || plan.connectionKey !== draft.key || plan.copySetId !== (draft.productCopyMappingSetId ?? null)
+            || plan.variationId !== selection.variationId || plan.shopwareId !== selection.shopwareId || !/^[a-f0-9]{64}$/.test(plan.editId ?? '')) {
+            throw new Error('Die Vorschau konnte nicht bestätigt werden.');
+        }
+        document.getElementById('product-copy-mapping-parent').textContent = plan.parentShopwareId;
+        document.getElementById('product-copy-mapping-previous').textContent = plan.previousShopwareId ?? 'Automatische Zuordnung';
+        document.getElementById('product-copy-mapping-target').textContent = plan.shopwareId;
+        copyMappingReview.hidden = false;
+        copyMappingPlan = { path, selection, editId: plan.editId };
+    } catch (error) {
+        copyMappingStatus.textContent = error.message;
+    } finally {
+        setCopyMappingBusy(false);
+    }
+});
+
+saveCopyMapping.addEventListener('click', async () => {
+    const plan = copyMappingPlan;
+    const draft = copyMappingDraft;
+    if (!plan || draft !== productMappingRemovalBase()) {
+        copyMappingStatus.textContent = 'Lade den gespeicherten Entwurf und prüfe die Zuordnung erneut.';
+        return;
+    }
+    setCopyMappingBusy(true);
+    copyMappingStatus.textContent = 'Entwurf wird gespeichert …';
+    try {
+        const { baseRevision, editId, draft: saved } = await api(plan.path + 'apply', { ...plan.selection, editId: plan.editId });
+        if (baseRevision !== draft.revision || editId !== plan.editId || saved?.state !== 'draft'
+            || saved.configuration?.connectionKey !== draft.key || !/^[a-f0-9]{64}$/.test(saved.configuration.productCopyMappingSetId ?? '')) {
+            throw new Error('Der neue Entwurf konnte nicht bestätigt werden.');
+        }
+        copyMappingDialog.close();
+        if (draft === productMappingRemovalBase()) {
+            productCopyMappingSetId.value = saved.configuration.productCopyMappingSetId;
+            selectedProductMappings.clear();
+            showReport(saved, 'Zuordnung der Variantenkopie als Entwurf gespeichert', true);
+            await showProductMappingList(1);
+        }
+        await loadDrafts(1);
+    } catch (error) {
+        copyMappingStatus.textContent = error.message;
+    } finally {
+        setCopyMappingBusy(false);
+    }
+});
 
 function resetProductMappingList(clearSelection = true) {
     ++productMappingRequest;
@@ -735,10 +853,15 @@ async function showProductMappingList(page) {
             row.insertCell().textContent = String(variationId);
             row.insertCell().textContent = shopwareId ?? 'Vom Export ausgeschlossen';
             const action = row.insertCell();
-            if (showCopies) continue;
             const edit = document.createElement('button');
             edit.type = 'button';
             edit.textContent = 'Im Entwurf bearbeiten';
+            if (showCopies) {
+                edit.disabled = !saved?.exportMainVariationCopies;
+                edit.addEventListener('click', () => openCopyMapping(variationId, shopwareId ?? ''));
+                action.append(edit);
+                continue;
+            }
             edit.addEventListener('click', () => {
                 const plentyId = String(variationId);
                 let position = mappings.product.findIndex(item => item.plentyId === plentyId);
@@ -1341,7 +1464,8 @@ function showReport(report, message, saved = false) {
     if (stateDraft?.revision !== report.revision || !saved) selectedProductMappings.clear();
     stateDraft = runConnection === null ? null : { key: runConnection, revision: report.revision,
         productMappingSetId: report.configuration?.productMappingSetId,
-        productCopyMappingSetId: report.configuration?.productCopyMappingSetId };
+        productCopyMappingSetId: report.configuration?.productCopyMappingSetId,
+        exportMainVariationCopies: report.configuration?.exportMainVariationCopies === true };
     refreshProductMappingSelection();
     connectionState = null;
     connectionPanel.hidden = stateDraft === null;
