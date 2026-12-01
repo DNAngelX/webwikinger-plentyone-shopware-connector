@@ -286,7 +286,7 @@ try {
     }
     if (diagnostics) {
         try {
-            summary.diagnostics = await publishObservations(request, api + 'setup/drafts/' + revision + '/catalogue-diagnostics', {
+            summary.diagnostics = await publishObservations(rawRequest, api + 'setup/drafts/' + revision + '/catalogue-diagnostics', {
                 runKey, page: page ?? 1, observedAt: startedAt, entries: catalogueObservations(preview.entries, summary, mediaObserved),
             });
         } catch {
