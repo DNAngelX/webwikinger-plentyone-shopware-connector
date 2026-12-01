@@ -234,14 +234,15 @@ server.registerTool("catalogue_reference_data_preview", {
 server.registerTool("catalogue_preview", {
     description: "Check the first 25 records or a specific native catalogue page referenced by a setup draft.",
     inputSchema: { revision: issueId, page: z.number().int().min(1).max(10000).optional(),
-        job: z.enum(['catalogue', 'price-stock', 'images']).optional(),
+        job: z.enum(['catalogue', 'price-stock', 'images']).optional(), currencyId: shopwareId.optional(),
         catalogueFingerprint: issueId.optional(), updatedSince: z.number().int().positive().optional(),
         catalogueReadKey: shopwareId.optional(), catalogueReadFingerprint: issueId.optional() },
     annotations: { readOnlyHint: true },
-}, ({ revision, page, job, catalogueFingerprint, updatedSince, catalogueReadKey, catalogueReadFingerprint }) => {
+}, ({ revision, page, job, currencyId, catalogueFingerprint, updatedSince, catalogueReadKey, catalogueReadFingerprint }) => {
     const query = new URLSearchParams();
     if (page) query.set('page', String(page));
     if (job) query.set('job', job);
+    if (currencyId) query.set('currencyId', currencyId);
     if (catalogueFingerprint) query.set('catalogueFingerprint', catalogueFingerprint);
     if (updatedSince) query.set('updatedSince', String(updatedSince));
     if (catalogueReadKey) query.set('catalogueReadKey', catalogueReadKey);
