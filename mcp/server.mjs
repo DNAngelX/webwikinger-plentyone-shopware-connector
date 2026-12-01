@@ -721,6 +721,26 @@ server.registerTool("legacy_settings_sources", {
     annotations: { readOnlyHint: true },
 }, () => legacyTool(async () => ({ sources: await listLegacySettings(readLegacy) })));
 
+const legacyJobKey = z.string().regex(/^[a-f0-9]{32}$/);
+server.registerTool("legacy_settings_job_status", {
+    description: "Read the current queued migration review or saved draft for a connection.",
+    inputSchema: { connectionKey: key }, annotations: { readOnlyHint: true },
+}, ({ connectionKey }) => call('connections/' + encodeURIComponent(connectionKey) + '/legacy-settings'));
+
+server.registerTool("legacy_settings_job_preview", {
+    description: "Queue a read-only legacy settings review for the configured relay.",
+    inputSchema: { connectionKey: key, revision: issueId, legacyConnectionId: z.number().int().min(1).max(2147483647),
+        requestKey: legacyJobKey, expectedJobId: issueId.nullable() },
+    annotations: { destructiveHint: false, idempotentHint: true },
+}, ({ connectionKey, ...body }) => call('connections/' + encodeURIComponent(connectionKey) + '/legacy-settings/preview', body));
+
+server.registerTool("legacy_settings_job_apply", {
+    description: "Queue a recheck and save the selected proposals as an inactive draft.",
+    inputSchema: { connectionKey: key, reviewId: issueId, ids: z.array(issueId).min(1).max(250),
+        requestKey: legacyJobKey, expectedJobId: issueId },
+    annotations: { destructiveHint: false, idempotentHint: true },
+}, ({ connectionKey, ...body }) => call('connections/' + encodeURIComponent(connectionKey) + '/legacy-settings/apply', body));
+
 const catalogueSelection = { sourceId: key, name: z.string().trim().min(1).max(120).optional(),
     itemIds: z.array(z.number().int().positive()).optional(), draftRevision: issueId.optional(),
     filterSnapshot: z.strictObject({ sourceId: key, legacyTemplateId: key, unsupportedFilters: z.array(key),

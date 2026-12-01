@@ -4,8 +4,9 @@ import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { plentyAccessToken } from './plenty-session.mjs';
+import { plentyAccessToken, plentyApi } from './plenty-session.mjs';
 import { automationGuard } from './automation-guard.mjs';
+import { workLegacySettings } from './legacy-settings-job.mjs';
 
 const execute = promisify(execFile);
 const hash = /^[a-f0-9]{64}$/;
@@ -128,39 +129,48 @@ try {
             if (response?.ok && result != null) return result;
             const error = code.test(result?.error ?? '') ? result.error
                 : response ? 'plenty_http_' + response.status : 'automation_plenty_network_error';
-            const transient = response === null || [502, 503, 504].includes(response.status) || error === 'automation_update_in_progress';
+            const transient = response === null || [502, 503, 504].includes(response.status)
+                || ['automation_update_in_progress', 'connection_update_in_progress'].includes(error);
             if (attempt === 2 || !transient) {
                 throw new Error(error);
             }
             await new Promise(resolve => setTimeout(resolve, 750 * (attempt + 1)));
         }
     };
-    const automation = prefix + 'connections/' + encodeURIComponent(key) + '/automation/';
-    const workerKey = randomUUID().replaceAll('-', '');
-    const orderWrites = process.env.PLENTY_SCHEDULE_ORDER_WRITES === '1' && Boolean(process.env.PLENTY_ORDER_JOURNAL);
-    const { claim } = await request(automation + 'claim', { workerKey, orderWrites });
-    if (claim === null) {
-        console.log(JSON.stringify({ connectionKey: key, claim: null }));
+    const health = await request(prefix + 'health');
+    const legacy = health.operations?.includes('legacy.settings-jobs')
+        ? await workLegacySettings(key, request, plentyApi(origin, token), process.env) : null;
+    if (legacy !== null) {
+        console.log(JSON.stringify({ connectionKey: key, legacySettings: legacy }));
+        if (legacy.status === 'failed') process.exitCode = 1;
     } else {
-        if (!hash.test(claim?.id ?? '') || !hash.test(claim.revision ?? '') || !Number.isInteger(claim.startedAt)
-            || (!Object.hasOwn(modes, claim.job) && !Object.hasOwn(independentWorkers, claim.job) && !['orders', 'catalogue-retry'].includes(claim.job))
-            || (claim.job === 'orders' && !orderWrites)) {
-            throw new Error('automation_claim_invalid');
-        }
-        const env = { ...process.env, PLENTY_CONNECTOR_TOKEN: token, PLENTY_AUTOMATION_ID: claim.id, PLENTY_AUTOMATION_WORKER: workerKey };
-        delete env.PLENTY_CONNECTOR_PASSWORD;
-        delete env.PLENTY_CONNECTOR_USERNAME;
+        const automation = prefix + 'connections/' + encodeURIComponent(key) + '/automation/';
+        const workerKey = randomUUID().replaceAll('-', '');
+        const orderWrites = process.env.PLENTY_SCHEDULE_ORDER_WRITES === '1' && Boolean(process.env.PLENTY_ORDER_JOURNAL);
+        const { claim } = await request(automation + 'claim', { workerKey, orderWrites });
+        if (claim === null) {
+            console.log(JSON.stringify({ connectionKey: key, claim: null }));
+        } else {
+            if (!hash.test(claim?.id ?? '') || !hash.test(claim.revision ?? '') || !Number.isInteger(claim.startedAt)
+                || (!Object.hasOwn(modes, claim.job) && !Object.hasOwn(independentWorkers, claim.job) && !['orders', 'catalogue-retry'].includes(claim.job))
+                || (claim.job === 'orders' && !orderWrites)) {
+                throw new Error('automation_claim_invalid');
+            }
+            const env = { ...process.env, PLENTY_CONNECTOR_TOKEN: token, PLENTY_AUTOMATION_ID: claim.id, PLENTY_AUTOMATION_WORKER: workerKey };
+            delete env.PLENTY_CONNECTOR_PASSWORD;
+            delete env.PLENTY_CONNECTOR_USERNAME;
 
-        let result;
-        try {
-            result = await completeJob(claim, key, request, env);
-        } catch (error) {
-            result = { status: 'interrupted', runId: null, error: message(error), confirmed: 0 };
+            let result;
+            try {
+                result = await completeJob(claim, key, request, env);
+            } catch (error) {
+                result = { status: 'interrupted', runId: null, error: message(error), confirmed: 0 };
+            }
+            const { attempt } = await request(automation + 'finish', { id: claim.id, workerKey, ...result });
+            if (attempt?.id !== claim.id) throw new Error('automation_result_unavailable');
+            console.log(JSON.stringify({ connectionKey: key, ...attempt }));
+            if (!['completed', 'no_work'].includes(attempt.status)) process.exitCode = 1;
         }
-        const { attempt } = await request(automation + 'finish', { id: claim.id, workerKey, ...result });
-        if (attempt?.id !== claim.id) throw new Error('automation_result_unavailable');
-        console.log(JSON.stringify({ connectionKey: key, ...attempt }));
-        if (!['completed', 'no_work'].includes(attempt.status)) process.exitCode = 1;
     }
 } catch (error) {
     process.stderr.write(message(error) + '\n');

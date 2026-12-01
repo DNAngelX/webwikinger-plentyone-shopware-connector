@@ -18,6 +18,11 @@ class ConnectorRouteServiceProvider extends RouteServiceProvider
                 $base = 'webwikinger-shopware/v1';
                 $router->get($base . '/health', 'SetupController@health');
                 $router->get($base . '/catalogue/template', 'SetupController@catalogueTemplate');
+                $router->get($base . '/legacy-settings/sources', 'LegacySettingsJobController@sources');
+                $router->get($base . '/connections/{connectionKey}/legacy-settings', 'LegacySettingsJobController@show')
+                    ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}');
+                $router->post($base . '/connections/{connectionKey}/legacy-settings/{action}', 'LegacySettingsJobController@update')
+                    ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}')->where('action', 'preview|apply|claim|finish');
                 $router->get($base . '/reference/{kind}', 'SetupController@referenceData')
                     ->where('kind', 'client|referrer|payment|shipping|customerGroup|price|manufacturer|deliveryTime|unit|category|propertyOption|variantOption|dynamicProperty|tag|orderStatus');
                 $router->post($base . '/setup/preview', 'SetupController@preview');

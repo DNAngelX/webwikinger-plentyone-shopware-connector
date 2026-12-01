@@ -21,6 +21,28 @@ class CoreAccountApi
         return $this->get($request, 'user');
     }
 
+    public function legacyShopwareSettingsSources(Request $request): ?array
+    {
+        $wizard = $this->get($request, 'wizards/psc-configuration-assistant/data')['data'] ?? null;
+        if (($wizard['wizardKey'] ?? null) !== 'psc-configuration-assistant' || !is_array($wizard['data'] ?? null)) {
+            return null;
+        }
+        $counts = [];
+        foreach ($wizard['data'] as $value) {
+            $id = filter_var($value['configuration_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 2147483647]]);
+            if ($id !== false) {
+                $counts[$id] = ($counts[$id] ?? 0) + 1;
+            }
+        }
+        ksort($counts, SORT_NUMERIC);
+        $sources = [];
+        foreach ($counts as $id => $count) {
+            $sources[] = ['legacyConnectionId' => $id, 'status' => $count === 1 ? 'available' : 'ambiguous'];
+        }
+
+        return $sources;
+    }
+
     public function salesPrices(Request $request, int $page): array
     {
         return $this->get($request, 'items/sales_prices?itemsPerPage=50&page=' . $page);

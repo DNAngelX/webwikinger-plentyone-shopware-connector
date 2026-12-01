@@ -1847,6 +1847,51 @@
         }
       }
     },
+    "/legacy-settings/sources": {
+      "get": {
+        "operationId": "listLegacySettingsSources",
+        "summary": "List IDs of saved legacy Shopware assistant connections",
+        "responses": {
+          "200": {"description": "Source IDs and availability, without old connection credentials", "content": {"application/json": {"schema": {
+            "type": "object", "required": ["sources"], "properties": {"sources": {"type": "array", "items": {
+              "type": "object", "required": ["legacyConnectionId", "status"], "properties": {
+                "legacyConnectionId": {"type": "integer", "minimum": 1}, "status": {"enum": ["available", "ambiguous"]}}}}}
+          }}}},
+          "403": {"description": "Administrator required"}, "502": {"description": "Legacy assistant data unavailable"}
+        }
+      }
+    },
+    "/connections/{connectionKey}/legacy-settings": {
+      "get": {
+        "operationId": "getLegacySettingsJob",
+        "summary": "Read a queued legacy settings review, its results or the saved draft revision",
+        "parameters": [{"name": "connectionKey", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"}}],
+        "responses": {"200": {"description": "Current job or null", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LegacySettingsJobResult"}}}},
+          "403": {"description": "Administrator required"}}
+      }
+    },
+    "/connections/{connectionKey}/legacy-settings/{action}": {
+      "post": {
+        "operationId": "updateLegacySettingsJob",
+        "summary": "Queue a review or draft import, or claim and finish it from the relay",
+        "parameters": [
+          {"name": "connectionKey", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"}},
+          {"name": "action", "in": "path", "required": true, "schema": {"enum": ["preview", "apply", "claim", "finish"]}}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "properties": {
+            "requestKey": {"type": "string", "pattern": "^[a-f0-9]{32}$"}, "expectedJobId": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"},
+            "revision": {"type": "string", "pattern": "^[a-f0-9]{64}$"}, "legacyConnectionId": {"type": "integer", "minimum": 1},
+            "reviewId": {"type": "string", "pattern": "^[a-f0-9]{64}$"}, "ids": {"type": "array", "minItems": 1, "maxItems": 250, "uniqueItems": true,
+              "items": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}, "workerKey": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+            "jobId": {"type": "string", "pattern": "^[a-f0-9]{64}$"}, "draftRevision": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+            "report": {"type": "object"}, "error": {"type": "string"}
+          }, "description": "Preview requires requestKey, expectedJobId, revision and legacyConnectionId. Apply requires requestKey, expectedJobId, reviewId and ids. Claim requires workerKey. Finish requires jobId, workerKey and the report, error, or draftRevision with its reviewId."
+        }}}},
+        "responses": {"200": {"description": "Current job state", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LegacySettingsJobResult"}}}},
+          "403": {"description": "Administrator required"}, "409": {"description": "Job, lease, selection or review conflict"}, "422": {"description": "Invalid request"}}
+      }
+    },
     "/setup/drafts/{revision}/reference-data-preview": {
       "get": {
         "operationId": "previewCatalogueReferenceData",
@@ -3065,6 +3110,17 @@
       "ShopwareAssociationIds": {
         "type": "array", "maxItems": 100, "uniqueItems": true,
         "items": {"type": "string", "pattern": "^[a-f0-9]{32}$"}
+      },
+      "LegacySettingsJobResult": {
+        "type": "object", "required": ["job"], "properties": {"job": {"type": ["object", "null"],
+          "required": ["id", "connectionKey", "baseRevision", "legacyConnectionId", "action", "status", "report", "ids", "draftRevision", "error"],
+          "properties": {
+            "id": {"type": "string", "pattern": "^[a-f0-9]{64}$"}, "connectionKey": {"type": "string"},
+            "baseRevision": {"type": "string", "pattern": "^[a-f0-9]{64}$"}, "legacyConnectionId": {"type": "integer"},
+            "action": {"enum": ["preview", "apply"]}, "status": {"enum": ["queued", "running", "reviewed", "saved", "failed"]},
+            "report": {"type": ["object", "null"]}, "ids": {"type": "array", "items": {"type": "string"}},
+            "draftRevision": {"type": ["string", "null"]}, "error": {"type": ["string", "null"]}
+          }}}
       },
       "CatalogueReferencePlan": {
         "type": "object", "required": ["kind", "plentyId", "shopwareId"],

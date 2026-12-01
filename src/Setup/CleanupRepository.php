@@ -51,6 +51,9 @@ class CleanupRepository
                 if ($draft->connectionKey !== $key) {
                     return ['error' => 'connection_key_mismatch'];
                 }
+                if ($this->lifecycle->hasLiveWork($key)) {
+                    return ['error' => 'cleanup_work_still_running'];
+                }
                 $state = pluginApp(ConnectionState::class);
                 $state->connectionKey = $key;
                 $state->status = 'unconfigured';

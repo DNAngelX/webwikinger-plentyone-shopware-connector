@@ -15,6 +15,7 @@
   <script src="catalogue-setup-ui.js" defer></script>
   <script src="legacy-catalogue-ui.js" type="module"></script>
   <script src="legacy-product-candidates.js" defer></script>
+  <script src="legacy-settings.js" defer></script>
 </head>
 <body>
   <main>
@@ -287,6 +288,31 @@
             <summary>Feldzuordnungen</summary>
             <ul id="new-catalogue-mappings"></ul>
           </details>
+        </div>
+      </section>
+      <section id="legacy-settings-migration" class="panel catalogue" aria-labelledby="legacy-settings-heading" hidden>
+        <h2 id="legacy-settings-heading">Alte Verbindungseinstellungen übernehmen</h2>
+        <form id="legacy-settings-form">
+          <label>Altverbindung<select name="source" required><option value="">Altverbindungen laden</option></select></label>
+          <div class="actions reference-actions">
+            <button type="button" id="legacy-settings-sources">Altverbindungen laden</button>
+            <button type="submit" id="legacy-settings-preview" disabled>Zuordnungen prüfen</button>
+            <button type="button" id="legacy-settings-refresh">Status aktualisieren</button>
+          </div>
+        </form>
+        <p id="legacy-settings-status" role="status"></p>
+        <div id="legacy-settings-report" hidden>
+          <div class="table-scroll">
+            <table aria-label="Geprüfte Einstellungen">
+              <thead><tr><th scope="col">Auswahl</th><th scope="col">Einstellung</th><th scope="col">Wert oder Zuordnung</th><th scope="col">Prüfung</th></tr></thead>
+              <tbody id="legacy-settings-rows"></tbody>
+            </table>
+          </div>
+          <p id="legacy-settings-manual" hidden></p>
+          <div class="actions reference-actions">
+            <button type="button" id="legacy-settings-apply" disabled>Auswahl als neuen Entwurf speichern</button>
+            <button type="button" id="legacy-settings-open" hidden>Neuen Entwurf öffnen</button>
+          </div>
         </div>
       </section>
       <section id="legacy-catalogue-migration" class="panel catalogue" aria-labelledby="legacy-catalogue-heading">

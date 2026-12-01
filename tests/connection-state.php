@@ -204,15 +204,20 @@ namespace {
     use WebwikingerShopware\Jobs\LegacyOrderRepository;
     use WebwikingerShopware\Jobs\RunRepository;
     use WebwikingerShopware\Models\LegacyOrderReference;
+    use WebwikingerShopware\Models\LegacySettingsJob;
     use WebwikingerShopware\Models\ImageQueueProduct;
     use WebwikingerShopware\Media\ImageQueueInput;
     use WebwikingerShopware\Media\ImageQueueRepository;
     use WebwikingerShopware\Catalogue\IssueRepository;
     use WebwikingerShopware\Catalogue\RetryRepository;
+    use WebwikingerShopware\Setup\LegacySettingsJobRepository;
 
     require __DIR__ . '/../src/Models/ConnectionState.php';
     require __DIR__ . '/../src/Models/ConnectionCleanup.php';
     require __DIR__ . '/../src/Models/LegacyOrderReference.php';
+    require __DIR__ . '/../src/Models/LegacySettingsJob.php';
+    require __DIR__ . '/../src/Setup/LegacySettingsInput.php';
+    require __DIR__ . '/../src/Setup/LegacySettingsJobRepository.php';
     require __DIR__ . '/../src/Jobs/ShipmentOrder.php';
     require __DIR__ . '/../src/Jobs/LegacyOrderRepository.php';
     require __DIR__ . '/../src/Jobs/RunRepository.php';
@@ -352,7 +357,7 @@ namespace {
     $plan = $cleanup->execute('domain-test', 'plan', [
         'groups' => ['runHistory', 'configuration'], 'expectedStateVersion' => $detached['stateVersion'],
     ])['plan'];
-    expect(['drafts' => 1, 'automation' => 0, 'legacyOrderReferences' => 1, 'productMappingSets' => 1,
+    expect(['drafts' => 1, 'automation' => 0, 'legacyOrderReferences' => 1, 'legacySettingsJob' => 0, 'productMappingSets' => 1,
         'productMappingBlocks' => 5, 'runs' => 1], $plan['counts'], 'Preview counts records for the selected connection and groups');
     $incorrect = $cleanup->execute('domain-test', 'purge', ['planId' => $plan['id'], 'confirmConnectionKey' => 'other-connection']);
     expect('cleanup_confirmation_required', $incorrect['error'], 'Confirmation is checked against the actual scope');
@@ -599,5 +604,51 @@ namespace {
     expect(null, $queue->list($queueKey, 1, null, null)['observedAt'], 'A changed active revision does not show old observations');
     expect(1, $database->query(ImageQueueProduct::class)->where('connectionKey', '=', $queueKey)->getCountForPagination(),
         'Completed observations keep a small marker until cleanup');
+
+    $migrationKey = 'legacy-settings-test';
+    $migrationDraft = $drafts->save(SetupConfiguration::normalize(['connectionKey' => $migrationKey, 'label' => 'Draft migration',
+        'plentyClientId' => 123, 'transport' => 'lanRelay']));
+    $migration = new LegacySettingsJobRepository($database, $drafts, $lifecycle);
+    $previewRequest = ['requestKey' => str_repeat('a', 32), 'expectedJobId' => null, 'revision' => $migrationDraft->revision, 'legacyConnectionId' => 12];
+    expect(['error' => 'draft_not_found'], $migration->execute('unrelated-key', 'preview', $previewRequest), 'Only the named connection can use a draft');
+    $previewJob = $migration->execute($migrationKey, 'preview', $previewRequest)['job'];
+    expect('queued', $previewJob['status'], 'A migration preview can be requested for an inactive draft');
+    expect($previewJob, $migration->execute($migrationKey, 'preview', $previewRequest)['job'], 'Repeating a preview request is safe');
+    $firstWorker = str_repeat('b', 32);
+    $secondWorker = str_repeat('c', 32);
+    $migration->execute($migrationKey, 'claim', ['workerKey' => $firstWorker]);
+    expect(null, $migration->execute($migrationKey, 'claim', ['workerKey' => $secondWorker])['job'], 'Only the active relay can claim the job');
+    expect('cleanup_work_still_running', $cleanup->execute($migrationKey, 'detach', ['expectedStateVersion' => null])['error'],
+        'A draft-only connection cannot be detached during the relay review');
+    $database->rows(LegacySettingsJob::class)[$migrationKey]->leaseUntil = time() - 1;
+    expect('running', $migration->execute($migrationKey, 'claim', ['workerKey' => $secondWorker])['job']['status'], 'An expired lease can be claimed again');
+    $match = str_repeat('d', 64);
+    $blocked = str_repeat('e', 64);
+    $review = ['reviewId' => str_repeat('f', 64), 'connectionKey' => $migrationKey, 'baseRevision' => $migrationDraft->revision,
+        'installationId' => str_repeat('a', 32), 'legacyConnectionId' => 12, 'manualReview' => ['catalogue'], 'records' => [
+            ['id' => $match, 'kind' => 'option', 'option' => 'activateMainWithActiveVariants', 'enabled' => true, 'status' => 'matched'],
+            ['id' => $blocked, 'kind' => 'tax', 'plentyId' => '0', 'shopwareId' => str_repeat('b', 32), 'status' => 'shopware_reference_missing'],
+        ]];
+    $finish = ['jobId' => $previewJob['id'], 'workerKey' => $secondWorker, 'report' => $review];
+    expect('legacy_settings_lease_changed', $migration->execute($migrationKey, 'finish', array_replace($finish, ['workerKey' => $firstWorker]))['error'],
+        'A relay with an expired lease cannot publish a review');
+    expect('reviewed', $migration->execute($migrationKey, 'finish', $finish)['job']['status'], 'The native review is stored against the same base draft');
+    $selection = ['requestKey' => str_repeat('d', 32), 'expectedJobId' => $previewJob['id'], 'reviewId' => $review['reviewId'], 'ids' => [$blocked]];
+    expect('legacy_settings_selection_unverified', $migration->execute($migrationKey, 'apply', $selection)['error'], 'Blocked records cannot be applied');
+    $selection['ids'] = [$match];
+    $applyJob = $migration->execute($migrationKey, 'apply', $selection)['job'];
+    expect('queued', $applyJob['status'], 'Verified rows can be queued for rechecking');
+    $migration->execute($migrationKey, 'claim', ['workerKey' => $firstWorker]);
+    $targetDraft = $drafts->save(array_replace($migrationDraft->configuration, ['activateMainWithActiveVariants' => true]));
+    $applyResult = ['jobId' => $applyJob['id'], 'workerKey' => $firstWorker, 'draftRevision' => $targetDraft->revision, 'reviewId' => $review['reviewId']];
+    $savedJob = $migration->execute($migrationKey, 'finish', $applyResult)['job'];
+    expect($targetDraft->revision, $savedJob['draftRevision'], 'Only a stored draft can be returned as the migration result');
+    expect($savedJob, $migration->execute($migrationKey, 'finish', $applyResult)['job'], 'The worker can safely repeat completion');
+    expect('unconfigured', $repo->status($migrationKey)['status'], 'Legacy settings review does not release a draft');
+    $retired = $cleanup->execute($migrationKey, 'detach', ['expectedStateVersion' => null]);
+    $migrationPurge = $cleanup->execute($migrationKey, 'plan', ['groups' => ['configuration'], 'expectedStateVersion' => $retired['stateVersion']]);
+    expect(1, $migrationPurge['plan']['counts']['legacySettingsJob'], 'Cleanup counts the reviewed settings job');
+    $cleanup->execute($migrationKey, 'purge', ['planId' => $migrationPurge['plan']['id'], 'confirmConnectionKey' => $migrationKey]);
+    expect(null, $migration->show($migrationKey)['job'], 'Cleanup removes the migration review');
     echo "Connection cleanup preview, isolation and recovery passed.\n";
 }

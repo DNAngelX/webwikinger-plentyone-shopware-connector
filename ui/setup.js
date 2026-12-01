@@ -422,6 +422,9 @@ async function api(path, body) {
         if (data.error === 'image_queue_targets_unavailable') {
             throw new Error('Für die Variante liegt keine offene Bildarbeit mehr vor. Lade die Liste erneut.');
         }
+        if (typeof data.error === 'string' && Object.hasOwn(window.legacySettingsErrors ?? {}, data.error)) {
+            throw new Error(window.legacySettingsErrors[data.error]);
+        }
         if (data.error === 'product_mapping_set_missing' || data.field === 'product_mapping_set_missing') {
             throw new Error('Diese Produktzuordnungsliste wurde für die Verbindung nicht gefunden.');
         }
@@ -1531,6 +1534,7 @@ function showReport(report, message, saved = false) {
     showImageQueueConnection(runConnection);
     showAutomationConnection(runConnection);
     showDomainConnection(runConnection);
+    showLegacySettingsConnection(runConnection, saved ? report.revision : null);
     suggestMaintenanceConnection(runConnection);
     runsStatus.textContent = '';
     runsPanel.hidden = runConnection === null;
@@ -1584,6 +1588,7 @@ function refreshMaintenanceConnection(key, status) {
     showDomainConnection(null);
     showIssuesConnection(null);
     showImageQueueConnection(null);
+    showLegacySettingsConnection(null, null);
     form.reset();
     productMappingSearch.value = '';
     resetProductMappingList();

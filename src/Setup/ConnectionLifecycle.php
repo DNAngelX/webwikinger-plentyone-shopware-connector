@@ -10,6 +10,7 @@ use RuntimeException;
 use WebwikingerShopware\Models\AutomationState;
 use WebwikingerShopware\Models\CatalogueRetry;
 use WebwikingerShopware\Models\ConnectionState;
+use WebwikingerShopware\Models\LegacySettingsJob;
 
 class ConnectionLifecycle
 {
@@ -23,8 +24,9 @@ class ConnectionLifecycle
     public const PRODUCT_MAPPINGS = 'product-mappings';
     public const CATALOGUES = 'catalogue-setup';
     public const IMAGE_QUEUE = 'image-queue';
+    public const LEGACY_SETTINGS = 'legacy-settings';
     public const MAINTENANCE_LOCKS = [self::CATALOGUES, self::STATE, self::DRAFTS, self::ISSUES, self::RUNS, self::RETRIES, self::AUTOMATION,
-        self::SHIPMENTS, self::PRODUCT_MAPPINGS, self::IMAGE_QUEUE];
+        self::SHIPMENTS, self::PRODUCT_MAPPINGS, self::IMAGE_QUEUE, self::LEGACY_SETTINGS];
 
     private DataBase $database;
     private CachingRepository $cache;
@@ -64,6 +66,10 @@ class ConnectionLifecycle
         $now = time();
         $automation = $this->database->query(AutomationState::class)->where('connectionKey', '=', $key)->get()[0] ?? null;
         if ($automation instanceof AutomationState && ($automation->schedule['active']['expiresAt'] ?? 0) > $now) {
+            return true;
+        }
+        if ($this->database->query(LegacySettingsJob::class)->where('connectionKey', '=', $key)
+            ->where('status', '=', 'running')->where('leaseUntil', '>', $now)->limit(1)->get() !== []) {
             return true;
         }
 
