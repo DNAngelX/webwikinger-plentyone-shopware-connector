@@ -26,7 +26,7 @@ export function legacySettingsApi(origin, token) {
         || url.pathname !== '/' || typeof token !== 'string' || token === '') {
         throw new Error('invalid_plenty_configuration');
     }
-    return async (path, body, method = body === undefined ? 'GET' : 'POST') => {
+    return async (path, body, method = body === undefined ? 'GET' : 'POST', responseType = 'json') => {
         const headers = { Accept: 'application/json', Authorization: 'Bearer ' + token };
         const options = { method, headers, redirect: 'error', signal: AbortSignal.timeout(20000) };
         if (body !== undefined) {
@@ -35,6 +35,10 @@ export function legacySettingsApi(origin, token) {
         }
         const reply = await fetch(new URL('/rest/' + path, url), options);
         if (!reply.ok) throw new Error('plenty_http_' + reply.status);
+        if (responseType === 'status') {
+            await reply.body?.cancel();
+            return true;
+        }
         return reply.json();
     };
 }

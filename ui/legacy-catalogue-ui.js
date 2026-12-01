@@ -28,7 +28,7 @@ let reviewed = null;
 let savedRevision = null;
 let busy = false;
 
-async function request(path, body, method = body === undefined ? 'GET' : 'POST') {
+async function request(path, body, method = body === undefined ? 'GET' : 'POST', responseType = 'json') {
     const token = window.backendToken?.();
     const headers = { Accept: 'application/json' };
     if (token) headers.Authorization = 'Bearer ' + token;
@@ -36,6 +36,10 @@ async function request(path, body, method = body === undefined ? 'GET' : 'POST')
     const result = await fetch('/rest/' + path, { method, headers, mode: 'same-origin', credentials: 'same-origin',
         redirect: 'error', signal: AbortSignal.timeout(20000), body: body === undefined ? undefined : JSON.stringify(body) });
     if (!result.ok) throw new Error('plenty_http_' + result.status);
+    if (responseType === 'status') {
+        await result.body?.cancel();
+        return true;
+    }
     return result.json();
 }
 

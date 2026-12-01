@@ -321,8 +321,7 @@ export async function migrateLegacyCatalogue(request, sourceId, options, reviewI
         }
     }
     verifyInactive(await request(targetPath), report, target.id);
-    const nativePreview = await request(targetPath + '/preview');
-    if (!nativePreview || typeof nativePreview !== 'object' || nativePreview.error) {
+    if (await request(targetPath + '/preview', undefined, 'GET', 'status') !== true) {
         throw new Error('catalogue_migration_native_preview_failed');
     }
     let linkedDraft;

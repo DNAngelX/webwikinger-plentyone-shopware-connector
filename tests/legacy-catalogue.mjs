@@ -48,7 +48,7 @@ function setup({ data = legacyContent(), targetActive = false, existing = false,
     const empty = { mappings: { product: { fields: newFields.map(key => ({ key, sources: [], value: null })) } },
         filters: [], customMappings: [] };
     const configuration = { connectionKey: 'fixture', catalogueId: 'prior-id', jobs: { products: false } };
-    const request = async (path, body, method = body === undefined ? 'GET' : 'POST') => {
+    const request = async (path, body, method = body === undefined ? 'GET' : 'POST', responseType) => {
         calls.push([method, path]);
         if (path === 'webwikinger-shopware/v1/catalogue/template') {
             return { id: 'template-ref', type: 'WebwikingerShopware', name: 'shopware-products' };
@@ -67,7 +67,10 @@ function setup({ data = legacyContent(), targetActive = false, existing = false,
         if (path.startsWith(catalogues + '?')) return { isLastPage: true, entries: target ? [source, target] : [source] };
         if (path === catalogues + '/' + sourceId + '/content') return structuredClone(data);
         if (path === catalogues + '/' + targetId) return target;
-        if (path === catalogues + '/' + targetId + '/preview') return [];
+        if (path === catalogues + '/' + targetId + '/preview') {
+            assert.equal(responseType, 'status');
+            return true;
+        }
         if (path === catalogues && method === 'POST') {
             assert.equal(body.active, false);
             assert.equal(body.template, 'template-ref');
