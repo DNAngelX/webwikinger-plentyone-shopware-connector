@@ -29,6 +29,10 @@ class ConnectorRouteServiceProvider extends RouteServiceProvider
                     ->where('revision', '[0-9a-f]{64}');
                 $router->get($base . '/setup/drafts/{revision}/product-mapping', 'ProductMappingController@lookup')
                     ->where('revision', '[0-9a-f]{64}');
+                $router->post($base . '/setup/drafts/{revision}/product-mapping-removal-preview', 'ProductMappingController@removalPreview')
+                    ->where('revision', '[0-9a-f]{64}');
+                $router->post($base . '/setup/drafts/{revision}/product-mapping-removals', 'ProductMappingController@removeMappings')
+                    ->where('revision', '[0-9a-f]{64}');
                 $router->get($base . '/connections/{connectionKey}/product-mapping-sets/{setId}', 'ProductMappingController@page')
                     ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}')->where('setId', '[0-9a-f]{64}');
                 $router->post($base . '/setup/drafts/{revision}/runs', 'SetupController@saveRun')

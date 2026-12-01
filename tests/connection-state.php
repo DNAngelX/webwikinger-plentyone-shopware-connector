@@ -191,6 +191,8 @@ namespace {
     use WebwikingerShopware\Models\SetupDraft;
     use WebwikingerShopware\Models\SyncRun;
     use WebwikingerShopware\Setup\ProductMappingRepository;
+    use WebwikingerShopware\Setup\ProductMappingRemoval;
+    use WebwikingerShopware\Setup\SetupConfiguration;
     use WebwikingerShopware\Models\ProductMappingSet;
     use WebwikingerShopware\Models\ProductMappingBlock;
     use WebwikingerShopware\Setup\CleanupRepository;
@@ -213,6 +215,8 @@ namespace {
     require __DIR__ . '/../src/Models/ProductMappingSet.php';
     require __DIR__ . '/../src/Models/ProductMappingBlock.php';
     require __DIR__ . '/../src/Setup/ProductMappingRepository.php';
+    require __DIR__ . '/../src/Setup/ProductMappingRemoval.php';
+    require __DIR__ . '/../src/Setup/SetupConfiguration.php';
     require __DIR__ . '/../src/Models/AutomationState.php';
     require __DIR__ . '/../src/Models/CatalogueRetry.php';
     require __DIR__ . '/../src/Setup/DraftRepository.php';
@@ -396,5 +400,56 @@ namespace {
     expect($clock - 800, $checkpoint['updatedSince'], 'A two-minute overlap includes changes made while the export was starting');
     expect(null, $runs->catalogueCheckpoint($other, $installation, $fingerprint, $clock + 86400 - 7200)['updatedSince'],
         'An expired full export requires a new baseline even after a recent incremental run');
+
+    $mappingKey = 'mapping-removal-test';
+    $store = static function (string $sort, array $rows) use ($mappingRepository, $mappingKey): array {
+        return array_map(static fn (array $block): string => $mappingRepository->storeBlock($mappingKey, $sort, $block)['blockId'],
+            array_chunk($rows, ProductMappingRepository::BLOCK_SIZE));
+    };
+    $list = $mappingRepository->seal($mappingKey, $store('variationId', $seed),
+        $store('shopwareId', array_values(array_filter($seed, static fn (array $row): bool => $row['shopwareId'] !== null))));
+    $drafts = new DraftRepository($database, $lifecycle);
+    $configuration = SetupConfiguration::normalize([
+        'connectionKey' => $mappingKey, 'label' => 'Mapping removal test', 'transport' => 'lanRelay', 'plentyClientId' => 1,
+        'productMappingSetId' => $list['setId'], 'productOverrides' => [
+            ['variationId' => 400, 'shopwareId' => null],
+            ['variationId' => 1000, 'shopwareId' => str_repeat('f', 32)],
+        ],
+    ]);
+    $base = $drafts->save($configuration);
+    $release = $repo->change($mappingKey, 'active', $base, null);
+    expect('active', $release['status'], 'A mapping set can be used by a released draft');
+    $removal = new ProductMappingRemoval($mappingRepository, $drafts);
+    $selection = ['variationIds' => [1000, 401, 400, 399, 1]];
+    $reviewed = $removal->preview($base->revision, $base->configuration, $selection);
+    expect([
+        $seed[0], $seed[398], ['variationId' => 400, 'shopwareId' => null],
+        $seed[400], ['variationId' => 1000, 'shopwareId' => str_repeat('f', 32)],
+    ], $reviewed['entries'], 'Preview includes the effective, sorted mapping, even if it is an individual override');
+    expect(1, count($database->rows(ProductMappingSet::class)), 'Preview does not create a mapping set');
+    expect($reviewed, $removal->preview($base->revision, $base->configuration, ['variationIds' => [1, 399, 400, 401, 1000]]),
+        'Preview identity is independent of order');
+    try {
+        $removal->apply($base->revision, $base->configuration, ['variationIds' => [1], 'removalId' => $reviewed['removalId']]);
+        throw new RuntimeException('An unrelated confirmation was accepted');
+    } catch (RuntimeException $exception) {
+        expect('product_mapping_removal_stale', $exception->getMessage(), 'Confirmation is bound to the exact selection');
+    }
+    $confirmed = $selection + ['removalId' => $reviewed['removalId']];
+    $result = $removal->apply($base->revision, $base->configuration, $confirmed);
+    $next = $result['draft']['configuration'];
+    expect([1, 399, 400, 401, 1000], $result['removedVariationIds'], 'Only the reviewed mappings were removed');
+    expect(false, isset($next['productOverrides']), 'The matching individual overrides were removed too');
+    expect(397, $mappingRepository->page($mappingKey, $next['productMappingSetId'], 1)['count'], 'The new set has the remaining records');
+    expect([], $mappingRepository->lookup($mappingKey, $next['productMappingSetId'], 'shopwareId', [$seed[400]['shopwareId']]),
+        'Removal also updates the reverse search');
+    expect([$seed[400]], $mappingRepository->lookup($mappingKey, $list['setId'], 'shopwareId', [$seed[400]['shopwareId']]),
+        'The original set still supports rollback');
+    expect([2 => $seed[1]['shopwareId']], $mappingRepository->resolve($next, [1, 2, 399, 400, 401, 1000]),
+        'Only the selected variations return to default mapping resolution');
+    expect($release, $repo->status($mappingKey), 'Removal does not release a draft');
+    expect($result, $removal->apply($base->revision, $base->configuration, $confirmed), 'Repeating removal yields the same new draft');
+    $last = $mappingRepository->seal($mappingKey, $store('variationId', [['variationId' => 92, 'shopwareId' => null]]), []);
+    expect(null, $mappingRepository->withoutVariations($mappingKey, $last['setId'], [92]), 'Removing the last row clears the set reference');
     echo "Connection cleanup preview, isolation and recovery passed.\n";
 }

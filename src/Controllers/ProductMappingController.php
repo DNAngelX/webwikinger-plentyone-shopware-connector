@@ -12,6 +12,7 @@ use RuntimeException;
 use Throwable;
 use WebwikingerShopware\Setup\Administrator;
 use WebwikingerShopware\Setup\DraftRepository;
+use WebwikingerShopware\Setup\ProductMappingRemoval;
 use WebwikingerShopware\Setup\ProductMappingRepository;
 
 class ProductMappingController extends Controller
@@ -126,6 +127,30 @@ class ProductMappingController extends Controller
         }
     }
 
+    public function removalPreview(string $revision, Request $request, Response $response, ProductMappingRemoval $removal)
+    {
+        try {
+            $configuration = $this->configuration($revision, $request);
+            $input = json_decode($request->getContent(), true);
+
+            return $response->json($removal->preview($revision, $configuration, is_array($input) ? $input : []));
+        } catch (Throwable $exception) {
+            return $this->failure($response, $exception);
+        }
+    }
+
+    public function removeMappings(string $revision, Request $request, Response $response, ProductMappingRemoval $removal)
+    {
+        try {
+            $configuration = $this->configuration($revision, $request);
+            $input = json_decode($request->getContent(), true);
+
+            return $response->json($removal->apply($revision, $configuration, is_array($input) ? $input : []));
+        } catch (Throwable $exception) {
+            return $this->failure($response, $exception);
+        }
+    }
+
     private function configuration(string $revision, Request $request): array
     {
         if (!$this->administrator->allows($request)) {
@@ -151,7 +176,7 @@ class ProductMappingController extends Controller
         if ($exception instanceof InvalidArgumentException) {
             return $response->json(['error' => $code], 422);
         }
-        if (in_array($code, ['connection_update_in_progress', 'connection_key_mismatch', 'connection_detached'], true)) {
+        if (in_array($code, ['connection_update_in_progress', 'connection_key_mismatch', 'connection_detached', 'product_mapping_removal_stale'], true)) {
             return $response->json(['error' => $code], 409);
         }
 

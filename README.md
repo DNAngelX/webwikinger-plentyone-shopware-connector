@@ -866,14 +866,20 @@ effective list, including any individual overrides.
 
 In the Terra setup, open **Verkaufskanäle und Zuordnungen → Produktzuordnungsliste**
 to review or search the list. **Im Entwurf bearbeiten** adds an individual
-override. To remove an entry from the list itself, export the list, remove
-the entry and import the edited file without `--merge`. Older revisions can
-still reference their original lists. Connection cleanup removes all staged
-blocks and sealed lists that belong to that connection.
+override. To remove mappings, select up to 200 rows across pages, choose
+**Entfernen prüfen** and save the preview as a new draft. The removal also
+clears selected individual overrides. Releasing that draft restores the
+standard export for those variations, which can create new Shopware products.
+Older revisions keep their original lists. Connection cleanup removes all
+staged blocks and sealed lists that belong to that connection.
 
 The REST API offers block upload, sealing, paging and lookup. MCP exposes
 `product_mapping_store_block`, `product_mapping_seal_set`,
-`product_mapping_read_page` and `product_mapping_lookup`. Catalogue export,
+`product_mapping_read_page` and `product_mapping_lookup`. Use the REST
+removal preview and confirmation routes or the MCP tools
+`product_mapping_preview_removal` and `product_mapping_remove_from_draft`
+to save the same change.
+Catalogue export,
 media, price/stock, cross-selling and order matching use the released
 revision's effective mappings. The first product export after changing
 the attached list starts a new full-export checkpoint.

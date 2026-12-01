@@ -86,16 +86,7 @@ class ProductMappingRepository
                 if ($pairs !== []) {
                     throw new InvalidArgumentException('product_mapping_indexes_differ');
                 }
-                $set = pluginApp(ProductMappingSet::class);
-                $set->setId = $setId;
-                $set->connectionKey = $key;
-                $set->count = $count;
-                $set->variationBlocks = $variationBlocks;
-                $set->productBlocks = $productBlocks;
-                if (!$this->lifecycle->holds($key, [ConnectionLifecycle::PRODUCT_MAPPINGS], $owner)
-                    || !$this->database->save($set) instanceof ProductMappingSet) {
-                    throw new RuntimeException('product_mapping_save_failed');
-                }
+                $set = $this->saveSet($key, $setId, $count, $variationBlocks, $productBlocks, $owner);
             }
 
             return $this->describe($set);
@@ -116,6 +107,33 @@ class ProductMappingRepository
     public function lookup(string $key, string $setId, string $sort, array $ids): array
     {
         return $this->entries($this->get($key, $setId), $sort, $ids);
+    }
+
+    public function withoutVariations(string $key, string $setId, array $variationIds): ?string
+    {
+        $set = $this->get($key, $setId);
+        $removed = $this->entries($set, 'variationId', $variationIds);
+        if ($removed === []) {
+            return $setId;
+        }
+        $count = $set->count - count($removed);
+        if ($count === 0) {
+            return null;
+        }
+        $productIds = array_filter(array_column($removed, 'shopwareId'));
+        $variations = $this->prune($key, $set->variationBlocks, 'variationId', array_column($removed, 'variationId'));
+        $products = $this->prune($key, $set->productBlocks, 'shopwareId', array_values($productIds));
+        $newId = self::digest([$key, array_column($variations, 'id'), array_column($products, 'id')]);
+        $owner = $this->lifecycle->beginWrite(ConnectionLifecycle::PRODUCT_MAPPINGS, $key);
+        try {
+            if ($this->find($key, $newId) === null) {
+                $this->saveSet($key, $newId, $count, $variations, $products, $owner);
+            }
+        } finally {
+            $this->lifecycle->release($key, [ConnectionLifecycle::PRODUCT_MAPPINGS], $owner);
+        }
+
+        return $newId;
     }
 
     public function resolve(array $configuration, array $variationIds): array
@@ -152,6 +170,22 @@ class ProductMappingRepository
         }
         $index = $sort === 'variationId' ? $set->variationBlocks : $set->productBlocks;
         $wanted = array_fill_keys($values, true);
+        $result = [];
+        foreach (array_chunk($this->matchingBlocks($index, $values), 25) as $ids) {
+            foreach ($this->requireBlocks($set->connectionKey, $ids) as $block) {
+                foreach ($block->entries as $entry) {
+                    if (isset($wanted[$entry[$sort]])) {
+                        $result[] = $entry;
+                    }
+                }
+            }
+        }
+
+        return $result;
+    }
+
+    private function matchingBlocks(array $index, array $values): array
+    {
         $blocks = [];
         foreach ($values as $value) {
             $first = 0;
@@ -169,18 +203,60 @@ class ProductMappingRepository
                 }
             }
         }
-        $result = [];
-        foreach (array_chunk(array_keys($blocks), 25) as $ids) {
-            foreach ($this->requireBlocks($set->connectionKey, $ids) as $block) {
+
+        return array_keys($blocks);
+    }
+
+    private function prune(string $key, array $index, string $sort, array $values): array
+    {
+        // The sealed indexes already agree. Removing the same pairs preserves that invariant.
+        $changes = [];
+        $wanted = array_fill_keys($values, true);
+        foreach (array_chunk($this->matchingBlocks($index, $values), 25) as $ids) {
+            foreach ($this->requireBlocks($key, $ids) as $block) {
+                $entries = [];
                 foreach ($block->entries as $entry) {
                     if (isset($wanted[$entry[$sort]])) {
-                        $result[] = $entry;
+                        unset($wanted[$entry[$sort]]);
+                    } else {
+                        $entries[] = $entry;
                     }
                 }
+                $changes[$block->blockId] = $entries === [] ? null : [
+                    'id' => $this->storeBlock($key, $sort, $entries)['blockId'],
+                    'first' => $entries[0][$sort],
+                    'last' => $entries[count($entries) - 1][$sort],
+                ];
+            }
+        }
+        if ($wanted !== []) {
+            throw new RuntimeException('product_mapping_indexes_differ');
+        }
+        $pruned = [];
+        foreach ($index as $block) {
+            $replacement = array_key_exists($block['id'], $changes) ? $changes[$block['id']] : $block;
+            if ($replacement !== null) {
+                $pruned[] = $replacement;
             }
         }
 
-        return $result;
+        return $pruned;
+    }
+
+    private function saveSet(string $key, string $id, int $count, array $variations, array $products, string $owner): ProductMappingSet
+    {
+        $set = pluginApp(ProductMappingSet::class);
+        $set->setId = $id;
+        $set->connectionKey = $key;
+        $set->count = $count;
+        $set->variationBlocks = $variations;
+        $set->productBlocks = $products;
+        if (!$this->lifecycle->holds($key, [ConnectionLifecycle::PRODUCT_MAPPINGS], $owner)
+            || !$this->database->save($set) instanceof ProductMappingSet) {
+            throw new RuntimeException('product_mapping_save_failed');
+        }
+
+        return $set;
     }
 
     private function index(string $key, array $ids, string $sort, array &$pairs, int &$count): array

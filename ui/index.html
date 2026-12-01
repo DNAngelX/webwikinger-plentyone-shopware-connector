@@ -147,9 +147,13 @@
                 <button type="button" id="next-product-mappings" disabled>Weiter</button>
               </div>
               <p id="product-mapping-status" role="status"></p>
+              <div class="actions reference-actions">
+                <button type="button" id="preview-product-mapping-removal" disabled>Entfernen prüfen</button>
+                <span id="product-mapping-selection-status" role="status"></span>
+              </div>
               <div class="table-scroll" id="product-mapping-results" hidden>
                 <table aria-label="Produktzuordnungsliste">
-                  <thead><tr><th scope="col">Varianten-ID</th><th scope="col">Shopware-Produkt-ID</th><th scope="col">Aktion</th></tr></thead>
+                  <thead><tr><th scope="col"><input type="checkbox" id="select-product-mapping-page" aria-label="Alle Einträge dieser Seite auswählen" disabled></th><th scope="col">Varianten-ID</th><th scope="col">Shopware-Produkt-ID</th><th scope="col">Aktion</th></tr></thead>
                   <tbody id="product-mapping-set-rows"></tbody>
                 </table>
               </div>
@@ -402,5 +406,21 @@
       </section>
     </div>
   </main>
+  <dialog id="product-mapping-removal" class="product-mapping-removal" aria-labelledby="product-mapping-removal-title">
+    <h2 id="product-mapping-removal-title">Produktzuordnungen entfernen</h2>
+    <p id="product-mapping-removal-count"></p>
+    <p>Nach einer Freigabe greift für diese Varianten wieder der Standardexport. Dabei können neue Shopware-Produkte entstehen.</p>
+    <div class="table-scroll">
+      <table aria-label="Zu entfernende Produktzuordnungen">
+        <thead><tr><th scope="col">Varianten-ID</th><th scope="col">Zuordnung im geladenen Entwurf</th></tr></thead>
+        <tbody id="product-mapping-removal-rows"></tbody>
+      </table>
+    </div>
+    <p id="product-mapping-removal-status" role="status"></p>
+    <div class="actions">
+      <button type="button" id="cancel-product-mapping-removal" autofocus>Abbrechen</button>
+      <button type="button" id="save-product-mapping-removal">Als Entwurf speichern</button>
+    </div>
+  </dialog>
 </body>
 </html>

@@ -57,6 +57,17 @@ button:disabled { opacity: .58; }
 .domain-change p, .domain-change li { overflow-wrap: anywhere; }
 .domain-change #domain-apply { margin-top: 8px; }
 .table-scroll { overflow-x: auto; margin-top: 16px; }
+.product-mapping-removal {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  max-width: min(620px, calc(100vw - 32px));
+  padding: 20px;
+}
+.product-mapping-removal::backdrop { background: rgb(16 28 35 / 45%); }
+.product-mapping-removal .table-scroll { max-height: 36vh; overflow: auto; }
+.product-mapping-removal .actions { margin-top: 12px; }
 table { width: 100%; border-collapse: collapse; }
 th, td { padding: 9px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
 th { color: var(--muted); font-size: .9rem; }

@@ -22,6 +22,18 @@ const productMappingStatus = document.getElementById('product-mapping-status');
 const loadProductMappings = document.getElementById('load-product-mappings');
 const previousProductMappings = document.getElementById('previous-product-mappings');
 const nextProductMappings = document.getElementById('next-product-mappings');
+const selectProductMappingPage = document.getElementById('select-product-mapping-page');
+const productMappingSelectionStatus = document.getElementById('product-mapping-selection-status');
+const previewProductMappingRemoval = document.getElementById('preview-product-mapping-removal');
+const productMappingRemoval = document.getElementById('product-mapping-removal');
+const productMappingRemovalRows = document.getElementById('product-mapping-removal-rows');
+const productMappingRemovalCount = document.getElementById('product-mapping-removal-count');
+const productMappingRemovalStatus = document.getElementById('product-mapping-removal-status');
+const cancelProductMappingRemoval = document.getElementById('cancel-product-mapping-removal');
+const saveProductMappingRemoval = document.getElementById('save-product-mapping-removal');
+const selectedProductMappings = new Set();
+let productMappingRemovalPlan = null;
+let productMappingRemovalLoading = false;
 let productMappingPage = 1;
 let productMappingRequest = 0;
 const dynamicPropertyPanel = document.getElementById('dynamic-properties');
@@ -316,6 +328,9 @@ async function api(path, body) {
         if (data.field === 'product_mapping_override_conflict') {
             throw new Error('Mindestens eine Shopware-Produkt-ID ist in der Liste bereits einer anderen Variante zugeordnet.');
         }
+        if (data.error === 'product_mapping_removal_stale' || data.error === 'product_mapping_removal_selection_missing') {
+            throw new Error('Die Auswahl passt nicht zur geladenen Revision. Lade den Entwurf und prüfe die Auswahl erneut.');
+        }
         if (typeof data.error === 'string' && Object.hasOwn(shipmentErrors, data.error)) {
             throw new Error(shipmentErrors[data.error]);
         }
@@ -499,8 +514,33 @@ removeMappings.addEventListener('click', () => {
     mappingStatus.textContent = selected.filter(Boolean).length + ' Zuordnungen aus dem Entwurf entfernt.';
 });
 
-function resetProductMappingList() {
+function productMappingRemovalBase() {
+    if (stateDraft?.productMappingSetId === productMappingSetId.value.trim()
+        && stateDraft.key === form.elements.namedItem('connectionKey').value) {
+        return stateDraft;
+    }
+    return null;
+}
+
+function refreshProductMappingSelection() {
+    const canSelect = productMappingRemovalBase() !== null;
+    const checkboxes = [...productMappingRows.querySelectorAll('input[data-variation-id]')];
+    let checked = 0;
+    for (const checkbox of checkboxes) {
+        checkbox.checked = selectedProductMappings.has(Number(checkbox.dataset.variationId));
+        checkbox.disabled = !canSelect;
+        if (checkbox.checked) checked++;
+    }
+    selectProductMappingPage.disabled = !canSelect || checkboxes.length === 0;
+    selectProductMappingPage.checked = checked > 0 && checked === checkboxes.length;
+    selectProductMappingPage.indeterminate = checked > 0 && checked < checkboxes.length;
+    previewProductMappingRemoval.disabled = !canSelect || selectedProductMappings.size === 0 || productMappingRemovalLoading;
+    productMappingSelectionStatus.textContent = selectedProductMappings.size ? selectedProductMappings.size + ' ausgewählt' : '';
+}
+
+function resetProductMappingList(clearSelection = true) {
     ++productMappingRequest;
+    if (clearSelection) selectedProductMappings.clear();
     productMappingPage = 1;
     productMappingResults.hidden = true;
     productMappingRows.replaceChildren();
@@ -508,10 +548,11 @@ function resetProductMappingList() {
     loadProductMappings.disabled = false;
     previousProductMappings.disabled = true;
     nextProductMappings.disabled = true;
+    refreshProductMappingSelection();
 }
 
 async function showProductMappingList(page) {
-    resetProductMappingList();
+    resetProductMappingList(false);
     const request = productMappingRequest;
     const connection = form.elements.namedItem('connectionKey').value;
     const id = productMappingSetId.value.trim();
@@ -537,9 +578,23 @@ async function showProductMappingList(page) {
         nextProductMappings.disabled = view.page >= view.pages;
         productMappingStatus.textContent = view.entries.length ? view.count + ' Zuordnungen · Seite ' + view.page + ' von ' + view.pages
             : 'Keine Zuordnung gefunden.';
+        if (view.entries.length && !productMappingRemovalBase()) {
+            productMappingStatus.textContent += ' · Zum Entfernen die Listen-ID zuerst im Entwurf speichern.';
+        }
         productMappingResults.hidden = view.entries.length === 0;
         for (const { variationId, shopwareId } of view.entries) {
             const row = productMappingRows.insertRow();
+            const checkbox = document.createElement('input');
+            checkbox.type = 'checkbox';
+            checkbox.dataset.variationId = String(variationId);
+            checkbox.ariaLabel = 'Variante ' + variationId + ' auswählen';
+            checkbox.addEventListener('change', () => {
+                if (!checkbox.checked) selectedProductMappings.delete(variationId);
+                else if (selectedProductMappings.size < 200) selectedProductMappings.add(variationId);
+                else productMappingStatus.textContent = 'Pro Entwurf lassen sich bis zu 200 ausgewählte Zuordnungen entfernen.';
+                refreshProductMappingSelection();
+            });
+            row.insertCell().append(checkbox);
             row.insertCell().textContent = String(variationId);
             row.insertCell().textContent = shopwareId ?? 'Vom Export ausgeschlossen';
             const edit = document.createElement('button');
@@ -563,6 +618,7 @@ async function showProductMappingList(page) {
             });
             row.insertCell().append(edit);
         }
+        refreshProductMappingSelection();
     } catch (error) {
         if (request === productMappingRequest) productMappingStatus.textContent = error.message;
     } finally {
@@ -571,11 +627,107 @@ async function showProductMappingList(page) {
 }
 
 productMappingSetId.addEventListener('input', resetProductMappingList);
-productMappingSearch.addEventListener('input', resetProductMappingList);
+productMappingSearch.addEventListener('input', () => resetProductMappingList(false));
 form.elements.namedItem('connectionKey').addEventListener('input', resetProductMappingList);
+productMappingSearch.addEventListener('keydown', event => {
+    if (event.key === 'Enter') {
+        event.preventDefault();
+        showProductMappingList(1);
+    }
+});
 loadProductMappings.addEventListener('click', () => showProductMappingList(1));
 previousProductMappings.addEventListener('click', () => showProductMappingList(productMappingPage - 1));
 nextProductMappings.addEventListener('click', () => showProductMappingList(productMappingPage + 1));
+
+selectProductMappingPage.addEventListener('change', () => {
+    const ids = [...productMappingRows.querySelectorAll('input[data-variation-id]')].map(input => Number(input.dataset.variationId));
+    if (!selectProductMappingPage.checked) {
+        for (const id of ids) selectedProductMappings.delete(id);
+    } else {
+        const next = new Set([...selectedProductMappings, ...ids]);
+        if (next.size <= 200) {
+            for (const id of ids) selectedProductMappings.add(id);
+        } else {
+            productMappingStatus.textContent = 'Pro Entwurf lassen sich bis zu 200 ausgewählte Zuordnungen entfernen.';
+        }
+    }
+    refreshProductMappingSelection();
+});
+
+previewProductMappingRemoval.addEventListener('click', async () => {
+    const base = productMappingRemovalBase();
+    if (!base || selectedProductMappings.size === 0) return;
+    const variationIds = [...selectedProductMappings].sort((a, b) => a - b);
+    productMappingRemovalLoading = true;
+    refreshProductMappingSelection();
+    try {
+        const path = '/setup/drafts/' + encodeURIComponent(base.revision);
+        const plan = await api(path + '/product-mapping-removal-preview', { variationIds });
+        if (base !== productMappingRemovalBase() || variationIds.length !== selectedProductMappings.size
+            || variationIds.some(id => !selectedProductMappings.has(id))) return;
+        if (plan.baseRevision !== base.revision || plan.connectionKey !== base.key || plan.setId !== base.productMappingSetId
+            || !/^[a-f0-9]{64}$/.test(plan.removalId ?? '') || !Array.isArray(plan.entries)
+            || plan.entries.length !== variationIds.length || plan.entries.some((entry, index) => entry.variationId !== variationIds[index])) {
+            throw new Error('Die Vorschau konnte nicht bestätigt werden.');
+        }
+        productMappingRemovalPlan = { base, path, variationIds, removalId: plan.removalId };
+        productMappingRemovalRows.replaceChildren();
+        for (const entry of plan.entries) {
+            const row = productMappingRemovalRows.insertRow();
+            row.insertCell().textContent = String(entry.variationId);
+            row.insertCell().textContent = entry.shopwareId ?? 'Vom Export ausgeschlossen';
+        }
+        productMappingRemovalCount.textContent = variationIds.length === 1 ? 'Eine Produktzuordnung wird aus dem Entwurf entfernt.'
+            : variationIds.length + ' Produktzuordnungen werden aus dem Entwurf entfernt.';
+        productMappingRemovalStatus.textContent = '';
+        productMappingRemoval.showModal();
+    } catch (error) {
+        productMappingStatus.textContent = error.message;
+    } finally {
+        productMappingRemovalLoading = false;
+        refreshProductMappingSelection();
+    }
+});
+
+cancelProductMappingRemoval.addEventListener('click', () => productMappingRemoval.close());
+productMappingRemoval.addEventListener('cancel', event => {
+    if (saveProductMappingRemoval.disabled) event.preventDefault();
+});
+productMappingRemoval.addEventListener('close', () => { productMappingRemovalPlan = null; });
+saveProductMappingRemoval.addEventListener('click', async () => {
+    const plan = productMappingRemovalPlan;
+    if (!plan || plan.base !== productMappingRemovalBase()) {
+        productMappingRemovalStatus.textContent = 'Der angezeigte Entwurf hat gewechselt. Prüfe die Auswahl erneut.';
+        return;
+    }
+    const { base, path, variationIds, removalId } = plan;
+    saveProductMappingRemoval.disabled = cancelProductMappingRemoval.disabled = true;
+    productMappingRemovalStatus.textContent = 'Entwurf wird gespeichert …';
+    try {
+        const response = await api(path + '/product-mapping-removals', { variationIds, removalId });
+        const draft = response.draft;
+        if (response.baseRevision !== base.revision || response.removalId !== removalId || draft?.state !== 'draft'
+            || draft.configuration?.connectionKey !== base.key) throw new Error('Der neue Entwurf konnte nicht bestätigt werden.');
+        productMappingRemoval.close();
+        if (productMappingRemovalBase() === base) {
+            productMappingSetId.value = draft.configuration.productMappingSetId ?? '';
+            const removed = new Set(variationIds.map(String));
+            mappings.product = mappings.product.filter(row => !removed.has(row.plentyId));
+            showMappings();
+            productMappingSearch.value = '';
+            resetProductMappingList();
+            showReport(draft, 'Produktzuordnungen aus dem Entwurf entfernt', true);
+            if (productMappingSetId.value) await showProductMappingList(1);
+        } else {
+            productMappingStatus.textContent = 'Neuer Entwurf gespeichert · Revision ' + draft.revision.slice(0, 12);
+        }
+        await loadDrafts(1);
+    } catch (error) {
+        productMappingRemovalStatus.textContent = error.message;
+    } finally {
+        saveProductMappingRemoval.disabled = cancelProductMappingRemoval.disabled = false;
+    }
+});
 
 function dynamicInput(field, labelText, maxLength, object) {
     const label = document.createElement('label');
@@ -957,7 +1109,10 @@ function showReport(report, message, saved = false) {
     runsStatus.textContent = '';
     runsPanel.hidden = runConnection === null;
     runsResults.hidden = true;
-    stateDraft = runConnection === null ? null : { key: runConnection, revision: report.revision };
+    if (stateDraft?.revision !== report.revision || !saved) selectedProductMappings.clear();
+    stateDraft = runConnection === null ? null : { key: runConnection, revision: report.revision,
+        productMappingSetId: report.configuration?.productMappingSetId };
+    refreshProductMappingSelection();
     connectionState = null;
     connectionPanel.hidden = stateDraft === null;
     connectionActivate.hidden = true;

@@ -200,6 +200,19 @@ server.registerTool("product_mapping_lookup", {
 }, ({ revision, ...ids }) => call("setup/drafts/" + revision + "/product-mapping?" +
     new URLSearchParams(Object.entries(ids).map(([field, value]) => [field, String(value)]))));
 
+const productMappingRemovalIds = z.array(z.number().int().min(1).max(2147483647)).min(1).max(200);
+server.registerTool("product_mapping_preview_removal", {
+    description: "Preview the product mappings and exclusions that would be removed from a new configuration draft.",
+    inputSchema: { revision: issueId, variationIds: productMappingRemovalIds },
+    annotations: { readOnlyHint: true },
+}, ({ revision, variationIds }) => call("setup/drafts/" + revision + "/product-mapping-removal-preview", { variationIds }));
+
+server.registerTool("product_mapping_remove_from_draft", {
+    description: "Confirm the selected mapping removals and save a new unpublished draft. No Shopware or PlentyONE products are deleted.",
+    inputSchema: { revision: issueId, variationIds: productMappingRemovalIds, removalId: issueId },
+    annotations: { destructiveHint: false, idempotentHint: true },
+}, ({ revision, ...selection }) => call("setup/drafts/" + revision + "/product-mapping-removals", selection));
+
 server.registerTool("catalogue_template", {
     description: "Get the PlentyONE template ID for the Shopware product catalogue.",
     annotations: { readOnlyHint: true },

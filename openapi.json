@@ -1578,6 +1578,56 @@
         }
       }
     },
+    "/setup/drafts/{revision}/product-mapping-removal-preview": {
+      "post": {
+        "operationId": "previewProductMappingRemoval",
+        "summary": "Review selected mapping removals before saving a new draft",
+        "parameters": [{"name": "revision", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "required": ["variationIds"], "properties": {
+            "variationIds": {"type": "array", "uniqueItems": true, "minItems": 1, "maxItems": 200,
+              "items": {"type": "integer", "minimum": 1, "maximum": 2147483647}}
+          }
+        }}}},
+        "responses": {
+          "200": {"description": "Effective mappings to remove and the confirmation ID for this revision and selection",
+            "content": {"application/json": {"schema": {"type": "object",
+              "required": ["baseRevision", "connectionKey", "setId", "entries", "removalId"],
+              "properties": {
+                "baseRevision": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+                "connectionKey": {"type": "string"},
+                "setId": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"},
+                "entries": {"type": "array", "items": {"$ref": "#/components/schemas/ProductMappingEntry"}},
+                "removalId": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+              }
+            }}}},
+          "403": {"description": "Backend administrator required"},
+          "404": {"description": "Draft or mapping set not found"},
+          "422": {"description": "The selection is invalid or includes variations without a mapping"}
+        }
+      }
+    },
+    "/setup/drafts/{revision}/product-mapping-removals": {
+      "post": {
+        "operationId": "removeProductMappingsFromDraft",
+        "summary": "Save a new unpublished draft with the reviewed mappings removed",
+        "parameters": [{"name": "revision", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "required": ["variationIds", "removalId"], "properties": {
+            "variationIds": {"type": "array", "uniqueItems": true, "minItems": 1, "maxItems": 200,
+              "items": {"type": "integer", "minimum": 1, "maximum": 2147483647}},
+            "removalId": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+          }
+        }}}},
+        "responses": {
+          "200": {"description": "Base revision, removal ID, removed variation IDs and the saved draft"},
+          "403": {"description": "Backend administrator required"},
+          "404": {"description": "Draft or mapping set not found"},
+          "409": {"description": "Confirmation does not match the reviewed selection, or the connection is unavailable for writes"},
+          "422": {"description": "Invalid confirmation or selection"}
+        }
+      }
+    },
     "/setup/drafts/{revision}/product-mapping": {
       "get": {
         "operationId": "lookupProductMapping",
