@@ -26,7 +26,11 @@ async function child(filename, args, env) {
         throw new Error(code.test(stderr) ? stderr : 'automation_worker_no_response');
     }
 
-    return JSON.parse(result.stdout);
+    try {
+        return JSON.parse(result.stdout);
+    } catch {
+        throw new Error('automation_worker_output_invalid');
+    }
 }
 
 async function runOrderJob(claim, key, request, guard, env) {
@@ -65,7 +69,7 @@ async function runOrderJob(claim, key, request, guard, env) {
 }
 
 async function completeJob(claim, key, request, env) {
-    const guard = automationGuard(request, prefix, key, claim.revision, claim.job);
+    const guard = automationGuard(request, prefix, key, claim.revision, claim.job, env);
     await guard();
     if (claim.job === 'catalogue-retry') {
         const retry = await child('./run-catalogue-retry.mjs', ['--apply'], env);
@@ -101,16 +105,18 @@ try {
     const rest = new URL('/rest/', origin);
     const request = async (path, body) => {
         const headers = { Accept: 'application/json', Authorization: 'Bearer ' + token };
+        if (body !== undefined) headers['Content-Type'] = 'application/json';
         for (let attempt = 0; ; attempt++) {
-            if (body !== undefined) headers['Content-Type'] = 'application/json';
             const response = await fetch(new URL(path, rest), {
                 headers, redirect: 'error', signal: AbortSignal.timeout(20000),
                 ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }),
-            });
-            const result = await response.json().catch(() => null);
-            if (response.ok && result !== null) return result;
-            const error = code.test(result?.error ?? '') ? result.error : 'plenty_http_' + response.status;
-            if (attempt === 2 || (!(response.status >= 502 && response.status <= 504) && error !== 'automation_update_in_progress')) {
+            }).catch(() => null);
+            const result = await response?.json().catch(() => null);
+            if (response?.ok && result != null) return result;
+            const error = code.test(result?.error ?? '') ? result.error
+                : response ? 'plenty_http_' + response.status : 'automation_plenty_network_error';
+            const transient = response === null || [502, 503, 504].includes(response.status) || error === 'automation_update_in_progress';
+            if (attempt === 2 || !transient) {
                 throw new Error(error);
             }
             await new Promise(resolve => setTimeout(resolve, 750 * (attempt + 1)));

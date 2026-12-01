@@ -3,9 +3,9 @@
 const idPattern = /^[a-f0-9]{64}$/;
 const workerPattern = /^[a-f0-9]{32}$/;
 
-export function automationGuard(request, prefix, connectionKey, revision, job) {
-    const id = process.env.PLENTY_AUTOMATION_ID;
-    const workerKey = process.env.PLENTY_AUTOMATION_WORKER;
+export function automationGuard(request, prefix, connectionKey, revision, job, environment = process.env) {
+    const id = environment.PLENTY_AUTOMATION_ID;
+    const workerKey = environment.PLENTY_AUTOMATION_WORKER;
     if (id === undefined && workerKey === undefined) return null;
     if (!idPattern.test(id ?? '') || !workerPattern.test(workerKey ?? '')) {
         throw new Error('automation_worker_invalid');

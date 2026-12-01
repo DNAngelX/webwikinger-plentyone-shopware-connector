@@ -260,5 +260,12 @@ same('automation_lease_expired', $jobs[2]['lastAttempt']['error'], 'Expired work
 same('catalogue', $autonomous['job'], 'A due job can proceed after a dead lease');
 same('automation_settings_changed', $schedule->configure($interval, 354), 'Settings use an optimistic version');
 rejected(fn () => AutomationInput::settings(['job' => 'orders', 'intervalMinutes' => 0, 'expectedVersion' => null]), 'automation_interval_invalid');
+$orderSchedule = new AutomationSchedule([]);
+$orderStart = AutomationInput::start(['job' => 'orders', 'requestKey' => str_repeat('f', 32), 'expectedVersion' => null]);
+same(null, $orderSchedule->start($orderStart, $automationConnection, $available, 200), 'An order start can be queued');
+same(null, $orderSchedule->claim('test', $w1, $automationConnection, $available, false, false, 201),
+    'A relay without order writes cannot claim order work');
+same('orders', $orderSchedule->claim('test', $w2, $automationConnection, $available, true, false, 202)['job'],
+    'An order-capable relay can claim the held request');
 
 echo "Setup, catalogue and image domain tests passed.\n";

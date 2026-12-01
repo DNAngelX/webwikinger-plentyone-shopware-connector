@@ -306,6 +306,9 @@ image journal. For orders, the worker requires both `PLENTY_SCHEDULE_ORDER_WRITE
 and `PLENTY_ORDER_JOURNAL`. It processes only the sales channels in the
 released configuration.
 
+Use one scheduler entry per connection. Share a process lock when invoking
+standalone commands alongside that scheduler.
+
 The Linux templates in `ops/systemd` poll once a minute after the previous invocation.
 Install the checkout at `/opt/webwikinger-plentyone-shopware-connector` or adjust
 `WorkingDirectory`, and install the two units in `/etc/systemd/system`. Use a

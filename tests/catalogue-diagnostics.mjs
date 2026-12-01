@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { catalogueObservations, publishObservations } from '../relay/catalogue-diagnostics.mjs';
 import { retryOutcomes } from '../relay/catalogue-retry-outcomes.mjs';
+import { automationGuard } from '../relay/automation-guard.mjs';
 
 const row = { variationId: 7, productNumber: 'TEST-7', shopwareProductId: '2'.repeat(32), issues: [] };
 const invalid = { ...row, variationId: 8, productNumber: undefined, shopwareProductId: undefined, issues: ['name_required'] };
@@ -54,4 +55,16 @@ assert.deepEqual(outcomes, [
     { variationId: 11, status: 'confirmed' },
     { variationId: 12, status: 'missing' },
 ]);
+const claim = { id: 'a'.repeat(64), revision: 'b'.repeat(64), job: 'images' };
+const workerKey = 'c'.repeat(32);
+const env = { PLENTY_AUTOMATION_ID: claim.id, PLENTY_AUTOMATION_WORKER: workerKey };
+const guard = automationGuard(async (path, body) => {
+    assert.equal(path, 'plugin/connections/test/automation/renew');
+    assert.deepEqual(body, { id: claim.id, workerKey });
+    return { claim };
+}, 'plugin/', 'test', claim.revision, claim.job, env);
+await guard();
+const wrongClaim = automationGuard(async () => ({ claim: { ...claim, job: 'orders' } }),
+    'plugin/', 'test', claim.revision, claim.job, env);
+await assert.rejects(wrongClaim, /automation_lease_lost/);
 console.log('Catalogue diagnostics tests passed.');
