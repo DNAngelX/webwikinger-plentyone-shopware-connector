@@ -177,6 +177,10 @@ For new products, send these fields through the main or translation
 catalogues. Use integer IDs and localized technical text. Product pages
 show the tab only when technical text exists and use Shopware's HTML
 sanitizer to preserve supported markup.
+For Shopware Admin API automation, the channel-specific system configuration
+keys are `WebwikingerPlenty.config.showPlentyItemId`,
+`WebwikingerPlenty.config.showPlentyVariationId` and
+`WebwikingerPlenty.config.showPlentyTechnicalData`.
 
 In PlentyONE, the direct catalogue fields are `plentyItemId`,
 `plentyStorefrontVariationId` and `plentyTechnicalData`. Map the item and
