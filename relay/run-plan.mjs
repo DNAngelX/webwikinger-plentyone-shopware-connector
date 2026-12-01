@@ -412,10 +412,12 @@ try {
             const plan = plans.get(id);
             const productNumber = product?.productNumber ?? plan.productNumber;
             const copy = product?.mainVariationCopy ?? plan?.mainVariationCopy;
+            const copyPlan = plan?.mainVariationCopy ? { ...plan, ...plan.mainVariationCopy } : null;
             const writeProduct = imagesOnly ? Boolean(plan) : Boolean(product);
             let confirmed = false;
-            const sync = async progress => {
+            const sync = async (progress, copyProgress) => {
                 if (progress && plan.images) progress.observe(plan.images);
+                if (copyProgress && copyPlan.images) copyProgress.observe(copyPlan.images);
                 if (plan?.sourceError) summary.images.failed.push({ productNumber, productId: id, code: plan.sourceError });
                 if (!writeProduct) return;
                 const shopware = await shopwareClient();
@@ -563,22 +565,14 @@ try {
                     summary.images.failed.push(...result.failed.map(error => ({ ...error, productId: id })));
                 };
                 await syncMedia(plan, progress);
-                if (plan.mainVariationCopy) {
-                    const copyPlan = { ...plan, ...plan.mainVariationCopy };
-                    if (imageJournal) {
-                        await imageJournal.withProduct(imageScope(plentyBase, mediaScopeOrigin, draft.configuration.connectionKey, copyPlan), async journal => {
-                            journal.observe(copyPlan.images);
-                            await syncMedia(copyPlan, journal);
-                        });
-                    } else {
-                        await syncMedia(copyPlan);
-                    }
-                }
+                if (copyPlan) await syncMedia(copyPlan, copyProgress);
                 mediaObserved.add(id);
             };
             try {
                 if (imageJournal && plan?.images) {
-                    await imageJournal.withProduct(imageScope(plentyBase, mediaScopeOrigin, draft.configuration.connectionKey, plan), sync);
+                    await imageJournal.withProduct(imageScope(plentyBase, mediaScopeOrigin, draft.configuration.connectionKey, plan), progress =>
+                        copyPlan ? imageJournal.withProduct(imageScope(plentyBase, mediaScopeOrigin, draft.configuration.connectionKey, copyPlan),
+                            copyProgress => sync(progress, copyProgress)) : sync(progress));
                 } else {
                     await sync();
                 }

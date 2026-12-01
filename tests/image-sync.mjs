@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ImageJournal } from '../relay/image-journal.mjs';
 import { imageScope, syncImages } from '../relay/image-sync.mjs';
-import { collectImagePlans } from '../relay/plenty-media.mjs';
+import { collectImagePlans, downloadImage } from '../relay/plenty-media.mjs';
 
 const plenty = 'https://plenty.example.invalid';
 const shop = 'https://shop.example.invalid';
@@ -31,6 +31,26 @@ const incomplete = await collectImagePlans([candidate], config, async path => pa
     ? productSource : { entries: [mediaSource], isLastPage: false });
 assert.equal(incomplete.get(product.id).sourceError, 'incomplete_plenty_image_list');
 assert.equal(incomplete.get(product.id).images, undefined);
+
+const redirectOrigin = 'https://storage.example.invalid';
+const allowed = new Set([new URL(source).origin, redirectOrigin]);
+const redirectHistory = [];
+const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+globalThis.fetch = async (url, options) => {
+    assert.equal(options.redirect, 'manual');
+    assert.equal(options.headers, undefined);
+    redirectHistory.push(url.href);
+    if (url.href === legacyUrl) return new Response(null, { status: 307, headers: { Location: redirectOrigin + '/temporary' } });
+    if (url.href === redirectOrigin + '/temporary') return new Response(null, { status: 302, headers: { Location: '/original.jpg' } });
+    assert.equal(url.href, redirectOrigin + '/original.jpg');
+    return new Response(jpeg, { headers: { 'Content-Type': 'image/jpeg' } });
+};
+await assert.rejects(() => downloadImage(legacyUrl, new Set([new URL(source).origin])), /image_origin_not_allowed/);
+assert.deepEqual(redirectHistory.splice(0), [legacyUrl]);
+assert.deepEqual(await downloadImage(legacyUrl, allowed), { bytes: jpeg, extension: 'jpg' });
+assert.deepEqual(redirectHistory, [legacyUrl, redirectOrigin + '/temporary', redirectOrigin + '/original.jpg']);
+globalThis.fetch = async () => new Response(null, { status: 307, headers: { Location: legacyUrl } });
+await assert.rejects(() => downloadImage(legacyUrl, allowed), /image_redirect_limit/);
 
 const manualCover = 'b'.repeat(32);
 const digest = value => createHash('sha256').update(value).digest('hex').slice(0, 32);

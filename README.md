@@ -484,7 +484,11 @@ image job in the draft and set `PLENTY_MEDIA_ORIGINS` to a comma-separated
 list of trusted HTTPS media origins. When `--apply` is also present, the
 relay downloads and attaches each image after confirming the product in
 Shopware. Failed product writes leave those images waiting in the run report.
-The relay accepts JPEG, PNG and WebP files.
+For main-variation copy pairs, the journal tracks the same image need for both
+Shopware IDs. The relay accepts JPEG, PNG and WebP files. Some native PlentyONE
+image URLs redirect through media services. Add every HTTPS origin in the
+chain to `PLENTY_MEDIA_ORIGINS`. The relay follows up to four redirects and
+checks each destination before requesting it.
 Use the `default` entry in `mappings.mediaFolder` to choose a Shopware media
 folder for catalogue images.
 

@@ -1597,7 +1597,12 @@
                 "baseRevision": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
                 "connectionKey": {"type": "string"},
                 "setId": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"},
-                "entries": {"type": "array", "items": {"$ref": "#/components/schemas/ProductMappingEntry"}},
+                "copySetId": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+                "entries": {"type": "array", "items": {"type": "object", "required": ["variationId", "shopwareId"], "properties": {
+                  "variationId": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+                  "shopwareId": {"type": ["string", "null"], "pattern": "^[a-f0-9]{32}$"},
+                  "shopwareCopyId": {"type": "string", "pattern": "^[a-f0-9]{32}$"}
+                }}},
                 "removalId": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
               }
             }}}},
@@ -1635,7 +1640,9 @@
         "parameters": [
           {"name": "revision", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"}},
           {"name": "variationId", "in": "query", "schema": {"type": "integer", "minimum": 1}},
-          {"name": "shopwareId", "in": "query", "schema": {"type": "string", "pattern": "^[a-f0-9]{32}$"}}
+          {"name": "shopwareId", "in": "query", "schema": {"type": "string", "pattern": "^[a-f0-9]{32}$"}},
+          {"name": "role", "in": "query", "schema": {"type": "string", "enum": ["main", "copy"], "default": "main"},
+            "description": "Use copy to look up an explicitly mapped sellable child of a PlentyONE main variation."}
         ],
         "responses": {
           "200": {"description": "Effective entry and mapping set ID, each nullable"},
@@ -1909,6 +1916,7 @@
                     "purchasePriceSource": { "const": "catalogue", "description": "The full plan can include purchase prices in the configured currency." },
                     "variantOptionSource": { "const": "attributes", "description": "Variant options can be resolved from native PlentyONE attribute value mappings." },
                     "variantOptionProvisioning": { "const": true, "description": "The preview can plan missing Shopware variant options." },
+                    "mainVariationCopies": {"const": true, "description": "The preview can plan sellable Shopware copies of PlentyONE main variations."},
                     "exportCrossSelling": { "const": true, "description": "This plan includes Cross-Selling for main variations." },
                     "productVisibilitySource": { "const": "variationMarkets", "description": "Product sales channels were planned from PlentyONE variation markets and the connection assignments." },
                     "referenceDataSource": {"const": "catalogue"},
@@ -1938,6 +1946,7 @@
                             "type": "string"
                           },
                           "shopwareProductId": { "type": "string", "pattern": "^[a-f0-9]{32}$" },
+                          "mainVariationCopy": {"$ref": "#/components/schemas/ShopwareMainVariationCopy"},
                           "shopwareSalesChannelIds": {"type": "array", "maxItems": 250, "items": {"type": "string", "pattern": "^[a-f0-9]{32}$"}},
                           "excluded": { "type": "boolean" },
                           "crossSellingIssue": {"type": "string", "description": "Cross-Selling planning issue. The base product can still be exported."},
@@ -1971,6 +1980,7 @@
                         "type": "object",
                         "properties": {
                           "attributeOptions": { "const": true, "description": "Options on this variant came from PlentyONE attribute value mappings." },
+                          "mainVariationCopy": {"$ref": "#/components/schemas/ShopwareMainVariationCopy"},
                           "optionProvisioning": {"type": "array", "items": {"$ref": "#/components/schemas/VariantOptionPlan"}},
                           "purchasePrices": {"type": "array", "items": {"$ref": "#/components/schemas/ShopwareBasePrice"}},
                           "advancedPrices": {
@@ -2086,6 +2096,7 @@
         "properties": {
           "variationId": {"type": ["integer", "null"]}, "productNumber": {"type": "string"},
           "productId": {"type": ["string", "null"]}, "skipped": {"type": "boolean"},
+          "mainVariationCopy": {"$ref": "#/components/schemas/ShopwareMainVariationCopy"},
           "issues": {"type": "array", "items": {"type": "string"}},
           "fields": {"oneOf": [{"type": "array", "maxItems": 0}, {"type": "object", "additionalProperties": false, "properties": {
             "name": {"type": "string"}, "description": {"type": "string"}, "metaTitle": {"type": "string"},
@@ -2582,6 +2593,17 @@
           "shopwareId": {"type": ["string", "null"], "pattern": "^[a-f0-9]{32}$", "description": "Existing Shopware product ID. Null excludes the variation."}
         }
       },
+      "ShopwareMainVariationCopy": {
+        "type": "object", "required": ["id", "productNumber"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+          "productNumber": {"type": "string", "maxLength": 64},
+          "existingOnly": {"type": "boolean"},
+          "options": {"type": "array", "items": {"type": "object", "required": ["id"],
+            "properties": {"id": {"type": "string", "pattern": "^[a-f0-9]{32}$"}}}},
+          "optionProvisioning": {"type": "array", "items": {"$ref": "#/components/schemas/VariantOptionPlan"}}
+        }
+      },
       "ProductMappingSet": {
         "type": "object", "required": ["setId", "connectionKey", "count", "pages"],
         "properties": {
@@ -2672,6 +2694,7 @@
             }
           },
           "productMappingSetId": {"type": "string", "pattern": "^[a-f0-9]{64}$", "description": "An immutable, sealed product mapping set from the same connection. Inline overrides take precedence."},
+          "productCopyMappingSetId": {"type": "string", "pattern": "^[a-f0-9]{64}$", "description": "The sealed set of existing Shopware child IDs for configured main-variation copy pairs."},
           "productOverrides": {
             "type": "array",
             "maxItems": 250,
@@ -2746,6 +2769,8 @@
           },
           "exportCrossSelling": {"type": "boolean", "default": false, "description": "Synchronize PlentyONE item recommendations for main variations."},
           "exportProductVisibility": {"type": "boolean", "default": false, "description": "Maintain Shopware product visibility according to PlentyONE variation markets and configured channel assignments."},
+          "activateMainWithActiveVariants": {"type": "boolean", "default": false, "description": "Activate a mapped parent when any of its PlentyONE variants is active."},
+          "exportMainVariationCopies": {"type": "boolean", "default": false, "description": "Export a sellable Shopware child for a PlentyONE main variation with attributes."},
           "exportCategoryImages": {"type": "boolean", "default": false, "description": "Sync the primary category image in reference-data jobs. Requires a Shopware category root. Manual images are preserved."},
           "exportCategoryOrder": {"type": "boolean", "default": false, "description": "Sort managed sibling categories after a complete reference-data run. Requires a Shopware category root."},
           "incrementalProducts": {"type": "boolean", "default": false, "description": "Use the native update timestamp on scheduled product-only runs after a complete export. Requires the Shopware companion and the products job."},

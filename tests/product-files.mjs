@@ -19,6 +19,7 @@ const media = new Map();
 let reads = 0;
 let writes = 0;
 let uploadedType = 'application/octet-stream';
+let redirectMode = 'error';
 const guard = async () => {};
 const client = { ensureProductFile: async (targetScope, content, extension, targetFolder, beforeWrite) => {
     assert.equal(targetScope, scope);
@@ -32,7 +33,7 @@ const client = { ensureProductFile: async (targetScope, content, extension, targ
 
 globalThis.fetch = async (target, options) => {
     assert.equal(target.href, url);
-    assert.equal(options.redirect, 'error');
+    assert.equal(options.redirect, redirectMode);
     reads++;
     return new Response(bytes, { headers: { 'Content-Type': uploadedType } });
 };
@@ -48,8 +49,10 @@ try {
     assert.equal(reads, 1);
     assert.equal(writes, 1);
     uploadedType = 'application/pdf';
+    redirectMode = 'manual';
     await assert.rejects(() => downloadImage(url, origins), /image_file_type_unsupported/);
     uploadedType = 'image/png';
+    redirectMode = 'error';
     await assert.rejects(() => downloadProductFile(url, origins), /product_file_type_mismatch/);
 } finally {
     globalThis.fetch = originalFetch;

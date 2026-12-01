@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 const maxMediaBytes = 12_000_000;
+const maxImageRedirects = 4;
+const imageRedirectStatuses = new Set([301, 302, 303, 307, 308]);
 const extensions = new Map([
     ['image/jpeg', 'jpg'], ['image/png', 'png'], ['image/webp', 'webp'],
 ]);
@@ -119,12 +121,30 @@ export async function downloadProductFile(source, allowedOrigins) {
     return await downloadMedia(source, allowedOrigins, true);
 }
 
+async function fetchImage(initialUrl, allowedOrigins, signal) {
+    let url = initialUrl;
+    for (let redirects = 0; ; ++redirects) {
+        const response = await fetch(url, { signal, redirect: 'manual' });
+        if (!imageRedirectStatuses.has(response.status)) return response;
+
+        await response.body?.cancel();
+        if (redirects === maxImageRedirects) throw new Error('image_redirect_limit');
+        const location = response.headers.get('location');
+        if (!location || !URL.canParse(location, url)) throw new Error('image_redirect_invalid');
+        url = new URL(location, url);
+        if (url.protocol !== 'https:' || !allowedOrigins.has(url.origin) || url.username || url.password) {
+            throw new Error('image_origin_not_allowed');
+        }
+    }
+}
+
 async function downloadMedia(source, allowedOrigins, productFile) {
     const url = new URL(source);
     const kind = productFile ? 'product_file' : 'image';
     const file = productFile ? kind : 'image_file';
-    if (!allowedOrigins.has(url.origin) || url.username || url.password) throw new Error(kind + '_origin_not_allowed');
-    const response = await fetch(url, { signal: AbortSignal.timeout(20000), redirect: 'error' });
+    if (url.protocol !== 'https:' || !allowedOrigins.has(url.origin) || url.username || url.password) throw new Error(kind + '_origin_not_allowed');
+    const signal = AbortSignal.timeout(20000);
+    const response = productFile ? await fetch(url, { signal, redirect: 'error' }) : await fetchImage(url, allowedOrigins, signal);
     if (!response.ok) throw new Error('plenty_' + kind + '_http_' + response.status);
     const mediaType = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
     let extension = productFile && mediaType === 'application/pdf' ? 'pdf' : extensions.get(mediaType);

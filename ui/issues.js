@@ -56,6 +56,9 @@ const issueActions = {
     variant_options_required: 'Ergänze die Option der Variante.',
     duplicate_catalogue_entry: 'Prüfe doppelte Varianten-IDs und Artikelnummern im Export.',
     parent_export_excluded: 'Nimm die Hauptvariante in den Export auf.',
+    main_copy_product_number_invalid: 'Die Artikelnummer ist mit dem Zusatz _COPY zu lang. Kürze die Artikelnummer im Katalog.',
+    main_copy_source_unavailable: 'Die Attribute der Hauptvariante konnten in PlentyONE nicht gelesen werden. Prüfe die Variante und wiederhole den Lauf.',
+    main_copy_source_changed: 'Die zugeordnete Hauptvariante erfüllt die Voraussetzungen der Variantenkopie nicht mehr. Prüfe die Attribute und Produktzuordnungen.',
 };
 const issueMessages = {
     product_visibility_manually_restricted: 'Mindestens ein zugeordneter Verkaufskanal nutzt in Shopware eine eingeschränkte Sichtbarkeit. Prüfe die Sichtbarkeit am Produkt.',
@@ -83,7 +86,12 @@ const issueMessages = {
     variant_option_provisioning_conflict: 'Die automatische Variantenoption ist in der Zielgruppe mehrdeutig. Hinterlege die gewünschte Options-ID als Einzelzuordnung.',
     variant_option_provisioning_unconfirmed: 'Shopware hat die automatische Attributgruppe oder Option nicht bestätigt. Wiederhole den Produktlauf.',
     variant_option_write_mismatch: 'Shopware meldet nach dem Abgleich abweichende Optionen. Prüfe die Variante und wiederhole den Lauf.',
+    main_copy_target_missing: 'Der Hauptartikel oder seine Variantenkopie fehlt in Shopware. Prüfe zuerst den Produktlauf und die Zuordnungen.',
+    main_copy_target_conflict: 'Artikelnummern oder Elternbeziehung passen in Shopware nicht zur zugeordneten Variantenkopie.',
     image_product_number_mismatch: 'Das Bildziel gehört zu einer anderen Artikelnummer. Prüfe die Produktzuordnung.',
+    image_origin_not_allowed: 'Die Bildquelle oder ein Weiterleitungsziel ist im Relay nicht freigegeben. Prüfe die Liste der HTTPS-Medienquellen.',
+    image_redirect_invalid: 'Die Bildquelle liefert eine ungültige Weiterleitung. Prüfe die Originaldatei in PlentyONE.',
+    image_redirect_limit: 'Die Bildquelle liefert zu viele Weiterleitungen. Prüfe die Originaldatei in PlentyONE.',
     image_assignment_conflict: 'Die Bildzuordnung ist in Shopware bereits anders belegt. Prüfe die Medien des Produkts.',
     image_assignment_mismatch: 'Shopware meldet eine abweichende Bildzuordnung. Prüfe die Medien des Produkts.',
 };
