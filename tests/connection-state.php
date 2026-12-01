@@ -56,6 +56,11 @@ namespace Plenty\Modules\Plugin\DataBase\Contracts {
             return $this;
         }
 
+        public function whereIn(string $field, array $values): self
+        {
+            return $this->where($field, 'in', $values);
+        }
+
         public function get(): array
         {
             $rows = array_values(array_filter($this->database->rows($this->class), function (Model $row): bool {
@@ -64,6 +69,7 @@ namespace Plenty\Modules\Plugin\DataBase\Contracts {
                         '=' => $row->{$field} === $value,
                         '>=' => $row->{$field} >= $value,
                         '>' => $row->{$field} > $value,
+                        'in' => in_array($row->{$field}, $value, true),
                     };
                     if (!$matches) {
                         return false;
@@ -184,6 +190,9 @@ namespace {
     use Plenty\Plugin\CachingRepository;
     use WebwikingerShopware\Models\SetupDraft;
     use WebwikingerShopware\Models\SyncRun;
+    use WebwikingerShopware\Setup\ProductMappingRepository;
+    use WebwikingerShopware\Models\ProductMappingSet;
+    use WebwikingerShopware\Models\ProductMappingBlock;
     use WebwikingerShopware\Setup\CleanupRepository;
     use WebwikingerShopware\Setup\ConnectionRepository;
     use WebwikingerShopware\Setup\ConnectionLifecycle;
@@ -201,6 +210,9 @@ namespace {
     require __DIR__ . '/../src/Jobs/RunRepository.php';
     require __DIR__ . '/../src/Models/SetupDraft.php';
     require __DIR__ . '/../src/Models/SyncRun.php';
+    require __DIR__ . '/../src/Models/ProductMappingSet.php';
+    require __DIR__ . '/../src/Models/ProductMappingBlock.php';
+    require __DIR__ . '/../src/Setup/ProductMappingRepository.php';
     require __DIR__ . '/../src/Models/AutomationState.php';
     require __DIR__ . '/../src/Models/CatalogueRetry.php';
     require __DIR__ . '/../src/Setup/DraftRepository.php';
@@ -279,6 +291,43 @@ namespace {
         $run->connectionKey = $entry->connectionKey;
         $database->save($run);
     }
+    $mappingRepository = new ProductMappingRepository($database, $lifecycle);
+    $seed = array_map(static fn (int $id): array => ['variationId' => $id,
+        'shopwareId' => $id === 399 ? null : sprintf('%032x', $id)], range(1, 401));
+    $stage = static function (string $sort, array $entries) use ($mappingRepository): array {
+        return array_map(static fn (array $block): string => $mappingRepository->storeBlock('domain-test', $sort, $block)['blockId'],
+            array_chunk($entries, ProductMappingRepository::BLOCK_SIZE));
+    };
+    $variations = $stage('variationId', $seed);
+    $products = $stage('shopwareId', array_values(array_filter($seed, static fn (array $row): bool => $row['shopwareId'] !== null)));
+    $set = $mappingRepository->seal('domain-test', $variations, $products);
+    expect(401, $set['count'], 'The mapping set contains more than the inline limit');
+    expect(3, $set['pages'], 'A large set can be read one block at a time');
+    expect($set, $mappingRepository->seal('domain-test', $variations, $products), 'Sealing the same blocks is idempotent');
+    expect([$seed[400]], $mappingRepository->page('domain-test', $set['setId'], 3)['entries'], 'Read the final block');
+    expect([$seed[400]], $mappingRepository->lookup('domain-test', $set['setId'], 'shopwareId', [$seed[400]['shopwareId']]),
+        'Reverse lookups resolve the same variation even in another block');
+    $configured = ['connectionKey' => 'domain-test', 'productMappingSetId' => $set['setId'],
+        'productOverrides' => [['variationId' => 400, 'shopwareId' => null]]];
+    expect([400 => null, 2 => $seed[1]['shopwareId'], 399 => null],
+        $mappingRepository->resolve($configured, [2, 399, 400]), 'An inline exclusion takes precedence over the sealed set');
+    foreach ([
+        'product_mapping_indexes_differ' => static fn () => $mappingRepository->seal('domain-test', $variations, [$products[1]]),
+        'product_mapping_blocks_overlap' => static fn () => $mappingRepository->seal('domain-test', [$variations[1], $variations[0]], $products),
+        'product_mapping_block_missing' => static fn () => $mappingRepository->seal('other-connection', $variations, $products),
+        'product_mapping_set_missing' => static fn () => $mappingRepository->page('other-connection', $set['setId'], 1),
+        'product_mapping_override_conflict' => static fn () => $mappingRepository->validateConfiguration(array_replace($configured, [
+            'productOverrides' => [['variationId' => 400, 'shopwareId' => $seed[1]['shopwareId']]],
+        ])),
+    ] as $error => $test) {
+        try {
+            $test();
+            throw new RuntimeException('Invalid mapping set operation was accepted');
+        } catch (InvalidArgumentException $exception) {
+            expect($error, $exception->getMessage(), 'Invalid mapping set operation is rejected');
+        }
+    }
+
     $detached = $cleanup->execute('domain-test', 'detach', ['expectedStateVersion' => $paused['stateVersion']]);
     expect('detached', $detached['status'], 'Detach changes the lifecycle state');
     expect(true, $lifecycle->blocksWrites('domain-test'), 'Detached connection blocks late writes');
@@ -287,7 +336,8 @@ namespace {
     $plan = $cleanup->execute('domain-test', 'plan', [
         'groups' => ['runHistory', 'configuration'], 'expectedStateVersion' => $detached['stateVersion'],
     ])['plan'];
-    expect(['drafts' => 1, 'automation' => 0, 'legacyOrderReferences' => 1, 'runs' => 1], $plan['counts'], 'Preview counts records for the selected connection and groups');
+    expect(['drafts' => 1, 'automation' => 0, 'legacyOrderReferences' => 1, 'productMappingSets' => 1,
+        'productMappingBlocks' => 5, 'runs' => 1], $plan['counts'], 'Preview counts records for the selected connection and groups');
     $incorrect = $cleanup->execute('domain-test', 'purge', ['planId' => $plan['id'], 'confirmConnectionKey' => 'other-connection']);
     expect('cleanup_confirmation_required', $incorrect['error'], 'Confirmation is checked against the actual scope');
     expect(2, count($database->rows(SetupDraft::class)), 'Wrong confirmation performs no deletion');
@@ -307,6 +357,8 @@ namespace {
     expect([$other->revision], array_keys($database->rows(SetupDraft::class)), 'Other connection drafts survive');
     expect([$other->revision], array_keys($database->rows(SyncRun::class)), 'Other connection history survives');
     expect([], $database->rows(LegacyOrderReference::class), 'Configuration cleanup removes the historical connector receipt');
+    expect([], $database->rows(ProductMappingSet::class), 'Configuration cleanup removes sealed product mappings');
+    expect([], $database->rows(ProductMappingBlock::class), 'Configuration cleanup removes staged and sealed mapping blocks');
     expect('draft_only', $cleanup->status('other-connection')['status'], 'A saved draft can be found before it has ever been released');
     $draftOnlyDetached = $cleanup->execute('other-connection', 'detach', ['expectedStateVersion' => null]);
     expect('detached', $draftOnlyDetached['status'], 'A never-released scope can be detached directly');

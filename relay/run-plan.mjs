@@ -206,6 +206,8 @@ try {
     }
     const previewPath = api + 'setup/drafts/' + revision + '/catalogue-preview?' + query;
     const expectedSources = [
+        ...(draft.configuration.productMappingSetId
+            ? [['productMappingSetId', draft.configuration.productMappingSetId, 'catalogue_product_mapping_set_unavailable']] : []),
         ...(catalogueWindow ? [
             ['catalogueFingerprint', catalogueWindow[1], 'catalogue_window_unavailable'],
             ['updatedSince', windowStart, 'catalogue_window_unavailable'],
@@ -280,7 +282,17 @@ try {
     if (page !== null && (preview.page !== page || (preview.nextPage !== null && preview.nextPage !== page + 1))) {
         throw new Error('catalogue_pagination_unavailable');
     }
-    const overrides = new Map((draft.configuration.productOverrides ?? []).map(row => [row.variationId, row.shopwareId]));
+    const inline = draft.configuration.productOverrides ?? [];
+    const resolved = preview.resolvedProductOverrides ?? [];
+    const indices = new Set(preview.entries.flatMap(row => [row.variationId, row.parentVariationId]));
+    if (draft.configuration.productMappingSetId && (!Array.isArray(preview.resolvedProductOverrides)
+        || !Array.isArray(preview.existingProductIds) || !Number.isInteger(preview.skippedCount)
+        || resolved.some(row => !Number.isSafeInteger(row?.variationId) || !indices.has(row.variationId)
+            || (row.shopwareId !== null && !shopwareId.test(row.shopwareId ?? '')))
+        || new Set(resolved.map(row => row.variationId)).size !== resolved.length)) {
+        throw new Error('catalogue_product_mapping_set_unavailable');
+    }
+    const overrides = new Map([...resolved, ...inline].map(row => [row.variationId, row.shopwareId]));
     if (overrides.size > 0 && (!Number.isInteger(preview.skippedCount) || !Array.isArray(preview.existingProductIds)
         || preview.entries.some(entry => {
             if (!overrides.has(entry.variationId)) return false;
@@ -288,6 +300,15 @@ try {
             return target === null ? entry.excluded !== true : entry.shopwareProductId !== target;
         }))) {
         throw new Error('catalogue_product_override_unavailable');
+    }
+    if (draft.configuration.productMappingSetId && !priceStock && !imagesOnly) {
+        const current = new Map(preview.entries.map(row => [row.shopwareProductId, row]));
+        const existing = new Set(preview.existingProductIds);
+        if (preview.products.some(product => {
+            const entry = current.get(product.id);
+            return !entry || existing.has(product.id) !== Boolean(overrides.get(entry.variationId))
+                || (overrides.get(entry.parentVariationId) && overrides.get(entry.parentVariationId) !== product.parentId);
+        })) throw new Error('catalogue_product_mapping_set_unavailable');
     }
 
     const summary = { scanned: preview.entries.length, valid: preview.validCount,

@@ -16,7 +16,7 @@ final class SetupConfiguration
     public static function normalize(array $input): array
     {
         $allowed = ['connectionKey', 'label', 'shopwareUrl', 'transport', 'plentyClientId', 'catalogueId',
-            'channelAssignments', 'mappings', 'jobs', 'productOverrides', 'orderImport', 'orderStatusExports', 'orderDocumentExports', 'priceCurrencyId',
+            'channelAssignments', 'mappings', 'jobs', 'productOverrides', 'productMappingSetId', 'orderImport', 'orderStatusExports', 'orderDocumentExports', 'priceCurrencyId',
             'dynamicProperties', 'exportCrossSelling', 'exportProductVisibility', 'exportCategoryImages', 'exportCategoryOrder', 'exportShipments', 'priceContexts', 'advancedPrices',
             'purchasePriceCurrencyId', 'shopwareCategoryRootId', 'shopwareCategoryCmsPageId', 'variantAttributeGroups', 'incrementalProducts'];
         self::assertKeys($input, $allowed);
@@ -39,6 +39,12 @@ final class SetupConfiguration
         $overrides = self::productOverrides($input['productOverrides'] ?? []);
         if ($overrides !== []) {
             $configuration['productOverrides'] = $overrides;
+        }
+        if (array_key_exists('productMappingSetId', $input)) {
+            if (!is_string($input['productMappingSetId']) || !preg_match('/\A[0-9a-f]{64}\z/', $input['productMappingSetId'])) {
+                throw new InvalidArgumentException('productMappingSetId');
+            }
+            $configuration['productMappingSetId'] = $input['productMappingSetId'];
         }
         $dynamic = self::dynamicProperties($input['dynamicProperties'] ?? []);
         if ($dynamic !== []) {

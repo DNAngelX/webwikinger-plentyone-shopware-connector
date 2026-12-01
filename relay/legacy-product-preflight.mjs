@@ -7,6 +7,7 @@ import { legacySettingsApi } from './legacy-settings.mjs';
 import { inspectLegacyProductReferences, legacyReferenceId } from './legacy-product-references.mjs';
 import { inspectLegacyVariantOptions } from './legacy-variant-options.mjs';
 import { ShopwareAdmin, shopwareOrigin, shopwareAccessToken } from './shopware.mjs';
+import { mappingPages, productMappingLookup, uploadProductMappings } from './product-mappings.mjs';
 
 const shopwareId = /^[a-f0-9]{32}$/;
 const revisionPattern = /^[a-f0-9]{64}$/;
@@ -50,12 +51,20 @@ async function legacySkuCandidates(itemId, variationId, plan, plentyRead) {
         && shopwareId.test(row.sku ?? '')).map(row => row.sku))];
 }
 
-async function check(item, plan, assignments, reserved, plentyRead, shopware) {
+async function check(item, plan, assignments, reserved, plentyRead, shopware, lookup) {
     const { itemId, variationId, productNumber } = item;
     const candidates = await legacySkuCandidates(itemId, variationId, plan, plentyRead);
     if (candidates.length === 0) return { variationId, status: 'no_legacy_sku' };
     if (candidates.length > 1) return { variationId, status: 'legacy_sku_ambiguous' };
     const [target] = candidates;
+    if (lookup) {
+        const mapped = await lookup('variationId', variationId);
+        const owner = await lookup('shopwareId', target);
+        if ((mapped && mapped.shopwareId !== target) || (owner && owner.variationId !== variationId)) {
+            return { variationId, shopwareId: target, status: 'draft_override_conflict' };
+        }
+        if (mapped) assignments.set(variationId, mapped.shopwareId);
+    }
     if ((assignments.has(variationId) && assignments.get(variationId) !== target)
         || (reserved.has(target) && reserved.get(target) !== variationId)) {
         return { variationId, shopwareId: target, status: 'draft_override_conflict' };
@@ -71,11 +80,12 @@ export async function inspectLegacyProducts(draft, input, origin, plentyRead, sh
     const { revision, configuration: config } = draft;
     const assignments = new Map((config.productOverrides ?? []).map(row => [row.variationId, row.shopwareId]));
     const reserved = new Map([...assignments].filter(([, target]) => target !== null).map(([id, target]) => [target, id]));
+    const lookup = productMappingLookup(plentyRead, revision, config.productMappingSetId);
     const entries = [];
     for (let offset = 0; offset < plan.items.length; offset += 8) {
         entries.push(...await Promise.all(plan.items.slice(offset, offset + 8).map(async item => {
             try {
-                return await check(item, plan, assignments, reserved, plentyRead, shopware);
+                return await check(item, plan, assignments, reserved, plentyRead, shopware, lookup);
             } catch (error) {
                 return { variationId: item.variationId, status: safeError(error) };
             }
@@ -113,7 +123,8 @@ export function withReviewedOverrides(draft, report, review) {
     const selected = review.variationIds ?? [];
     const selectedValues = review.attributeValueIds ?? [];
     const selectedReferences = review.referenceIds ?? [];
-    if (!validSelection(selected, 100) || !validSelection(selectedValues, 250) || !Array.isArray(selectedReferences)
+    if ((review.saveAsMappingSet !== undefined && typeof review.saveAsMappingSet !== 'boolean')
+        || !validSelection(selected, 100) || !validSelection(selectedValues, 250) || !Array.isArray(selectedReferences)
         || selectedReferences.length > 250 || new Set(selectedReferences).size !== selectedReferences.length
         || selectedReferences.some(id => typeof id !== 'string' || !legacyReferenceId.test(id))
         || selected.length + selectedValues.length + selectedReferences.length === 0) {
@@ -129,7 +140,9 @@ export function withReviewedOverrides(draft, report, review) {
     const config = draft.configuration;
     const productOverrides = [...(config.productOverrides ?? []), ...selected.map(id => proposals.get(id))];
     const variantOption = [...(config.mappings?.variantOption ?? []), ...selectedValues.map(id => optionProposals.get(id))];
-    if (productOverrides.length > 250 || variantOption.length > 250) throw new Error('legacy_product_review_limit');
+    if ((productOverrides.length > 250 && !review.saveAsMappingSet) || variantOption.length > 250) {
+        throw new Error('legacy_product_review_limit');
+    }
     const mappings = { ...config.mappings, ...(selectedValues.length ? { variantOption } : {}) };
     const rules = new Map((config.dynamicProperties ?? []).map(row => [row.propertyId, { ...row, values: [...row.values] }]));
     let updatedRules = false;
@@ -151,7 +164,8 @@ export function withReviewedOverrides(draft, report, review) {
     if (rules.size > 100 || [...rules.values()].reduce((total, rule) => total + rule.values.length, 0) > 1000) {
         throw new Error('legacy_product_review_limit');
     }
-    const destinations = new Map(productOverrides.map(row => [row.variationId, row.shopwareId]));
+    const destinations = new Map([...report.entries.filter(row => row.status === 'already_assigned'), ...productOverrides]
+        .map(row => [row.variationId, row.shopwareId]));
     for (const row of report.variantOptions?.variants ?? []) {
         if (row.status === 'confirmed' && selected.includes(row.variationId)
             && destinations.get(row.parentVariationId) !== row.shopwareParentId) {
@@ -197,6 +211,16 @@ export async function reviewLegacyProducts(revision, input, request, environment
     if (review === null) return report;
 
     const candidate = withReviewedOverrides(draft, report, review);
+    if (review.saveAsMappingSet && review.variationIds?.length) {
+        const rowMap = new Map();
+        for await (const entries of mappingPages(request, config)) {
+            for (const row of entries) rowMap.set(row.variationId, row);
+        }
+        for (const row of candidate.productOverrides) rowMap.set(row.variationId, row);
+        const set = await uploadProductMappings(revision, config.connectionKey, [...rowMap.values()], request);
+        candidate.productMappingSetId = set.setId;
+        delete candidate.productOverrides;
+    }
     const expected = await request(root + 'setup/preview', candidate);
     if (!revisionPattern.test(expected.revision ?? '') || expected.state !== 'draft'
         || expected.configuration?.connectionKey !== config.connectionKey) throw new Error('legacy_product_draft_not_confirmed');

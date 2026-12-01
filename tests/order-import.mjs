@@ -61,6 +61,22 @@ assert.deepEqual(plan.order.orderItems.map(({ typeId, itemVariationId, vatField,
     [typeId, itemVariationId, vatField, amounts[0].priceOriginalGross]), [[1, 33, 0, 12], [6, undefined, 0, 4.5]]);
 assert.equal(plan.billing.payload.options[0].typeId, 2);
 assert.notEqual(plan.billing.externalId, plan.shipping.externalId);
+const mappedConfiguration = { ...config, productMappingSetId: '4'.repeat(64) };
+const mappedLine = { variationId: 602, shopwareId: source.lineItems[0].productId };
+const mappedOrder = await planOrder(source, assignment, mappedConfiguration, path => {
+    if (path.startsWith('items/variations?id=602&')) {
+        return { isLastPage: true, entries: [{ id: 602, number: 'OLD-SKU', vatId: 0 }] };
+    }
+    return read(path);
+}, async (field, id) => {
+    assert.equal(field, 'shopwareId');
+    assert.equal(id, mappedLine.shopwareId);
+    return mappedLine;
+});
+assert.equal(mappedOrder.order.orderItems[0].itemVariationId, 602);
+await assert.rejects(() => planOrder(source, assignment, mappedConfiguration, read), /order_product_mapping_set_unavailable/);
+await assert.rejects(() => planOrder(source, assignment, mappedConfiguration, read,
+    async field => field === 'variationId' ? { variationId: 33, shopwareId: null } : null), /order_variation_missing_or_ambiguous/);
 await assert.rejects(() => planOrder({ ...source, amountTotal: 28.51 }, assignment, config, read), /order_gross_total_mismatch/);
 await assert.rejects(() => planOrder({ ...source,
     transactions: [{ ...source.transactions[0], stateMachineState: { technicalName: 'paid' } }],

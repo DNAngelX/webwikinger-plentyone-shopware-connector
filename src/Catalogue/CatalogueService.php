@@ -12,6 +12,7 @@ use Plenty\Modules\Catalog\Contracts\CatalogRepositoryContract;
 use Plenty\Modules\Catalog\Contracts\TemplateContainerContract;
 use Plenty\Modules\Catalog\Models\Catalog;
 use Plenty\Plugin\Http\Request;
+use WebwikingerShopware\Setup\ProductMappingRepository;
 
 class CatalogueService
 {
@@ -25,6 +26,7 @@ class CatalogueService
     private AdvancedPriceSource $advancedPrices;
     private ProductVisibilitySource $visibility;
     private ProductReferenceSource $referenceData;
+    private ProductMappingRepository $productMappings;
 
     public function __construct(
         CatalogRepositoryContract $catalogues,
@@ -36,7 +38,8 @@ class CatalogueService
         VariantOptionSource $variantOptions,
         AdvancedPriceSource $advancedPrices,
         ProductVisibilitySource $visibility,
-        ProductReferenceSource $referenceData
+        ProductReferenceSource $referenceData,
+        ProductMappingRepository $productMappings
     ) {
         $this->catalogues = $catalogues;
         $this->exports = $exports;
@@ -48,6 +51,7 @@ class CatalogueService
         $this->advancedPrices = $advancedPrices;
         $this->visibility = $visibility;
         $this->referenceData = $referenceData;
+        $this->productMappings = $productMappings;
     }
 
     public function preview(
@@ -66,7 +70,8 @@ class CatalogueService
         [$rows, $nextPage] = $this->pageRows($id, $pageNumber, $catalogueFingerprint, $updatedSince);
         $selected = $this->priceFields($configuration, $priceStock);
         $taxes = array_column($configuration['mappings']['tax'], 'shopwareId', 'plentyId');
-        $overrides = array_column($configuration['productOverrides'] ?? [], 'shopwareId', 'variationId');
+        $ids = $this->variationIds($rows);
+        $overrides = $this->productMappings->resolve($configuration, array_keys($ids));
         $references = $this->productReferences($configuration);
         $referencePlan = null;
         if (!$priceStock && !$imagesOnly && $sourceKey !== null && ($configuration['jobs']['referenceData'] ?? false)) {
@@ -91,7 +96,7 @@ class CatalogueService
                 $rows = $this->visibility->enrich($request, $rows, $configuration['channelAssignments'], $overrides);
             }
             if (($configuration['exportCrossSelling'] ?? false) && $sourceKey !== null) {
-                $rows = $this->crossSelling->enrich($request, $rows, $sourceKey, $overrides);
+                $rows = $this->crossSelling->enrich($request, $rows, $sourceKey, $overrides, null, $this->mappingLookup($configuration));
             }
         }
         $result = ['catalogueId' => $id] + ProductPreview::batch($rows, $taxes, $currencyId, $sourceKey, $overrides, $selected, $references);
@@ -133,7 +138,7 @@ class CatalogueService
             $result['updatedSince'] = $updatedSince;
         }
 
-        return $result;
+        return $result + $this->mappingEvidence($configuration, array_intersect_key($overrides, $ids));
     }
 
     public function targeted(Request $request, array $configuration, ?string $currencyId, string $sourceKey, bool $priceStock,
@@ -143,7 +148,6 @@ class CatalogueService
         $export = $this->export($id, 250);
         $selected = $this->priceFields($configuration, $priceStock);
         $taxes = array_column($configuration['mappings']['tax'], 'shopwareId', 'plentyId');
-        $overrides = array_column($configuration['productOverrides'] ?? [], 'shopwareId', 'variationId');
         $references = $this->productReferences($configuration);
         $referencePlans = [];
         $manageReferences = !$priceStock && !$imagesOnly && ($configuration['jobs']['referenceData'] ?? false);
@@ -155,6 +159,7 @@ class CatalogueService
         $productVisibility = !$priceStock && !$imagesOnly && ($configuration['exportProductVisibility'] ?? false);
         $entries = [];
         $products = [];
+        $resolved = [];
         foreach ($export->getResult() as $page) {
             $rows = [];
             $match = false;
@@ -168,6 +173,9 @@ class CatalogueService
             if (!$match) {
                 continue;
             }
+            $ids = $this->variationIds($rows, $targets);
+            $overrides = $this->productMappings->resolve($configuration, array_keys($this->variationIds($rows)));
+            $resolved += array_intersect_key($overrides, $ids);
             if ($contextPrices) {
                 $rows = $this->contextualPrices->enrich($rows, $configuration, $overrides, $targets);
             }
@@ -181,7 +189,7 @@ class CatalogueService
                     $rows = $this->visibility->enrich($request, $rows, $configuration['channelAssignments'], $overrides, $targets);
                 }
                 if ($configuration['exportCrossSelling'] ?? false) {
-                    $rows = $this->crossSelling->enrich($request, $rows, $sourceKey, $overrides, $targets);
+                    $rows = $this->crossSelling->enrich($request, $rows, $sourceKey, $overrides, $targets, $this->mappingLookup($configuration));
                 }
             }
 
@@ -244,7 +252,7 @@ class CatalogueService
                         } else {
                             $variants[] = $product;
                         }
-                        if (!$priceStock && isset($overrides[$variation])) {
+                        if (!$priceStock && isset($resolved[$variation])) {
                             $result['existingProductIds'][] = $product['id'];
                         }
                     }
@@ -283,7 +291,7 @@ class CatalogueService
             $result['selected'] = $selected;
         }
 
-        return $result;
+        return $result + $this->mappingEvidence($configuration, $resolved);
     }
 
     public function referenceData(Request $request, array $configuration, string $sourceKey, ?int $page): array
@@ -295,11 +303,50 @@ class CatalogueService
         $id = $configuration['catalogueId'];
         [$rows, $nextPage] = $this->pageRows($id, $page);
         $references = $this->productReferences($configuration);
-        $overrides = array_column($configuration['productOverrides'] ?? [], 'shopwareId', 'variationId');
+        $overrides = $this->productMappings->resolve($configuration, array_keys($this->variationIds($rows)));
         $plan = $this->referenceData->plan($request, $rows, $sourceKey, $references, $overrides, $configuration);
 
         return ['catalogueId' => $id, 'page' => $page, 'nextPage' => $nextPage, 'referenceDataSource' => 'catalogue',
-            'referenceData' => $plan['entries']];
+            'referenceData' => $plan['entries']]
+            + (isset($configuration['productMappingSetId']) ? ['productMappingSetId' => $configuration['productMappingSetId']] : []);
+    }
+
+    private function variationIds(array $rows, ?array $targets = null): array
+    {
+        $ids = [];
+        foreach ($rows as $row) {
+            $id = filter_var($row['variationId'] ?? null, FILTER_VALIDATE_INT);
+            if ($id === false || $id < 1 || ($targets !== null && !isset($targets[$id]))) {
+                continue;
+            }
+            $ids[$id] = true;
+            $parent = filter_var($row['parentVariationId'] ?? null, FILTER_VALIDATE_INT);
+            if ($parent !== false && $parent > 0) {
+                $ids[$parent] = true;
+            }
+        }
+
+        return $ids;
+    }
+
+    private function mappingLookup(array $configuration): ?callable
+    {
+        return isset($configuration['productMappingSetId'])
+            ? fn (array $ids): array => $this->productMappings->resolve($configuration, $ids) : null;
+    }
+
+    private function mappingEvidence(array $configuration, array $overrides): array
+    {
+        if (!isset($configuration['productMappingSetId'])) {
+            return [];
+        }
+        ksort($overrides, SORT_NUMERIC);
+        $entries = [];
+        foreach ($overrides as $variationId => $shopwareId) {
+            $entries[] = ['variationId' => $variationId, 'shopwareId' => $shopwareId];
+        }
+
+        return ['productMappingSetId' => $configuration['productMappingSetId'], 'resolvedProductOverrides' => $entries];
     }
 
     public function fingerprint(?string $catalogueId): string
@@ -315,7 +362,7 @@ class CatalogueService
         ], JSON_THROW_ON_ERROR));
     }
 
-    private function pageRows(?string $catalogueId, ?int $pageNumber, ?string $fingerprint, ?int $updatedSince): array
+    private function pageRows(?string $catalogueId, ?int $pageNumber, ?string $fingerprint = null, ?int $updatedSince = null): array
     {
         $rows = [];
         $position = 0;

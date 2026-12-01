@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { catalogueOwnershipScope } from './cross-selling.mjs';
 import { inspectLegacyProducts, legacyProductReviewTarget } from './legacy-product-preflight.mjs';
 import { legacySettingsApi } from './legacy-settings.mjs';
+import { productMappingLookup } from './product-mappings.mjs';
 
 const root = 'webwikinger-shopware/v1/';
 const uuid = /^[a-f0-9]{32}$/;
@@ -74,6 +75,7 @@ export async function inspectLegacyVisibility(draft, productReport, input, scope
     const channels = new Map(channelAssignments.map(row => [row.shopwareSalesChannelId, row.plentyReferrerId]));
     if ([...channels.keys()].some(id => !uuid.test(id))) throw new Error('legacy_visibility_channel_invalid');
     const overrides = new Map((productOverrides ?? []).map(row => [row.variationId, row.shopwareId]));
+    const lookup = productMappingLookup(request, draft.revision, draft.configuration.productMappingSetId);
     const source = await productMarkets(selected, request);
     const products = [];
     const entries = [];
@@ -85,7 +87,8 @@ export async function inspectLegacyVisibility(draft, productReport, input, scope
             if (!markets) return { ...item, status: 'legacy_visibility_market_data_unavailable' };
             try {
                 const snapshot = await shopware.legacyProductVisibility(productId, productNumber, scope);
-                return { ...item, status: 'checked', rows: compareLegacyVisibility(item, channels, markets, snapshot, overrides.get(variationId) === productId) };
+                const target = lookup ? (await lookup('variationId', variationId))?.shopwareId : overrides.get(variationId);
+                return { ...item, status: 'checked', rows: compareLegacyVisibility(item, channels, markets, snapshot, target === productId) };
             } catch (error) {
                 return { ...item, status: safeError(error) };
             }

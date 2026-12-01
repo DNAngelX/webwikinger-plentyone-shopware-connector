@@ -12,6 +12,8 @@ use WebwikingerShopware\Models\CatalogueRetry;
 use WebwikingerShopware\Models\LegacyOrderReference;
 use WebwikingerShopware\Models\OrderDocumentExport;
 use WebwikingerShopware\Models\OrderStatusExport;
+use WebwikingerShopware\Models\ProductMappingBlock;
+use WebwikingerShopware\Models\ProductMappingSet;
 use WebwikingerShopware\Models\SetupDraft;
 use WebwikingerShopware\Models\ShipmentExport;
 use WebwikingerShopware\Models\SyncRun;
@@ -21,7 +23,8 @@ final class CleanupSelection
     public const GROUPS = [
         'catalogueErrors' => ['catalogueIssues' => CatalogueIssue::class, 'catalogueReceipts' => CatalogueIssueReceipt::class],
         'configuration' => ['drafts' => SetupDraft::class, 'automation' => AutomationState::class,
-            'legacyOrderReferences' => LegacyOrderReference::class],
+            'legacyOrderReferences' => LegacyOrderReference::class,
+            'productMappingSets' => ProductMappingSet::class, 'productMappingBlocks' => ProductMappingBlock::class],
         'retryQueue' => ['retries' => CatalogueRetry::class, 'shipments' => ShipmentExport::class,
             'orderStatuses' => OrderStatusExport::class, 'orderDocuments' => OrderDocumentExport::class],
         'runHistory' => ['runs' => SyncRun::class],

@@ -13,6 +13,7 @@ import { feedbackPage } from './order-feedback-source.mjs';
 import { plentyAccessToken } from './plenty-session.mjs';
 import { ShopwareAdmin, shopwareOrigin, shopwareAccessToken, assertShopwareInstallation } from './shopware.mjs';
 import { automationGuard } from './automation-guard.mjs';
+import { productMappingLookup } from './product-mappings.mjs';
 
 const revisionPattern = /^[a-f0-9]{64}$/;
 const connectionPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
@@ -64,6 +65,7 @@ try {
         const assignment = config?.channelAssignments?.find(row => row.shopwareSalesChannelId === channel);
         if (draft.revision !== revision || (byConnection && config?.connectionKey !== key)
             || config?.jobs?.orders !== true || !assignment) throw new Error('order_channel_not_configured');
+        const lookupMapping = productMappingLookup(request, revision, config.productMappingSetId);
         const beforeWrite = automationGuard(request, prefix, config.connectionKey, revision, 'orders') ?? (async () => {
             const active = await state(config.connectionKey);
             if (active.status !== 'active' || active.revision !== revision) throw new Error('order_revision_not_active');
@@ -106,7 +108,7 @@ try {
                         if (legacy !== null) throw new Error('order_legacy_reference_requires_review');
                     };
                     await checkLegacy();
-                    const plan = await planOrder(source, assignment, config, request);
+                    const plan = await planOrder(source, assignment, config, request, lookupMapping);
                     if (!apply) {
                         entries.push({ orderId, status: 'ready', itemCount: plan.order.orderItems.length,
                             ...(plan.payment || plan.captures ? { paymentPlanned: true } : {}) });

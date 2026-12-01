@@ -113,11 +113,12 @@ class CleanupRepository
         if (in_array($previous['status'] ?? '', ['running', 'partial'], true)) {
             return ['error' => 'cleanup_already_started'];
         }
-        if (($previous['status'] ?? '') === 'planned' && $previous['stateVersion'] === $state->stateVersion && $previous['groups'] === $groups) {
-            return null;
-        }
         $key = $state->connectionKey;
         $counts = $this->counts($key, CleanupSelection::tables($groups));
+        if (($previous['status'] ?? '') === 'planned' && $previous['stateVersion'] === $state->stateVersion
+            && $previous['groups'] === $groups && $previous['counts'] === $counts) {
+            return null;
+        }
         $cleanup = $cleanup ?? pluginApp(ConnectionCleanup::class);
         $cleanup->connectionKey = $key;
         $cleanup->plan = [

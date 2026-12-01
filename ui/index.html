@@ -137,6 +137,23 @@
               <button type="button" id="remove-mappings" disabled>Ausgewählte entfernen</button>
             </div>
             <p id="mapping-status" role="status">Für diesen Typ sind keine Zuordnungen hinterlegt.</p>
+            <details id="product-mapping-set">
+              <summary>Produktzuordnungsliste</summary>
+              <label>Listen-ID<input name="productMappingSetId" maxlength="64" pattern="[a-f0-9]{64}" spellcheck="false"></label>
+              <div class="actions reference-actions">
+                <label>Varianten-ID oder Shopware-Produkt-ID<input id="product-mapping-search" maxlength="32" type="search" spellcheck="false"></label>
+                <button type="button" id="load-product-mappings">Anzeigen</button>
+                <button type="button" id="previous-product-mappings" disabled>Zurück</button>
+                <button type="button" id="next-product-mappings" disabled>Weiter</button>
+              </div>
+              <p id="product-mapping-status" role="status"></p>
+              <div class="table-scroll" id="product-mapping-results" hidden>
+                <table aria-label="Produktzuordnungsliste">
+                  <thead><tr><th scope="col">Varianten-ID</th><th scope="col">Shopware-Produkt-ID</th><th scope="col">Aktion</th></tr></thead>
+                  <tbody id="product-mapping-set-rows"></tbody>
+                </table>
+              </div>
+            </details>
           </details>
           <details id="dynamic-properties">
             <summary>Dynamische Eigenschaften</summary>

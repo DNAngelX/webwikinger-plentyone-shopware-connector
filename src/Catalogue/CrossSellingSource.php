@@ -18,7 +18,7 @@ class CrossSellingSource
         $this->api = $api;
     }
 
-    public function enrich(Request $request, array $rows, string $sourceKey, array $overrides, ?array $targets = null): array
+    public function enrich(Request $request, array $rows, string $sourceKey, array $overrides, ?array $targets = null, ?callable $lookup = null): array
     {
         $positions = [];
         foreach ($rows as $index => $row) {
@@ -30,7 +30,7 @@ class CrossSellingSource
         }
         foreach (array_chunk(array_keys($positions), 25) as $ids) {
             try {
-                $plans = $this->plans($request, $ids, $sourceKey, $overrides);
+                $plans = $this->plans($request, $ids, $sourceKey, $overrides, $lookup);
             } catch (InvalidArgumentException $exception) {
                 $plans = array_fill_keys($ids, ['issue' => $exception->getMessage()]);
             }
@@ -44,7 +44,7 @@ class CrossSellingSource
         return $rows;
     }
 
-    private function plans(Request $request, array $ids, string $sourceKey, array $overrides): array
+    private function plans(Request $request, array $ids, string $sourceKey, array $overrides, ?callable $lookup): array
     {
         $plans = [];
         $sources = [];
@@ -79,6 +79,9 @@ class CrossSellingSource
         $targetVariations = [];
         foreach (array_chunk(array_keys($targetIds), 100) as $batch) {
             $targetVariations += $this->targetVariations($request, $batch);
+        }
+        if ($lookup !== null && $targetVariations !== []) {
+            $overrides += $lookup(array_values($targetVariations));
         }
         foreach ($related as $variationId => $groups) {
             $plans[$variationId] = self::resolve($groups, $targetVariations, $sourceKey, $overrides);

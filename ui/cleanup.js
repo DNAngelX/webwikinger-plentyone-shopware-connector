@@ -31,6 +31,8 @@ const maintenanceLabels = {
     orderStatuses: 'Statusmeldungen',
     orderDocuments: 'Belegübertragungen',
     legacyOrderReferences: 'Migrierte Bestellreferenzen',
+    productMappingSets: 'Produktzuordnungslisten',
+    productMappingBlocks: 'Blöcke in Produktzuordnungslisten',
 };
 const maintenanceStates = {
     unconfigured: 'Verbindung nicht eingerichtet', draft_only: 'Nur als Entwurf gespeichert', active: 'Verbindung aktiv',

@@ -88,6 +88,7 @@ const configuration = z.strictObject({
         variationId: z.number().int().positive(),
         shopwareId: z.string().regex(/^[a-f0-9]{32}$/).nullable(),
     })).max(250).optional(),
+    productMappingSetId: issueId.optional(),
     dynamicProperties: z.array(z.strictObject({
         propertyId: z.number().int().min(1).max(2147483647),
         language: z.string().regex(/^[a-z]{2}$/).optional(),
@@ -172,6 +173,32 @@ server.registerTool("setup_list_drafts", {
     if (connectionKey) query.set("connectionKey", connectionKey);
     return call("setup/drafts?" + query);
 });
+
+const productMappingEntry = z.strictObject({ variationId: z.number().int().min(1).max(2147483647), shopwareId: shopwareId.nullable() });
+server.registerTool("product_mapping_store_block", {
+    description: "Store one immutable block of product mappings for the connection of a saved draft.",
+    inputSchema: { revision: issueId, sort: z.enum(['variationId', 'shopwareId']), entries: z.array(productMappingEntry).min(1).max(200) },
+    annotations: { destructiveHint: false, idempotentHint: true },
+}, ({ revision, ...block }) => call("setup/drafts/" + revision + "/product-mapping-blocks", block));
+
+server.registerTool("product_mapping_seal_set", {
+    description: "Check both sorted indexes and seal a complete immutable mapping set. Attach it in a separate draft update.",
+    inputSchema: { revision: issueId, variationBlocks: z.array(issueId).min(1).max(250), productBlocks: z.array(issueId).max(250) },
+    annotations: { destructiveHint: false, idempotentHint: true },
+}, ({ revision, ...set }) => call("setup/drafts/" + revision + "/product-mapping-sets", set));
+
+server.registerTool("product_mapping_read_page", {
+    description: "Read a page of a saved product mapping set.",
+    inputSchema: { connectionKey: key, setId: issueId, page: z.number().int().min(1).max(250).optional() },
+    annotations: { readOnlyHint: true },
+}, ({ connectionKey, setId, page }) => call("connections/" + encodeURIComponent(connectionKey) + "/product-mapping-sets/" + setId + "?page=" + (page ?? 1)));
+
+server.registerTool("product_mapping_lookup", {
+    description: "Find the effective mapping in a draft by PlentyONE variation ID or Shopware product ID. Supply exactly one.",
+    inputSchema: { revision: issueId, variationId: z.number().int().positive().optional(), shopwareId: shopwareId.optional() },
+    annotations: { readOnlyHint: true },
+}, ({ revision, ...ids }) => call("setup/drafts/" + revision + "/product-mapping?" +
+    new URLSearchParams(Object.entries(ids).map(([field, value]) => [field, String(value)]))));
 
 server.registerTool("catalogue_template", {
     description: "Get the PlentyONE template ID for the Shopware product catalogue.",
@@ -578,7 +605,8 @@ if (process.env.SHOPWARE_CONNECTOR_URL) {
         description: "Recheck reviewed product, variant option and reference mappings and save selected proposals to an unpublished draft.",
         inputSchema: { ...productSelection, reviewId: issueId, variationIds: z.array(z.number().int().positive()).max(100).optional(),
             attributeValueIds: z.array(z.number().int().positive()).max(250).optional(),
-            referenceIds: z.array(z.string().regex(legacyReferenceId)).max(250).optional() },
+            referenceIds: z.array(z.string().regex(legacyReferenceId)).max(250).optional(),
+            saveAsMappingSet: z.boolean().optional() },
         annotations: { destructiveHint: false, idempotentHint: true },
     }, ({ revision, selection, ...review }) => legacyTool(() => reviewLegacyProducts(revision, selection, readLegacy, process.env, review)));
     const legacyVisibilitySelection = { revision: issueId, selection: z.strictObject(legacyProductSource) };

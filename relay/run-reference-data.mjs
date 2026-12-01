@@ -55,8 +55,10 @@ async function runReferences(request, origin, key, state, config, draftPath) {
                 preview = await request(draftPath + '/reference-data-preview?page=' + page);
                 const imagesMissing = referenceCategoryImagesMissing(preview, config);
                 const orderMissing = referenceCategoryOrderMissing(preview, config);
-                if (!imagesMissing && !orderMissing && !referenceLayoutMissing(preview, config)) break;
+                const mappingMissing = config.productMappingSetId && preview.productMappingSetId !== config.productMappingSetId;
+                if (!imagesMissing && !orderMissing && !mappingMissing && !referenceLayoutMissing(preview, config)) break;
                 if (attempt === 2) {
+                    if (mappingMissing) throw new Error('catalogue_product_mapping_set_unavailable');
                     if (imagesMissing) throw new Error('category_image_source_unavailable');
                     if (orderMissing) throw new Error('catalogue_category_order_source_unavailable');
                     throw new Error('catalogue_category_layout_source_unavailable');

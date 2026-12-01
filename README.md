@@ -846,6 +846,38 @@ with an optional item filter so the copy keeps the legacy market scope.
 
 ## Legacy product mapping preview
 
+### Store a larger list of product mappings
+
+A connection can attach a sealed list of up to 50,000 product mappings to a
+draft. A row contains the PlentyONE `variationId` and the existing
+Shopware `shopwareId`. Use `null` to exclude a variation from product export.
+The import checks unique IDs in both directions. The active revision
+continues to use its original list until the new draft is released.
+
+Run `node relay/product-mappings.mjs <draft-revision> mappings.json` with
+a JSON array of those rows and the normal PlentyONE relay credentials.
+It stages the blocks, seals the complete list and saves a new unpublished
+draft. Repeating the same command reuses already saved blocks and the same
+draft. By default, the file is the entire new list, including an empty
+array to remove every product mapping from the new draft. Use `--merge`
+to keep the previous list and individual overrides and apply the file's
+rows over them. Use `--export` in place of the file name to export an
+effective list, including any individual overrides.
+
+In the Terra setup, open **Verkaufskanäle und Zuordnungen → Produktzuordnungsliste**
+to review or search the list. **Im Entwurf bearbeiten** adds an individual
+override. To remove an entry from the list itself, export the list, remove
+the entry and import the edited file without `--merge`. Older revisions can
+still reference their original lists. Connection cleanup removes all staged
+blocks and sealed lists that belong to that connection.
+
+The REST API offers block upload, sealing, paging and lookup. MCP exposes
+`product_mapping_store_block`, `product_mapping_seal_set`,
+`product_mapping_read_page` and `product_mapping_lookup`. Catalogue export,
+media, price/stock, cross-selling and order matching use the released
+revision's effective mappings. The first product export after changing
+the attached list starts a new full-export checkpoint.
+
 `node relay/legacy-product-preflight.mjs <draft-revision> <selection.json>`
 reads the legacy variation SKUs through the standard PlentyONE API and
 verifies the matching Shopware products. Use the same credentials as for the
@@ -893,6 +925,8 @@ products are read only throughout this workflow.
 
 Use `legacy_products_preview` and `legacy_products_save_review` for the
 same workflow in MCP. Pass the CLI selection JSON as `selection`.
+Set `saveAsMappingSet` to `true` in the review to merge the selected product
+links into a sealed list rather than adding individual overrides to the draft.
 
 ## Review legacy sales-channel visibility
 

@@ -14,6 +14,16 @@ const mappingRows = document.getElementById('mapping-rows');
 const mappingStatus = document.getElementById('mapping-status');
 const addMapping = document.getElementById('add-mapping');
 const removeMappings = document.getElementById('remove-mappings');
+const productMappingSetId = form.elements.namedItem('productMappingSetId');
+const productMappingSearch = document.getElementById('product-mapping-search');
+const productMappingResults = document.getElementById('product-mapping-results');
+const productMappingRows = document.getElementById('product-mapping-set-rows');
+const productMappingStatus = document.getElementById('product-mapping-status');
+const loadProductMappings = document.getElementById('load-product-mappings');
+const previousProductMappings = document.getElementById('previous-product-mappings');
+const nextProductMappings = document.getElementById('next-product-mappings');
+let productMappingPage = 1;
+let productMappingRequest = 0;
 const dynamicPropertyPanel = document.getElementById('dynamic-properties');
 const dynamicPropertyRules = document.getElementById('dynamic-property-rules');
 const addDynamicProperty = document.getElementById('add-dynamic-property');
@@ -300,6 +310,12 @@ async function api(path, body) {
     }
     if (!response.ok) {
         const data = await response.json().catch(() => ({}));
+        if (data.error === 'product_mapping_set_missing' || data.field === 'product_mapping_set_missing') {
+            throw new Error('Diese Produktzuordnungsliste wurde für die Verbindung nicht gefunden.');
+        }
+        if (data.field === 'product_mapping_override_conflict') {
+            throw new Error('Mindestens eine Shopware-Produkt-ID ist in der Liste bereits einer anderen Variante zugeordnet.');
+        }
         if (typeof data.error === 'string' && Object.hasOwn(shipmentErrors, data.error)) {
             throw new Error(shipmentErrors[data.error]);
         }
@@ -482,6 +498,84 @@ removeMappings.addEventListener('click', () => {
     addMapping.focus();
     mappingStatus.textContent = selected.filter(Boolean).length + ' Zuordnungen aus dem Entwurf entfernt.';
 });
+
+function resetProductMappingList() {
+    ++productMappingRequest;
+    productMappingPage = 1;
+    productMappingResults.hidden = true;
+    productMappingRows.replaceChildren();
+    productMappingStatus.textContent = '';
+    loadProductMappings.disabled = false;
+    previousProductMappings.disabled = true;
+    nextProductMappings.disabled = true;
+}
+
+async function showProductMappingList(page) {
+    resetProductMappingList();
+    const request = productMappingRequest;
+    const connection = form.elements.namedItem('connectionKey').value;
+    const id = productMappingSetId.value.trim();
+    const search = productMappingSearch.value.trim();
+    if (!/^[a-f0-9]{64}$/.test(id) || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(connection)) {
+        productMappingStatus.textContent = 'Gib eine Listen-ID und einen gültigen Verbindungsschlüssel ein.';
+        return;
+    }
+    const query = new URLSearchParams({ page: String(page) });
+    if (/^[a-f0-9]{32}$/.test(search)) query.set('shopwareId', search);
+    else if (/^[1-9][0-9]{0,9}$/.test(search)) query.set('variationId', search);
+    else if (search) {
+        productMappingStatus.textContent = 'Gib eine Varianten-ID oder eine vollständige Shopware-Produkt-ID ein.';
+        return;
+    }
+    loadProductMappings.disabled = true;
+    productMappingStatus.textContent = 'Liste wird geladen …';
+    try {
+        const view = await api('/connections/' + encodeURIComponent(connection) + '/product-mapping-sets/' + id + '?' + query);
+        if (request !== productMappingRequest) return;
+        productMappingPage = view.page;
+        previousProductMappings.disabled = view.page <= 1;
+        nextProductMappings.disabled = view.page >= view.pages;
+        productMappingStatus.textContent = view.entries.length ? view.count + ' Zuordnungen · Seite ' + view.page + ' von ' + view.pages
+            : 'Keine Zuordnung gefunden.';
+        productMappingResults.hidden = view.entries.length === 0;
+        for (const { variationId, shopwareId } of view.entries) {
+            const row = productMappingRows.insertRow();
+            row.insertCell().textContent = String(variationId);
+            row.insertCell().textContent = shopwareId ?? 'Vom Export ausgeschlossen';
+            const edit = document.createElement('button');
+            edit.type = 'button';
+            edit.textContent = 'Im Entwurf bearbeiten';
+            edit.addEventListener('click', () => {
+                const plentyId = String(variationId);
+                let position = mappings.product.findIndex(item => item.plentyId === plentyId);
+                if (position === -1) {
+                    if (mappings.product.length >= 250) {
+                        productMappingStatus.textContent = 'Der Entwurf enthält bereits 250 einzelne Produktzuordnungen.';
+                        return;
+                    }
+                    position = mappings.product.push({ plentyId, shopwareId: shopwareId ?? '', excluded: shopwareId === null }) - 1;
+                }
+                mappingKind.value = 'product';
+                mappingKind.closest('details').open = true;
+                showMappings();
+                mappingRows.rows[position]?.querySelector('input[type=text]')?.focus();
+                mappingStatus.textContent = 'Speichere den Entwurf, um die einzelne Zuordnung anzuwenden.';
+            });
+            row.insertCell().append(edit);
+        }
+    } catch (error) {
+        if (request === productMappingRequest) productMappingStatus.textContent = error.message;
+    } finally {
+        if (request === productMappingRequest) loadProductMappings.disabled = false;
+    }
+}
+
+productMappingSetId.addEventListener('input', resetProductMappingList);
+productMappingSearch.addEventListener('input', resetProductMappingList);
+form.elements.namedItem('connectionKey').addEventListener('input', resetProductMappingList);
+loadProductMappings.addEventListener('click', () => showProductMappingList(1));
+previousProductMappings.addEventListener('click', () => showProductMappingList(productMappingPage - 1));
+nextProductMappings.addEventListener('click', () => showProductMappingList(productMappingPage + 1));
 
 function dynamicInput(field, labelText, maxLength, object) {
     const label = document.createElement('label');
@@ -830,6 +924,7 @@ function configuration() {
         ...(dynamicProperties.length ? { dynamicProperties: normalizedDynamicProperties() } : {}),
         ...(variantAttributeGroups.length ? { variantAttributeGroups: normalizedVariantAttributeGroups() } : {}),
         productOverrides: product.map(row => ({ variationId: Number(row.plentyId), shopwareId: row.shopwareId })),
+        ...(fields.get('productMappingSetId') ? { productMappingSetId: fields.get('productMappingSetId') } : {}),
         ...(hasOrderSettings ? { orderImport: {
             locationId: Number(orderFields.locationId), warehouseId: Number(orderFields.warehouseId),
             statusId: Number(orderFields.statusId), currency: orderFields.currency,
@@ -906,6 +1001,8 @@ function refreshMaintenanceConnection(key, status) {
     showDomainConnection(null);
     showIssuesConnection(null);
     form.reset();
+    productMappingSearch.value = '';
+    resetProductMappingList();
     for (const kind of Object.keys(mappings)) mappings[kind] = [];
     priceContexts = [];
     advancedPrices = [];
@@ -958,9 +1055,11 @@ async function openDraft(revision) {
         const report = await api('/setup/drafts/' + encodeURIComponent(revision));
         const config = report.configuration;
         for (const key of ['label', 'connectionKey', 'shopwareUrl', 'transport', 'plentyClientId', 'catalogueId',
-            'priceCurrencyId', 'purchasePriceCurrencyId', 'shopwareCategoryRootId', 'shopwareCategoryCmsPageId']) {
+            'priceCurrencyId', 'purchasePriceCurrencyId', 'shopwareCategoryRootId', 'shopwareCategoryCmsPageId', 'productMappingSetId']) {
             form.elements.namedItem(key).value = config[key] ?? '';
         }
+        productMappingSearch.value = '';
+        resetProductMappingList();
         showTransportOptions();
         form.elements.namedItem('exportCrossSelling').checked = config.exportCrossSelling === true;
         form.elements.namedItem('exportProductVisibility').checked = config.exportProductVisibility === true;

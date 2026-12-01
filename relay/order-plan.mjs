@@ -129,15 +129,18 @@ function pricePlan(price, quantity, settings, vat, { vatFieldHint = null, direct
     };
 }
 
-async function variationFor(line, configuration, read) {
-    const override = configuration.productOverrides?.find(row => row.shopwareId === line.productId);
+async function variationFor(line, configuration, read, lookupMapping) {
+    const override = lookupMapping ? await lookupMapping('shopwareId', line.productId)
+        : configuration.productOverrides?.find(row => row.shopwareId === line.productId);
     const number = requiredText(line.payload?.productNumber, 64, 'order_product_number_missing');
     const filter = override ? { id: String(override.variationId) } : { numberExact: number };
     const query = new URLSearchParams({ ...filter, plentyId: String(configuration.plentyClientId), itemsPerPage: '2' });
     const rows = restRows(await read('items/variations?' + query));
     const matching = rows.filter(row => positiveInt(row.id) && (override ? row.id === override.variationId : row.number === number));
-    if (matching.length !== 1 || configuration.productOverrides?.some(row => row.variationId === matching[0].id
-        && row.shopwareId !== line.productId)) throw new Error('order_variation_missing_or_ambiguous');
+    if (matching.length !== 1) throw new Error('order_variation_missing_or_ambiguous');
+    const mapped = lookupMapping ? override ?? await lookupMapping('variationId', matching[0].id)
+        : configuration.productOverrides?.find(row => row.variationId === matching[0].id);
+    if (mapped && mapped.shopwareId !== line.productId) throw new Error('order_variation_missing_or_ambiguous');
     return matching[0];
 }
 
@@ -260,7 +263,8 @@ export function planLateOrderPayment(order, expected, assignment, configuration)
     return planPayment(order, transaction, assignment, configuration, paymentId, gross);
 }
 
-export async function planOrder(order, assignment, configuration, read) {
+export async function planOrder(order, assignment, configuration, read, lookupMapping = null) {
+    if (configuration.productMappingSetId && !lookupMapping) throw new Error('order_product_mapping_set_unavailable');
     const summary = inspectOrder(order, assignment, configuration);
     if (summary.issues.length) throw new Error(summary.issues[0]);
     if (!shopwareOrderId.test(order.id ?? '') || order.deliveries.length !== 1) throw new Error('order_split_delivery_unsupported');
@@ -306,7 +310,7 @@ export async function planOrder(order, assignment, configuration, read) {
             items.push({ typeId: 4, quantity: line.quantity, orderItemName, referrerId: assignment.plentyReferrerId, ...price });
             continue;
         }
-        const variation = await variationFor(line, configuration, read);
+        const variation = await variationFor(line, configuration, read, lookupMapping);
         const price = pricePlan(line.price, line.quantity, settings, vat, { vatFieldHint: variation.vatId });
         gross += cents(line.price.totalPrice);
         items.push({

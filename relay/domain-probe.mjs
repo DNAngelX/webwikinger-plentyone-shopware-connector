@@ -2,11 +2,12 @@
 
 import { randomBytes } from 'node:crypto';
 import { ShopwareAdmin, shopwareAccessToken, shopwareOrigin } from './shopware.mjs';
+import { mappingApi, mappingPages } from './product-mappings.mjs';
 
 const connectionPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
 const revisionPattern = /^[a-f0-9]{64}$/;
 
-export async function inspectDomain(source, target, configuration) {
+export async function inspectDomain(source, target, configuration, request = null) {
     const [sourceInstallation, targetInstallation] = await Promise.all([source.installationId(), target.installationId()]);
     const proofKey = randomBytes(32).toString('hex');
     const sourceProof = await source.domainProof(proofKey, true);
@@ -32,6 +33,16 @@ export async function inspectDomain(source, target, configuration) {
             if (ids.length === 0) continue;
             const absent = await target.missingReferences(kind, [...new Set(ids)]);
             missing.push(...absent.map(id => ({ kind, id })));
+        }
+        if (configuration.productMappingSetId && missing.length < 100) {
+            if (!request) throw new Error('domain_product_mapping_set_unavailable');
+            const inline = new Set((configuration.productOverrides ?? []).map(row => row.variationId));
+            for await (const entries of mappingPages(request, configuration)) {
+                const ids = entries.filter(row => row.shopwareId && !inline.has(row.variationId)).map(row => row.shopwareId);
+                const absent = ids.length ? await target.missingReferences('product', ids) : [];
+                missing.push(...absent.map(id => ({ kind: 'product', id })));
+                if (missing.length >= 100) break;
+            }
         }
     }
     return { sourceInstallation, targetInstallation, sourceProof, targetProof, missing: missing.slice(0, 100) };
@@ -73,7 +84,7 @@ export async function verifyDomain(connectionKey, request, environment = process
         shopwareAccessToken(sourceUrl, environment, options), shopwareAccessToken(targetUrl, destinationCredentials, options),
     ]);
     const observation = await inspectDomain(new ShopwareAdmin(sourceUrl, sourceToken, options),
-        new ShopwareAdmin(targetUrl, targetToken, options), config);
+        new ShopwareAdmin(targetUrl, targetToken, options), config, path => request(path.slice(mappingApi.length)));
 
     return request(path + '/observe', { ...observation, planId: change.id, sourceUrl, targetUrl });
 }

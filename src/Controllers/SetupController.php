@@ -20,6 +20,7 @@ use WebwikingerShopware\Jobs\RunRepository;
 use WebwikingerShopware\Setup\Administrator;
 use WebwikingerShopware\Setup\ConnectionRepository;
 use WebwikingerShopware\Setup\DraftRepository;
+use WebwikingerShopware\Setup\ProductMappingRepository;
 use WebwikingerShopware\Setup\ReferenceLookup;
 use WebwikingerShopware\Setup\SetupConfiguration;
 
@@ -49,7 +50,7 @@ class SetupController extends Controller
                 'connection.state', 'connection.change', 'catalogue.issues', 'catalogue.retry', 'automation.schedule',
                 'connection.domain', 'connection.cleanup', 'catalogue.product-details', 'catalogue.product-associations',
                 'catalogue.dynamic-properties', 'catalogue.cross-selling', 'catalogue.contextual-prices', 'catalogue.advanced-prices',
-                'catalogue.purchase-prices', 'catalogue.variant-provisioning'],
+                'catalogue.purchase-prices', 'catalogue.variant-provisioning', 'catalogue.product-mapping-sets'],
         ]);
     }
 
@@ -94,7 +95,7 @@ class SetupController extends Controller
         }
     }
 
-    public function preview(Request $request, Response $response)
+    public function preview(Request $request, Response $response, ProductMappingRepository $mappings)
     {
         if (!$this->administrator->allows($request)) {
             return $this->forbidden($response);
@@ -102,6 +103,7 @@ class SetupController extends Controller
 
         try {
             $configuration = SetupConfiguration::normalize($this->jsonBody($request));
+            $mappings->validateConfiguration($configuration);
         } catch (InvalidArgumentException $exception) {
             return $response->json(['error' => 'invalid_configuration', 'field' => $exception->getMessage()], 422);
         }
@@ -109,7 +111,7 @@ class SetupController extends Controller
         return $response->json($this->report($configuration));
     }
 
-    public function saveDraft(Request $request, Response $response)
+    public function saveDraft(Request $request, Response $response, ProductMappingRepository $mappings)
     {
         if (!$this->administrator->allows($request)) {
             return $this->forbidden($response);
@@ -117,6 +119,7 @@ class SetupController extends Controller
 
         try {
             $configuration = SetupConfiguration::normalize($this->jsonBody($request));
+            $mappings->validateConfiguration($configuration);
         } catch (InvalidArgumentException $exception) {
             return $response->json(['error' => 'invalid_configuration', 'field' => $exception->getMessage()], 422);
         }

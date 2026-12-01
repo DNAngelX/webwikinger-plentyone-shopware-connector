@@ -1538,6 +1538,82 @@
         }
       }
     },
+    "/setup/drafts/{revision}/product-mapping-blocks": {
+      "post": {
+        "operationId": "storeProductMappingBlock",
+        "summary": "Stage an immutable block for a draft's connection",
+        "parameters": [{"name": "revision", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "required": ["sort", "entries"], "properties": {
+            "sort": {"enum": ["variationId", "shopwareId"]},
+            "entries": {"type": "array", "minItems": 1, "maxItems": 200, "items": {"$ref": "#/components/schemas/ProductMappingEntry"}}
+          }
+        }}}},
+        "responses": {
+          "200": {"description": "Stored block ID, sort and entry count"},
+          "403": {"description": "Backend administrator required"},
+          "404": {"description": "Draft not found"},
+          "409": {"description": "The connection is retired or is being updated"},
+          "422": {"description": "Invalid block or entry"}
+        }
+      }
+    },
+    "/setup/drafts/{revision}/product-mapping-sets": {
+      "post": {
+        "operationId": "sealProductMappingSet",
+        "summary": "Validate both sorted indexes and seal a complete product mapping set",
+        "parameters": [{"name": "revision", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "required": ["variationBlocks", "productBlocks"], "properties": {
+            "variationBlocks": {"type": "array", "minItems": 1, "maxItems": 250, "items": {"type": "string", "pattern": "^[a-f0-9]{64}$"}},
+            "productBlocks": {"type": "array", "maxItems": 250, "items": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}
+          }
+        }}}},
+        "responses": {
+          "200": {"description": "Sealed set ID, connection key, count and pages", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ProductMappingSet"}}}},
+          "403": {"description": "Backend administrator required"},
+          "404": {"description": "Draft not found"},
+          "409": {"description": "The connection is retired or is being updated"},
+          "422": {"description": "Missing, overlapping or inconsistent blocks"}
+        }
+      }
+    },
+    "/setup/drafts/{revision}/product-mapping": {
+      "get": {
+        "operationId": "lookupProductMapping",
+        "summary": "Get the effective product mapping of one draft",
+        "parameters": [
+          {"name": "revision", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"}},
+          {"name": "variationId", "in": "query", "schema": {"type": "integer", "minimum": 1}},
+          {"name": "shopwareId", "in": "query", "schema": {"type": "string", "pattern": "^[a-f0-9]{32}$"}}
+        ],
+        "responses": {
+          "200": {"description": "Effective entry and mapping set ID, each nullable"},
+          "403": {"description": "Backend administrator required"},
+          "404": {"description": "Draft or mapping set not found"},
+          "422": {"description": "Supply exactly one valid product or variation ID"}
+        }
+      }
+    },
+    "/connections/{connectionKey}/product-mapping-sets/{setId}": {
+      "get": {
+        "operationId": "listProductMappingSetPage",
+        "summary": "Read a block or search for a mapping in the specified sealed list",
+        "parameters": [
+          {"name": "connectionKey", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"}},
+          {"name": "setId", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"}},
+          {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 250}},
+          {"name": "variationId", "in": "query", "schema": {"type": "integer", "minimum": 1}},
+          {"name": "shopwareId", "in": "query", "schema": {"type": "string", "pattern": "^[a-f0-9]{32}$"}}
+        ],
+        "responses": {
+          "200": {"description": "Set metadata and the entries on the requested page or matching the supplied ID"},
+          "403": {"description": "Backend administrator required"},
+          "404": {"description": "Set not found in the selected connection"},
+          "422": {"description": "Invalid page or search"}
+        }
+      }
+    },
     "/setup/drafts/{revision}": {
       "get": {
         "operationId": "getDraft",
@@ -1705,6 +1781,8 @@
                     },
                     "page": { "type": "integer", "minimum": 1 },
                     "nextPage": { "type": ["integer", "null"], "minimum": 1 },
+                    "productMappingSetId": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+                    "resolvedProductOverrides": {"type": "array", "items": {"$ref": "#/components/schemas/ProductMappingEntry"}},
                     "catalogueFingerprint": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
                     "updatedSince": {"type": ["integer", "null"], "minimum": 1},
                     "targeted": { "type": "array", "items": { "type": "integer", "minimum": 1 } },
@@ -2280,6 +2358,22 @@
           "option": {"$ref": "#/components/schemas/VariantOptionLabels"}
         }
       },
+      "ProductMappingEntry": {
+        "type": "object", "required": ["variationId", "shopwareId"], "additionalProperties": false,
+        "properties": {
+          "variationId": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+          "shopwareId": {"type": ["string", "null"], "pattern": "^[a-f0-9]{32}$", "description": "Existing Shopware product ID. Null excludes the variation."}
+        }
+      },
+      "ProductMappingSet": {
+        "type": "object", "required": ["setId", "connectionKey", "count", "pages"],
+        "properties": {
+          "setId": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "connectionKey": {"type": "string"},
+          "count": {"type": "integer", "minimum": 1, "maximum": 50000},
+          "pages": {"type": "integer", "minimum": 1, "maximum": 250}
+        }
+      },
       "SetupConfiguration": {
         "type": "object",
         "properties": {
@@ -2360,6 +2454,7 @@
               "$ref": "#/components/schemas/ChannelAssignment"
             }
           },
+          "productMappingSetId": {"type": "string", "pattern": "^[a-f0-9]{64}$", "description": "An immutable, sealed product mapping set from the same connection. Inline overrides take precedence."},
           "productOverrides": {
             "type": "array",
             "maxItems": 250,
