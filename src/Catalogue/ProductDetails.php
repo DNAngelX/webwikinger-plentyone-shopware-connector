@@ -89,7 +89,7 @@ final class ProductDetails
             if (self::blank($raw)) {
                 continue;
             }
-            if (!is_numeric($raw) || (float)$raw < 0 || !is_finite((float)$raw)) {
+            if (!is_numeric($raw) || !((float)$raw >= 0 && (float)$raw <= PHP_FLOAT_MAX)) {
                 $issues[] = 'product_field_invalid:' . $field;
                 continue;
             }
