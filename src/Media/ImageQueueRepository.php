@@ -55,9 +55,11 @@ class ImageQueueRepository
                 foreach ($entry['entries'] as $image) {
                     $counts[$image['state']] = ($counts[$image['state']] ?? 0) + 1;
                 }
-                foreach (ImageQueueInput::STATES as $status => $field) {
-                    $current->$field = $counts[$status] ?? 0;
-                }
+                $current->waitingCount = $counts['waiting_for_product'] ?? 0;
+                $current->readyCount = $counts['ready'] ?? 0;
+                $current->failedCount = $counts['failed'] ?? 0;
+                $current->confirmedCount = $counts['confirmed'] ?? 0;
+                $current->detachCount = $counts['detach_ready'] ?? 0;
                 if (!$this->lifecycle->holds($key, [ConnectionLifecycle::IMAGE_QUEUE], $owner)
                     || !$this->database->save($current) instanceof ImageQueueProduct) {
                     throw new RuntimeException('image_queue_observation_failed');
