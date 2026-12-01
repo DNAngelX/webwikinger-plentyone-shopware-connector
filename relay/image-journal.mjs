@@ -18,9 +18,21 @@ export class ImageJournal {
             CREATE TABLE IF NOT EXISTS product_image (
                 scope TEXT NOT NULL, image_id INTEGER NOT NULL,
                 desired TEXT, confirmed TEXT, attempted TEXT, product_confirmed INTEGER NOT NULL DEFAULT 0,
+                last_error TEXT,
                 PRIMARY KEY (scope, image_id)
             );
         `);
+        this.#database.exec('BEGIN IMMEDIATE');
+        try {
+            const columns = this.#database.prepare('PRAGMA table_info(product_image)').all();
+            if (!columns.some(column => column.name === 'last_error')) {
+                this.#database.exec('ALTER TABLE product_image ADD COLUMN last_error TEXT');
+            }
+            this.#database.exec('COMMIT');
+        } catch (error) {
+            this.#database.exec('ROLLBACK');
+            throw error;
+        }
     }
 
     async withProduct(scope, action) {
@@ -55,8 +67,16 @@ export class ImageJournal {
                 },
                 confirm: (id, value) => {
                     touch();
-                    this.#database.prepare('UPDATE product_image SET confirmed = ?, attempted = NULL WHERE scope = ? AND image_id = ?')
+                    this.#database.prepare(`
+                        UPDATE product_image SET confirmed = ?, attempted = NULL, last_error = NULL
+                        WHERE scope = ? AND image_id = ?
+                    `)
                         .run(JSON.stringify(value), scope, id);
+                },
+                fail: (id, error) => {
+                    touch();
+                    this.#database.prepare('UPDATE product_image SET last_error = ? WHERE scope = ? AND image_id = ?')
+                        .run(error, scope, id);
                 },
                 forget: id => {
                     touch();
@@ -101,7 +121,7 @@ export class ImageJournal {
     list(plenty, shopware, connection, page) {
         const prefix = JSON.stringify([plenty, shopware, connection]).slice(0, -1) + ',';
         const rows = this.#database.prepare(`
-            SELECT scope, image_id, desired, confirmed, product_confirmed FROM product_image
+            SELECT scope, image_id, desired, confirmed, product_confirmed, last_error FROM product_image
             WHERE scope >= ? AND scope < ? ORDER BY scope, image_id LIMIT 51 OFFSET ?
         `).all(prefix, prefix + '\uffff', (page - 1) * 50);
         const entries = rows.slice(0, 50).map(row => {
@@ -113,7 +133,7 @@ export class ImageJournal {
             else if (!row.product_confirmed) state = 'waiting_for_product';
             else if (confirmed?.revision === imageRevision(desired)) state = 'confirmed';
             else state = 'ready';
-            return { variationId, productId, imageId: row.image_id, state };
+            return { variationId, productId, imageId: row.image_id, state, ...(row.last_error ? { error: row.last_error } : {}) };
         });
         return { connectionKey: connection, page, entries, hasMore: rows.length > 50 };
     }

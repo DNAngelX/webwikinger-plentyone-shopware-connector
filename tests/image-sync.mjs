@@ -101,6 +101,7 @@ try {
     assert.equal(lostResponse.failed[0].code, 'interruption_after_attachment');
     assert.equal(assignments.size, 2);
     assert.deepEqual(journal.list(plenty, shop, connection, 1).entries.map(row => row.state), ['ready']);
+    assert.equal(journal.list(plenty, shop, connection, 1).entries[0].error, 'interruption_after_attachment');
 
     journal.close();
     journal = new ImageJournal(db);
@@ -109,6 +110,7 @@ try {
     assert.equal(assignments.size, 3, 'Recovery can update an earlier successful but unconfirmed reference');
     assert.equal(currentCover, manualCover);
     assert.deepEqual(journal.list(plenty, shop, connection, 1).entries.map(row => row.state), ['confirmed', 'confirmed']);
+    assert.ok(journal.list(plenty, shop, connection, 1).entries.every(row => !row.error));
 
     downloadUnavailable = true;
     assert.equal((await run([newImage(2)])).failed.length, 1);

@@ -36,7 +36,7 @@ export async function syncImages({ plan, progress, shopware, origins, mediaFolde
             await beforeWrite();
             if (progress) progress.attempt(image.id, attempts);
             const saved = await shopware.attachImage({
-                ...file, productId: plan.id, sourceKey, position: image.position,
+                ...file, productId: plan.id, productNumber: plan.productNumber, sourceKey, position: image.position,
                 cover: !progress && image.cover, title: image.title, alt: image.alt, mediaFolderId,
                 ...(progress ? { previousMediaIds: prior.map(ref => ref.mediaId) } : {}),
             });
@@ -47,7 +47,9 @@ export async function syncImages({ plan, progress, shopware, origins, mediaFolde
             desired.set(image.id, next);
             result.confirmed++;
         } catch (error) {
-            result.failed.push({ productNumber: plan.productNumber, imageId: image.id, code: imageFailure(error) });
+            const code = imageFailure(error);
+            if (progress && code !== 'image_product_lease_lost') progress.fail(image.id, code);
+            result.failed.push({ productNumber: plan.productNumber, imageId: image.id, code });
         }
     }
 
@@ -82,7 +84,9 @@ export async function syncImages({ plan, progress, shopware, origins, mediaFolde
             }
             progress.forget(row.id);
         } catch (error) {
-            result.failed.push({ productNumber: plan.productNumber, imageId: row.id, code: imageFailure(error) });
+            const code = imageFailure(error);
+            if (code !== 'image_product_lease_lost') progress.fail(row.id, code);
+            result.failed.push({ productNumber: plan.productNumber, imageId: row.id, code });
         }
     }
     return result;

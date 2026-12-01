@@ -325,7 +325,7 @@ export class ShopwareAdmin {
         return entityFields(product);
     }
 
-    async attachImage({ productId, bytes, extension, position, cover, title, alt, sourceKey, mediaFolderId, previousMediaIds }) {
+    async attachImage({ productId, productNumber, bytes, extension, position, cover, title, alt, sourceKey, mediaFolderId, previousMediaIds }) {
         if (!shopwareId.test(productId) || !Buffer.isBuffer(bytes) || bytes.length < 1
             || bytes.length > 12_000_000 || !['png', 'jpg', 'webp'].includes(extension)
             || typeof sourceKey !== 'string' || sourceKey.length < 1 || sourceKey.length > 120
@@ -333,8 +333,12 @@ export class ShopwareAdmin {
             || (mediaFolderId !== undefined && !shopwareId.test(mediaFolderId))) {
             throw new Error('invalid_image_work');
         }
-        const product = await this.#request('/api/product/' + productId);
-        if (product?.data?.id !== productId) throw new Error('product_not_confirmed');
+        if (productNumber !== undefined) {
+            await this.confirmImageProduct(productId, productNumber);
+        } else {
+            const product = await this.#request('/api/product/' + productId);
+            if (product?.data?.id !== productId) throw new Error('product_not_confirmed');
+        }
 
         const { mediaId, productMediaId } = this.imageReference(productId, sourceKey, bytes);
         const attachmentPath = '/api/product-media/' + productMediaId;
@@ -378,7 +382,8 @@ export class ShopwareAdmin {
         if (cover) await this.#upsert('product', { id: productId, coverId: productMediaId });
         const saved = await this.#request(attachmentPath);
         const attributes = entityFields(saved);
-        if (saved?.data?.id !== productMediaId || attributes?.productId !== productId || attributes?.mediaId !== mediaId) {
+        if (saved?.data?.id !== productMediaId || attributes?.productId !== productId
+            || attributes?.mediaId !== mediaId || attributes?.position !== position) {
             throw new Error('product_media_not_confirmed');
         }
         if (cover) {
