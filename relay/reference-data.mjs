@@ -12,6 +12,11 @@ export function referenceLayoutMissing(preview, configuration) {
             && row.fields?.cmsPageId === undefined));
 }
 
+export function referenceCategoryImagesMissing(preview, configuration) {
+    return configuration.exportCategoryImages === true && Array.isArray(preview.referenceData)
+        && preview.referenceData.some(row => row?.kind === 'category' && row.issue === undefined && !Object.hasOwn(row, 'image'));
+}
+
 export function referenceDataPlans(preview, configuration) {
     if (preview.referenceDataSource !== 'catalogue' || preview.catalogueId !== configuration.catalogueId
         || !Array.isArray(preview.referenceData)) {
@@ -73,6 +78,8 @@ function validPlan(plan, configuration) {
         return shopwareId.test(fields.parentId ?? '') && keys.every(key => ['parentId', 'cmsPageId'].includes(key))
             && fields.cmsPageId === (configuration.shopwareCategoryCmsPageId ?? undefined)
             && (fields.cmsPageId === undefined || shopwareId.test(fields.cmsPageId))
+            && (plan.image === undefined || configuration.exportCategoryImages === true)
+            && validCategoryImage(plan.image)
             && translations.every(({ language, name, ...content }) => Object.entries(content).every(([key, value]) =>
                 Object.hasOwn(categoryTextLimits, key) && (value === null || (text(value, categoryTextLimits[key]) && !/[\x00\x7f]/.test(value)))));
     }
@@ -80,6 +87,18 @@ function validPlan(plan, configuration) {
         && fields.max === fields.min && fields.unit === 'day';
     return keys.length === 2 && translations.length === 0 && (fields.description === null || text(fields.description, 16000))
         && (fields.link === null || (text(fields.link, 255) && /^https?:\/\//i.test(fields.link)));
+}
+
+function validCategoryImage(image) {
+    if (image === null || image === undefined) return true;
+    if (typeof image !== 'object' || Array.isArray(image)) return false;
+    if (Object.hasOwn(image, 'issue')) {
+        return Object.keys(image).length === 1 && ['category_image_source_missing', 'category_image_source_invalid'].includes(image.issue);
+    }
+    return Object.keys(image).every(key => ['path', 'origin'].includes(key))
+        && text(image.path, 1024) && !/[\\\x00-\x1f\x7f]/.test(image.path)
+        && !/%[0-9a-f]{2}/i.test(image.path) && image.path.split('/').every(part => part && part === part.trim() && part !== '.' && part !== '..')
+        && (image.origin === undefined || /^https:\/\/[a-z0-9][a-z0-9.-]{0,252}$/.test(image.origin));
 }
 
 export function referencesForProduct(product, plans) {

@@ -2,9 +2,10 @@
 
 import { randomUUID } from 'node:crypto';
 import { automationGuard } from './automation-guard.mjs';
+import { syncCategoryImage } from './category-image.mjs';
 import { catalogueOwnershipScope } from './cross-selling.mjs';
 import { plentyAccessToken } from './plenty-session.mjs';
-import { referenceDataPlans, referenceLayoutMissing } from './reference-data.mjs';
+import { referenceCategoryImagesMissing, referenceDataPlans, referenceLayoutMissing } from './reference-data.mjs';
 import { ShopwareAdmin, assertShopwareInstallation, shopwareAccessToken, shopwareOrigin } from './shopware.mjs';
 
 const prefix = 'webwikinger-shopware/v1/';
@@ -40,8 +41,9 @@ async function runReferences(request, origin, key, state, config, draftPath) {
             let preview;
             for (let attempt = 0; ; attempt++) {
                 preview = await request(draftPath + '/reference-data-preview?page=' + page);
-                if (!referenceLayoutMissing(preview, config)) break;
-                if (attempt === 2) throw new Error('catalogue_category_layout_source_unavailable');
+                const imagesMissing = referenceCategoryImagesMissing(preview, config);
+                if (!imagesMissing && !referenceLayoutMissing(preview, config)) break;
+                if (attempt === 2) throw new Error(imagesMissing ? 'category_image_source_unavailable' : 'catalogue_category_layout_source_unavailable');
                 await new Promise(resolve => setTimeout(resolve, 750 * (attempt + 1)));
             }
             if (preview.page !== page || (preview.nextPage !== null && (preview.nextPage !== page + 1 || page >= 10000))) {
@@ -66,9 +68,17 @@ async function runReferences(request, origin, key, state, config, draftPath) {
                         if (/^(connection_revision_|automation_)/.test(issue)) throw error;
                     }
                 }
+                seen.set(id, issue ?? null);
+                if (!issue && plan.kind === 'category' && config.exportCategoryImages === true) {
+                    try {
+                        await syncCategoryImage(plan, config, process.env, client, scope, guard);
+                    } catch (error) {
+                        issue = safeError(error);
+                        if (/^(connection_revision_|automation_)/.test(issue)) throw error;
+                    }
+                }
                 counts.scanned++;
                 counts.valid++;
-                seen.set(id, issue ?? null);
                 if (issue) {
                     counts.failed++;
                     if (referenceFailures.length < failureLimit) referenceFailures.push({ kind: plan.kind, plentyId: plan.plentyId, code: issue });

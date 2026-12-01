@@ -21,8 +21,48 @@ final class CatalogueReferenceController
     private const ID = '[a-f0-9]{32}';
     private const CATEGORY_TEXT = ['description' => 65535, 'metaTitle' => 4096, 'metaDescription' => 4096, 'keywords' => 4096];
 
-    public function __construct(private readonly CatalogueReferences $references)
+    public function __construct(
+        private readonly CatalogueReferences $references,
+        private readonly CatalogueCategoryImage $categoryImage
+    ) {
+    }
+
+    #[Route(path: '/category/{id}/image', name: 'api.action.webwikinger_plenty.get_category_image', methods: ['GET'],
+        requirements: ['id' => self::ID], defaults: ['_acl' => ['category:read']])]
+    #[Route(path: '/category/{id}/image', name: 'api.action.webwikinger_plenty.set_category_image', methods: ['PUT'],
+        requirements: ['id' => self::ID], defaults: ['_acl' => ['category:read', 'category:update', 'media:read']])]
+    public function image(string $id, Request $request, Context $context): JsonResponse
     {
+        if ($context->getVersionId() !== Defaults::LIVE_VERSION) {
+            return new JsonResponse(['error' => 'catalogue_reference_context_invalid'], 409);
+        }
+        $change = null;
+        if ($request->isMethod('PUT')) {
+            $change = json_decode($request->getContent(), true);
+            if (!is_array($change) || !array_key_exists('expectedMediaId', $change) || !array_key_exists('mediaId', $change)
+                || !self::validMediaId($change['expectedMediaId']) || !self::validMediaId($change['mediaId'])) {
+                return new JsonResponse(['error' => 'catalogue_reference_input_invalid'], 422);
+            }
+        }
+        $scope = $change === null ? $request->query->get('scope') : ($change['scope'] ?? null);
+        if (!is_string($scope) || preg_match('/\A[a-f0-9]{64}\z/', $scope) !== 1) {
+            return new JsonResponse(['error' => 'catalogue_reference_input_invalid'], 422);
+        }
+        try {
+            $result = $this->categoryImage->inspect($id, $scope, $context, $change);
+        } catch (RuntimeException $exception) {
+            if ($exception->getMessage() !== 'catalogue_category_image_unconfirmed') {
+                throw $exception;
+            }
+            $result = ['error' => 'catalogue_category_image_unconfirmed'];
+        }
+
+        return new JsonResponse($result, isset($result['error']) ? 409 : 200);
+    }
+
+    private static function validMediaId($value): bool
+    {
+        return $value === null || (is_string($value) && preg_match('/\A' . self::ID . '\z/', $value) === 1);
     }
 
     #[Route(path: '/manufacturer/{id}', name: 'api.action.webwikinger_plenty.managed_manufacturer', methods: ['PUT'],

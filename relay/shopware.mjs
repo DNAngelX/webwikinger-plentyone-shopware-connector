@@ -758,6 +758,33 @@ export class ShopwareAdmin {
         return receipt;
     }
 
+    async categoryImage(id, scope, change) {
+        if (!shopwareId.test(id ?? '') || !/^[a-f0-9]{64}$/.test(scope ?? '')) {
+            throw new Error('catalogue_category_image_input_invalid');
+        }
+        const path = '/api/_action/webwikinger-plenty/v1/catalogue-references/category/' + id + '/image';
+        const result = await (change === undefined ? this.#request(path + '?scope=' + scope)
+            : this.#request(path, { method: 'PUT', data: { scope, ...change } }));
+        if (result?.id !== id || result.scope !== scope || typeof result.manual !== 'boolean'
+            || typeof result.changed !== 'boolean' || (result.mediaId !== null && !shopwareId.test(result.mediaId ?? ''))
+            || (change !== undefined && !result.manual && result.mediaId !== change.mediaId)) {
+            throw new Error('catalogue_category_image_unconfirmed');
+        }
+        return result;
+    }
+
+    async ensureCategoryMedia(id, scope, bytes, extension, folder, beforeWrite) {
+        if (!shopwareId.test(id ?? '') || !/^[a-f0-9]{64}$/.test(scope ?? '')
+            || !Buffer.isBuffer(bytes) || bytes.length < 1 || bytes.length > 12_000_000
+            || !['png', 'jpg', 'webp'].includes(extension) || (folder !== undefined && !shopwareId.test(folder))) {
+            throw new Error('catalogue_category_media_invalid');
+        }
+        const mediaId = this.#id('category-media', id, scope, folder ?? 'default', createHash('sha256').update(bytes).digest('hex'));
+        const uploaded = await this.#ensureImageFile(mediaId, 'ww-category-' + mediaId, bytes, extension, folder, beforeWrite);
+        if (folder && uploaded.mediaFolderId !== folder) throw new Error('media_folder_not_confirmed');
+        return mediaId;
+    }
+
     async confirmTransferredOrder(id, plentyOrderId) {
         if (!shopwareId.test(id ?? '') || !Number.isSafeInteger(plentyOrderId) || plentyOrderId < 1) {
             throw new Error('invalid_order_confirmation');
@@ -1076,21 +1103,7 @@ export class ShopwareAdmin {
                 && !previousMediaIds.includes(currentAssignment?.mediaId)))) {
             throw new Error('image_assignment_conflict');
         }
-        const media = await this.#request('/api/media/' + mediaId, { allowNotFound: true });
-        if (!media) {
-            await this.#upsert('media', { id: mediaId, private: false, ...(mediaFolderId ? { mediaFolderId } : {}) });
-        }
-        if (!entityFields(media)?.fileName) {
-            const query = new URLSearchParams({ extension, fileName: 'ww-' + mediaId });
-            await this.#request('/api/_action/media/' + mediaId + '/upload?' + query, {
-                method: 'POST', contentType: 'application/octet-stream', bytes,
-            });
-        }
-        const uploaded = await this.#request('/api/media/' + mediaId);
-        const uploadedFields = entityFields(uploaded);
-        if (uploadedFields?.fileName !== 'ww-' + mediaId) {
-            throw new Error('media_upload_not_confirmed');
-        }
+        const uploadedFields = await this.#ensureImageFile(mediaId, 'ww-' + mediaId, bytes, extension, mediaFolderId);
         const normalizedTitle = typeof title === 'string' ? title : '';
         const normalizedAlt = typeof alt === 'string' ? alt : '';
         if ((uploadedFields.title ?? '') !== normalizedTitle || (uploadedFields.alt ?? '') !== normalizedAlt
@@ -1118,6 +1131,25 @@ export class ShopwareAdmin {
             if (entityFields(updated)?.coverId !== productMediaId) throw new Error('product_cover_not_confirmed');
         }
         return { mediaId, productMediaId };
+    }
+
+    async #ensureImageFile(mediaId, fileName, bytes, extension, mediaFolderId, beforeWrite) {
+        const path = '/api/media/' + mediaId;
+        const media = await this.#request(path, { allowNotFound: true });
+        if (!media) {
+            await beforeWrite?.();
+            await this.#upsert('media', { id: mediaId, private: false, ...(mediaFolderId ? { mediaFolderId } : {}) });
+        }
+        if (!entityFields(media)?.fileName) {
+            const query = new URLSearchParams({ extension, fileName });
+            await beforeWrite?.();
+            await this.#request('/api/_action/media/' + mediaId + '/upload?' + query, {
+                method: 'POST', contentType: 'application/octet-stream', bytes,
+            });
+        }
+        const uploaded = entityFields(await this.#request(path));
+        if (uploaded?.fileName !== fileName) throw new Error('media_upload_not_confirmed');
+        return uploaded;
     }
 
     async updateManagedCover(productId, productNumber, desired, managedReferences) {

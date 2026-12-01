@@ -104,6 +104,17 @@ managed categories. An empty layout setting leaves the current layout in
 Shopware. Category ordering is managed in Shopware.
 The localized content and layout require PlentyONE 0.2.46 and companion 0.1.24.
 
+Enable **Kategoriebilder im Stammdatenlauf übertragen** or set
+`exportCategoryImages` to sync the primary image of each managed category.
+The reference-data job handles images after creating the categories. The
+product job can create category links independently. Add the HTTPS host
+serving PlentyONE's `/documents/` files to `PLENTY_MEDIA_ORIGINS`. If needed,
+set `PLENTY_CATEGORY_MEDIA_ORIGIN` to select one of those approved origins.
+The relay reuses matching media, retains manually assigned images and clears
+only its own category link when a source image is removed. Media files are
+retained for other Shopware assignments. This requires PlentyONE 0.2.47 and
+companion 0.1.25.
+
 Enable **Sichtbarkeit in Shopware** in the connection or set
 `exportProductVisibility` through REST or MCP to publish products in mapped
 sales channels. The product preview shows the channels selected from the

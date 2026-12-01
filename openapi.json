@@ -2385,6 +2385,7 @@
           },
           "exportCrossSelling": {"type": "boolean", "default": false, "description": "Synchronize PlentyONE item recommendations for main variations."},
           "exportProductVisibility": {"type": "boolean", "default": false, "description": "Maintain Shopware product visibility according to PlentyONE variation markets and configured channel assignments."},
+          "exportCategoryImages": {"type": "boolean", "default": false, "description": "Sync the primary category image in reference-data jobs. Requires a Shopware category root. Manual images are preserved."},
           "exportShipments": {"type": "boolean", "default": false, "description": "Transfer verified PlentyONE shipment information in order runs."},
           "orderStatusExports": {
             "type": "object", "description": "PlentyONE status IDs that enable each order or delivery status export action.",
@@ -2510,6 +2511,10 @@
           "plentyId": {"type": "integer", "minimum": 1},
           "shopwareId": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
           "issue": {"const": "reference_source_unavailable"},
+          "image": {"description": "Primary image for an enabled category image sync, null for a category without an image.",
+            "oneOf": [{"type": "null"}, {"type": "object", "required": ["path"], "properties": {
+              "path": {"type": "string"}, "origin": {"type": "string", "format": "uri"}}},
+              {"type": "object", "required": ["issue"], "properties": {"issue": {"enum": ["category_image_source_missing", "category_image_source_invalid"]}}}]},
           "name": {"type": "string"},
           "translations": {"type": "array", "items": {"type": "object", "required": ["language", "name"],
             "properties": {"language": {"type": "string", "pattern": "^[a-z]{2}$"}, "name": {"type": "string"},

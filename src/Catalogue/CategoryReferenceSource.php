@@ -13,7 +13,7 @@ class CategoryReferenceSource
     {
     }
 
-    public function plan(array $ids, array $manual, string $root, int $clientId, string $sourceKey, ?string $cmsPageId): array
+    public function plan(array $ids, array $manual, string $root, int $clientId, string $sourceKey, ?string $cmsPageId, bool $images): array
     {
         $entries = [];
         $references = $manual;
@@ -44,6 +44,9 @@ class CategoryReferenceSource
                 $entry = self::identity($sourceKey, $sourceId);
                 $fields = ['parentId' => $parentId] + ($cmsPageId === null ? [] : ['cmsPageId' => $cmsPageId]);
                 $entries[$sourceId] = $entry + ['name' => $source['name'], 'translations' => $source['translations'], 'fields' => $fields];
+                if ($images) {
+                    $entries[$sourceId]['image'] = $source['image'];
+                }
                 $parentId = $entry['shopwareId'];
                 $references[$sourceId] = $parentId;
             }
@@ -60,31 +63,71 @@ class CategoryReferenceSource
                     continue;
                 }
                 $translations = [];
+                $images = [];
                 foreach ($row->details as $detail) {
                     $name = trim($detail->name ?? '');
                     if ($detail->plentyId === $clientId && preg_match('/\A[a-z]{2}\z/', $detail->lang ?? '') === 1
                         && $name !== '' && strlen($name) <= 255 && preg_match('/[\x00\x7f]/', $name) === 0) {
                         $translations[$detail->lang] = ['language' => $detail->lang, 'name' => $name] + self::content($detail);
+                        $image = self::image($detail->imagePath ?? null, $detail->image ?? null, $detail->previewUrl ?? null);
+                        if ($image !== null) {
+                            $images[$detail->lang] = $image;
+                        }
                     }
                 }
                 if ($translations === []) {
                     return null;
                 }
                 ksort($translations, SORT_STRING);
+                ksort($images, SORT_STRING);
                 $primary = $translations['de'] ?? $translations['en'] ?? array_values($translations)[0];
                 $parent = filter_var($row->parentCategoryId, FILTER_VALIDATE_INT);
                 if ($row->parentCategoryId !== null && ($parent === false || $parent < 1)) {
                     return null;
                 }
 
+                $availableImages = array_filter($images, fn ($image) => isset($image['path']));
+                $selectedImages = $availableImages === [] ? $images : $availableImages;
+
                 return ['parent' => $row->parentCategoryId === null ? null : $parent,
-                    'name' => $primary['name'], 'translations' => array_values($translations)];
+                    'name' => $primary['name'], 'translations' => array_values($translations),
+                    'image' => $selectedImages['de'] ?? $selectedImages['en'] ?? (array_values($selectedImages)[0] ?? null)];
             }
         } catch (Throwable $exception) {
             return null;
         }
 
         return null;
+    }
+
+    private static function image($path, $imageId, $previewUrl): ?array
+    {
+        if ($path === null || $path === '') {
+            return empty($imageId) ? null : ['issue' => 'category_image_source_missing'];
+        }
+        if (!is_string($path) || strlen($path) > 1024) {
+            return ['issue' => 'category_image_source_invalid'];
+        }
+        $segments = [];
+        foreach (explode('/', ltrim($path, '/')) as $raw) {
+            $segment = rawurldecode($raw);
+            if ($segment === '' || $segment === '.' || $segment === '..' || trim($segment) !== $segment
+                || preg_match('/%[0-9a-f]{2}/i', $segment) === 1
+                || str_contains($segment, '/') || str_contains($segment, '\\') || preg_match('/[\x00-\x1f\x7f]/', $segment) === 1) {
+                return ['issue' => 'category_image_source_invalid'];
+            }
+            $segments[] = $segment;
+        }
+        $preview = is_string($previewUrl) ? parse_url($previewUrl) : false;
+        $host = is_array($preview) ? ($preview['host'] ?? '') : '';
+        $image = ['path' => implode('/', $segments)];
+        if (is_array($preview) && in_array(strtolower($preview['scheme'] ?? ''), ['http', 'https'], true)
+            && !isset($preview['user']) && !isset($preview['pass']) && !isset($preview['port'])
+            && preg_match('/\A[a-z0-9][a-z0-9.-]{0,252}\z/i', $host) === 1) {
+            $image['origin'] = 'https://' . strtolower($host);
+        }
+
+        return $image;
     }
 
     private static function content($detail): array

@@ -2,7 +2,8 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { referenceDataPlans, referenceLayoutMissing, referencesForProduct } from '../relay/reference-data.mjs';
+import { referenceCategoryImagesMissing, referenceDataPlans, referenceLayoutMissing, referencesForProduct } from '../relay/reference-data.mjs';
+import { syncCategoryImage } from '../relay/category-image.mjs';
 import { ShopwareAdmin } from '../relay/shopware.mjs';
 
 const config = { catalogueId: 'native', mappings: { unit: [{ plentyId: '7', shopwareId: 'c'.repeat(32) }] } };
@@ -55,6 +56,68 @@ test('category plans carry localized content and only the configured layout', ()
     assert.throws(() => referenceDataPlans(preview([plan]), { ...configuration, shopwareCategoryCmsPageId: root }), /catalogue_reference_plan_invalid/);
     assert.throws(() => referenceDataPlans(preview([{ ...plan, translations: [{ ...plan.translations[0], mediaId: layout }] }]),
         configuration), /catalogue_reference_plan_invalid/);
+});
+
+test('category image plans distinguish missing metadata from an absent image', () => {
+    const root = 'b'.repeat(32);
+    const configuration = { ...config, shopwareCategoryRootId: root, exportCategoryImages: true };
+    const plan = { kind: 'category', plentyId: 23, shopwareId: 'd'.repeat(32), name: 'Root branch',
+        fields: { parentId: root }, translations: [] };
+    assert.equal(referenceCategoryImagesMissing(preview([plan]), configuration), true);
+    assert.equal(referenceCategoryImagesMissing(preview([{ ...plan, image: null }]), configuration), false);
+    assert.equal(referenceDataPlans(preview([{ ...plan, image: null }]), configuration).get(plan.shopwareId).image, null);
+    assert.throws(() => referenceDataPlans(preview([{ ...plan, image: { path: 'category/../image.png' } }]), configuration),
+        /catalogue_reference_plan_invalid/);
+});
+
+test('category image sync skips manual targets and validates all image reads before a guarded assignment', async () => {
+    const scope = '5'.repeat(64), target = '6'.repeat(32), mediaId = '7'.repeat(32);
+    const plan = { shopwareId: target, image: { path: 'categories/Test Bild.png', origin: 'https://plenty.invalid' } };
+    const calls = [];
+    let media = null, manual = true;
+    const shop = {
+        async categoryImage(id, writeScope, change) {
+            assert.equal(id, target);
+            assert.equal(writeScope, scope);
+            if (change) {
+                assert.equal(change.expectedMediaId, media);
+                media = change.mediaId;
+                calls.push(media);
+            }
+            return { manual, mediaId: media };
+        },
+        async ensureCategoryMedia(id, writeScope, bytes, extension, folder, beforeWrite) {
+            assert.equal(extension, 'png');
+            assert.equal(folder, undefined);
+            assert.equal(bytes.length, 8);
+            await beforeWrite();
+            return mediaId;
+        },
+    };
+    const savedFetch = globalThis.fetch;
+    const environment = { PLENTY_MEDIA_ORIGINS: 'https://plenty.invalid' };
+    let downloads = 0, guards = 0;
+    const guard = async () => { guards++; };
+    try {
+        globalThis.fetch = async url => {
+            assert.equal(url.href, 'https://plenty.invalid/documents/categories/Test%20Bild.png');
+            downloads++;
+            return new Response(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), { headers: { 'Content-Type': 'image/png' } });
+        };
+        await syncCategoryImage(plan, config, environment, shop, scope, guard);
+        assert.equal(downloads, 0);
+        manual = false;
+        await assert.rejects(() => syncCategoryImage(plan, config, { PLENTY_MEDIA_ORIGINS: 'https://other.invalid' }, shop, scope, guard),
+            /category_image_origin_not_allowed/);
+        await syncCategoryImage(plan, config, environment, shop, scope, guard);
+        await syncCategoryImage(plan, config, environment, shop, scope, guard);
+        await syncCategoryImage({ ...plan, image: null }, config, {}, shop, scope, guard);
+        assert.equal(downloads, 2);
+        assert.equal(guards, 4);
+        assert.deepEqual(calls, [mediaId, null]);
+    } finally {
+        globalThis.fetch = savedFetch;
+    }
 });
 
 test('Shopware reference writes obey the final guard and require a scoped confirmation', async () => {

@@ -17,7 +17,7 @@ final class SetupConfiguration
     {
         $allowed = ['connectionKey', 'label', 'shopwareUrl', 'transport', 'plentyClientId', 'catalogueId',
             'channelAssignments', 'mappings', 'jobs', 'productOverrides', 'orderImport', 'orderStatusExports', 'orderDocumentExports', 'priceCurrencyId',
-            'dynamicProperties', 'exportCrossSelling', 'exportProductVisibility', 'exportShipments', 'priceContexts', 'advancedPrices',
+            'dynamicProperties', 'exportCrossSelling', 'exportProductVisibility', 'exportCategoryImages', 'exportShipments', 'priceContexts', 'advancedPrices',
             'purchasePriceCurrencyId', 'shopwareCategoryRootId', 'shopwareCategoryCmsPageId', 'variantAttributeGroups'];
         self::assertKeys($input, $allowed);
         $transport = $input['transport'] ?? 'direct';
@@ -48,7 +48,7 @@ final class SetupConfiguration
         if ($attributeGroups !== []) {
             $configuration['variantAttributeGroups'] = $attributeGroups;
         }
-        foreach (['exportCrossSelling', 'exportProductVisibility', 'exportShipments'] as $field) {
+        foreach (['exportCrossSelling', 'exportProductVisibility', 'exportCategoryImages', 'exportShipments'] as $field) {
             $enabled = array_key_exists($field, $input) ? $input[$field] : false;
             if (!is_bool($enabled)) {
                 throw new InvalidArgumentException($field);
@@ -117,6 +117,10 @@ final class SetupConfiguration
         }
         if (($configuration['exportProductVisibility'] ?? false) && !$configuration['jobs']['products']) {
             $warnings[] = 'product_visibility_job_required';
+        }
+        if (($configuration['exportCategoryImages'] ?? false)
+            && (!$configuration['jobs']['referenceData'] || !isset($configuration['shopwareCategoryRootId']))) {
+            $warnings[] = 'category_image_setup_required';
         }
         if ($configuration['jobs']['images'] && $configuration['mappings']['mediaFolder'] === []) {
             $warnings[] = 'media_folder_mapping_required';
