@@ -275,6 +275,11 @@ the confirmed PlentyONE order and the matching order total. It updates that
 order's payment method only while the order remains unpaid, unlocked and
 without shipments or documents. The operation changes the method field and
 leaves accounting entries untouched.
+With companion 0.1.31, enable **Geänderte Zahlungsarten für unbezahlte
+Aufträge übernehmen** (`importOrderPaymentMethodChanges: true`) to process
+these changes during scheduled order runs. The worker checks the source
+version and acknowledges it after reading the destination method back.
+`shopware_pending_order_payment_method_changes` reads the queue in MCP.
 
 For shipping confirmation, enable **Versandstatus und Sendungsnummern an
 Shopware übertragen** (`exportShipments: true`) in the released connection,

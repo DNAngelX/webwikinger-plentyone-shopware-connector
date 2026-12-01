@@ -136,6 +136,11 @@ same(true, in_array('order_address_job_required', SetupConfiguration::warnings($
 same(false, in_array('order_address_job_required', SetupConfiguration::warnings(
     SetupConfiguration::normalize($shipmentDraft + ['importOrderAddressChanges' => true])), true),
     'The order job enables the address automation option');
+same($normalized, SetupConfiguration::normalize($draft + ['importOrderPaymentMethodChanges' => false]),
+    'Disabling payment-method changes preserves existing revisions');
+same(true, in_array('order_payment_method_job_required', SetupConfiguration::warnings(
+    SetupConfiguration::normalize($draft + ['importOrderPaymentMethodChanges' => true])), true),
+    'Automatic payment-method changes require the order job');
 rejected(fn () => ShipmentOrder::scope(array_replace($shipmentDelivery, ['plentyId' => 2]), $shipmentSale), 'shipment_source_unverified');
 $statusDraft = SetupConfiguration::normalize($shipmentDraft + ['orderStatusExports' => ['returnDelivery' => 9.1, 'process' => 6]]);
 same(['process' => 6.0, 'returnDelivery' => 9.1], $statusDraft['orderStatusExports'], 'Normalize status mappings and revisions');

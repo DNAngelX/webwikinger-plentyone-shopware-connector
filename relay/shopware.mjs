@@ -295,24 +295,45 @@ export class ShopwareAdmin {
         return result?.protocol === 1 && result.orderAddressChanges === true;
     }
 
+    async supportsOrderPaymentMethodChanges() {
+        const result = await this.#request('/api/_action/webwikinger-plenty/v1/health');
+        return result?.protocol === 1 && result.orderPaymentMethodChanges === true;
+    }
+
     async pendingOrderAddressChanges(salesChannelId, limit = 50, cursor = null) {
-        const page = await this.#pendingOrderTransfer(salesChannelId, limit, cursor, 'pending-address-changes', null);
+        return this.#pendingOrderChanges(salesChannelId, limit, cursor, 'address', 'order_address');
+    }
+
+    async pendingOrderPaymentMethodChanges(salesChannelId, limit = 50, cursor = null) {
+        return this.#pendingOrderChanges(salesChannelId, limit, cursor, 'payment-method', 'order_payment_method');
+    }
+
+    async #pendingOrderChanges(salesChannelId, limit, cursor, suffix, kind) {
+        const page = await this.#pendingOrderTransfer(salesChannelId, limit, cursor, 'pending-' + suffix + '-changes', null);
         if (page.entries.some(row => !/^[1-9][0-9]{0,15}$/.test(row.plentyOrderId ?? '') || !/^[a-f0-9]{64}$/.test(row.sourceVersion ?? ''))) {
-            throw new Error('invalid_order_address_queue_response');
+            throw new Error('invalid_' + kind + '_queue_response');
         }
         return page;
     }
 
-    async confirmOrderAddressChange({ orderId, plentyOrderId, sourceVersion }, salesChannelId) {
+    async confirmOrderAddressChange(entry, salesChannelId) {
+        return this.#confirmOrderChange(entry, salesChannelId, 'address', 'order_address');
+    }
+
+    async confirmOrderPaymentMethodChange(entry, salesChannelId) {
+        return this.#confirmOrderChange(entry, salesChannelId, 'payment-method', 'order_payment_method');
+    }
+
+    async #confirmOrderChange({ orderId, plentyOrderId, sourceVersion }, salesChannelId, suffix, kind) {
         if (!shopwareId.test(orderId ?? '') || !shopwareId.test(salesChannelId ?? '')
             || !/^[1-9][0-9]{0,15}$/.test(plentyOrderId ?? '') || !/^[a-f0-9]{64}$/.test(sourceVersion ?? '')) {
-            throw new Error('invalid_order_address_confirmation');
+            throw new Error('invalid_' + kind + '_confirmation');
         }
         const expected = { salesChannelId, plentyOrderId, sourceVersion };
-        const path = '/api/_action/webwikinger-plenty/v1/orders/' + orderId + '/address-changes/confirm';
+        const path = '/api/_action/webwikinger-plenty/v1/orders/' + orderId + '/' + suffix + '-changes/confirm';
         const result = await this.#request(path, { method: 'PUT', data: expected });
         if (result?.orderId !== orderId || Object.entries(expected).some(([field, value]) => result[field] !== value)) {
-            throw new Error('order_address_confirmation_mismatch');
+            throw new Error(kind + '_confirmation_mismatch');
         }
         return result;
     }
@@ -446,8 +467,8 @@ export class ShopwareAdmin {
             },
             includes: {
                 order: ['id', 'salesChannelId', 'primaryOrderTransactionId', 'transactions', 'currency', 'currencyFactor',
-                    'amountTotal', 'stateMachineState'],
-                order_transaction: ['id', 'paymentMethodId', 'stateMachineState', 'amount', 'captures'],
+                    'amountTotal', 'stateMachineState', 'createdAt', 'updatedAt'],
+                order_transaction: ['id', 'paymentMethodId', 'stateMachineState', 'amount', 'captures', 'createdAt', 'updatedAt'],
                 ...captureIncludes,
                 currency: ['id', 'isoCode', 'totalRounding'],
                 state_machine_state: ['id', 'technicalName'],

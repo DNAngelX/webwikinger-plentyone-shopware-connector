@@ -97,6 +97,7 @@ const warningLabels = {
     order_import_settings_required: 'Für den Bestellimport fehlen Standort, Lager, Startstatus oder Systemwährung.',
     shipment_order_job_required: 'Aktiviere für Versandmeldungen den Job Bestellungen.',
     order_address_job_required: 'Aktiviere für geänderte Bestellanschriften den Job Bestellungen.',
+    order_payment_method_job_required: 'Aktiviere für geänderte Zahlungsarten den Job Bestellungen.',
     order_status_job_required: 'Aktiviere für Statusmeldungen den Job Bestellungen.',
     order_document_job_required: 'Aktiviere für die Belegübertragung den Job Bestellungen.',
     payment_export_order_job_required: 'Aktiviere für den Zahlungsstatusabgleich den Job Bestellungen.',
@@ -169,6 +170,11 @@ const orderFailureLabels = {
     order_address_state_changed: 'Die Bestellung wurde während des Abgleichs geändert. Der nächste Lauf prüft den aktuellen Stand.',
     order_address_target_unverified: 'Die vorhandene PlentyONE-Anschrift konnte nicht eindeutig der Übertragung zugeordnet werden.',
     shopware_address_change_queue_unavailable: 'Aktualisiere das Shopware-Gegenstück, damit seine Warteschlange für Adressänderungen verfügbar ist.',
+    shopware_payment_method_change_queue_unavailable: 'Aktualisiere das Shopware-Gegenstück, damit sein Abgleich geänderter Zahlungsarten verfügbar ist.',
+    order_payment_method_source_unsupported: 'Die Shopware-Bestellung enthält keine eindeutig offene Zahlungstransaktion ohne Einzüge.',
+    order_payment_method_target_unsupported: 'Der PlentyONE-Auftrag erfüllt die Voraussetzungen zum Ändern der Zahlungsart nicht. Prüfe Buchungen, Belege und Versandstatus.',
+    order_payment_method_has_payments: 'Zum PlentyONE-Auftrag sind bereits Zahlungen erfasst. Prüfe die Zahlungsart im Auftrag.',
+    order_payment_method_state_changed: 'Die Zahlungstransaktion oder der Auftrag wurde beim Abgleich geändert. Der nächste Lauf prüft den aktuellen Stand.',
     order_status_mapping_changed: 'Die PlentyONE-Statuszuordnung hat sich seit der Vormerkung geändert.',
     order_status_source_unverified: 'Der PlentyONE-Quellauftrag und die Shopware-Referenz konnten nicht bestätigt werden.',
     order_status_destination_unverified: 'Die bestätigte Shopware-Bestellung, Lieferung oder der Verkaufskanal stimmen nicht überein.',
@@ -1185,6 +1191,7 @@ function configuration() {
         ...(fields.has('incrementalProducts') ? { incrementalProducts: true } : {}),
         ...(fields.has('exportShipments') ? { exportShipments: true } : {}),
         ...(fields.has('importOrderAddressChanges') ? { importOrderAddressChanges: true } : {}),
+        ...(fields.has('importOrderPaymentMethodChanges') ? { importOrderPaymentMethodChanges: true } : {}),
         ...(Object.keys(orderStatusExports).length ? { orderStatusExports } : {}),
         ...(orderDocumentExports.length ? { orderDocumentExports } : {}),
         channelAssignments: channel.map(row => ({ plentyReferrerId: Number(row.plentyId), shopwareSalesChannelId: row.shopwareId })),
@@ -1346,6 +1353,7 @@ async function openDraft(revision) {
         form.elements.namedItem('incrementalProducts').checked = config.incrementalProducts === true;
         form.elements.namedItem('exportShipments').checked = config.exportShipments === true;
         form.elements.namedItem('importOrderAddressChanges').checked = config.importOrderAddressChanges === true;
+        form.elements.namedItem('importOrderPaymentMethodChanges').checked = config.importOrderPaymentMethodChanges === true;
         for (const input of form.querySelectorAll('input[name^=orderStatus_]')) {
             input.value = config.orderStatusExports?.[input.name.slice('orderStatus_'.length)] ?? '';
         }

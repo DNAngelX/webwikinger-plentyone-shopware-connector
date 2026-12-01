@@ -83,6 +83,7 @@ const configuration = z.strictObject({
     exportCategoryOrder: z.boolean().optional(),
     exportShipments: z.boolean().optional(),
     importOrderAddressChanges: z.boolean().optional(),
+    importOrderPaymentMethodChanges: z.boolean().optional(),
     orderStatusExports: z.partialRecord(orderStatusAction, z.number().positive()).optional(),
     orderDocumentExports: z.array(orderDocumentType).max(4).optional(),
     channelAssignments: z.array(z.strictObject({
@@ -582,6 +583,13 @@ if (process.env.SHOPWARE_CONNECTOR_URL) {
         inputSchema: orderChangeInput,
         annotations: { destructiveHint: true, idempotentHint: true },
     }, input => orderPaymentMethod(input, true));
+
+    server.registerTool("shopware_pending_order_payment_method_changes", {
+        description: "Read confirmed Shopware orders with payment-method changes waiting for the PlentyONE order worker.",
+        inputSchema: { salesChannelId: shopwareId, limit: z.number().int().min(1).max(100).optional(),
+            after: z.string().regex(/^[1-9]\d{0,18}$/).optional() },
+        annotations: { readOnlyHint: true },
+    }, ({ salesChannelId, limit, after }) => shopwareCall(shop => shop.pendingOrderPaymentMethodChanges(salesChannelId, limit, after)));
 
     server.registerTool("shopware_pending_order_payments", {
         description: "Read fully paid Shopware transactions pending transfer for existing PlentyONE orders. Requires companion 0.1.9 or later.",

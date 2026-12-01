@@ -2,7 +2,7 @@
     "name": "webwikinger/shopware-plenty",
     "description": "Shopware companion for the Webwikinger PlentyONE connector",
     "type": "shopware-platform-plugin",
-    "version": "0.1.30",
+    "version": "0.1.31",
     "license": "GPL-3.0-only",
     "authors": [{"name": "Webwikinger"}],
     "require": {

@@ -10,6 +10,7 @@ import { applyOrderShipment } from './order-shipment.mjs';
 import { applyOrderStatus } from './order-status.mjs';
 import { applyOrderDocument } from './order-document.mjs';
 import { syncOrderAddresses } from './order-address-change.mjs';
+import { syncOrderPaymentMethod } from './order-payment-method.mjs';
 import { feedbackPage } from './order-feedback-source.mjs';
 import { plentyAccessToken } from './plenty-session.mjs';
 import { ShopwareAdmin, shopwareOrigin, shopwareAccessToken, assertShopwareInstallation } from './shopware.mjs';
@@ -98,8 +99,16 @@ try {
         const capabilities = opted.length ? await shop.orderPaymentCapabilities() : {};
         if (captures.length && !capabilities.captures) throw new Error('shopware_capture_queue_unavailable');
         if (refunds.length && !capabilities.refunds) throw new Error('shopware_refund_queue_unavailable');
-        if (config.importOrderAddressChanges && !await shop.supportsOrderAddressChanges()) {
-            throw new Error('shopware_address_change_queue_unavailable');
+        const orderChanges = [
+            { enabled: config.importOrderAddressChanges, kind: 'address', supported: () => shop.supportsOrderAddressChanges(),
+                unavailable: 'shopware_address_change_queue_unavailable', pending: cursor => shop.pendingOrderAddressChanges(channel, 25, cursor),
+                process: syncOrderAddresses, confirm: entry => shop.confirmOrderAddressChange(entry, channel) },
+            { enabled: config.importOrderPaymentMethodChanges, kind: 'paymentMethod', supported: () => shop.supportsOrderPaymentMethodChanges(),
+                unavailable: 'shopware_payment_method_change_queue_unavailable', pending: cursor => shop.pendingOrderPaymentMethodChanges(channel, 25, cursor),
+                process: syncOrderPaymentMethod, confirm: entry => shop.confirmOrderPaymentMethodChange(entry, channel) },
+        ].filter(mode => mode.enabled);
+        for (const mode of orderChanges) {
+            if (!await mode.supported()) throw new Error(mode.unavailable);
         }
         const entries = [];
         let queue;
@@ -212,29 +221,29 @@ try {
                 }
             }
         }
-        if (queue.enabled && config.importOrderAddressChanges) {
-            let addressCursor = null;
+        for (const mode of queue.enabled ? orderChanges : []) {
+            let changeCursor = null;
             let changes;
             do {
-                changes = await shop.pendingOrderAddressChanges(channel, 25, addressCursor);
+                changes = await mode.pending(changeCursor);
                 for (const entry of changes.entries) {
                     const prior = entries.find(row => row.orderId === entry.orderId);
                     try {
-                        await syncOrderAddresses(entry.orderId, assignment, config, { apply, shop, request, journal, beforeWrite,
-                            instance: origin.origin, expectedOrderId: entry.plentyOrderId });
+                        await mode.process(entry.orderId, assignment, config, { apply, shop, request, journal, beforeWrite,
+                            instance: origin.origin, expectedOrderId: entry.plentyOrderId, sourceVersion: entry.sourceVersion });
                         if (apply) {
                             await beforeWrite();
-                            await shop.confirmOrderAddressChange(entry, channel);
+                            await mode.confirm(entry);
                         }
-                        if (!prior) entries.push({ orderId: entry.orderId, kind: 'address', status: apply ? 'confirmed' : 'ready' });
+                        if (!prior) entries.push({ orderId: entry.orderId, kind: mode.kind, status: apply ? 'confirmed' : 'ready' });
                     } catch (error) {
-                        const blocked = { kind: 'address', status: 'blocked', issue: safeError(error) };
+                        const blocked = { kind: mode.kind, status: 'blocked', issue: safeError(error) };
                         if (!prior) entries.push({ orderId: entry.orderId, ...blocked });
                         else if (prior.status !== 'blocked') Object.assign(prior, blocked);
                     }
                 }
-                addressCursor = changes.nextCursor;
-            } while (changes.enabled && addressCursor !== null);
+                changeCursor = changes.nextCursor;
+            } while (changes.enabled && changeCursor !== null);
         }
         const feedback = [
             { queue: 'order-status-updates', kind: 'orderStatus', enabled: Object.keys(config.orderStatusExports ?? {}).length > 0
