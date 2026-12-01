@@ -268,6 +268,14 @@ address update and moves the entry out of the queue after the worker reads the
 updated order back in PlentyONE. The MCP tool `shopware_pending_order_address_changes`
 shows the queued order IDs and source versions.
 
+When a customer changes the payment method of an already transferred order,
+use `order_payment_method_preview` and `order_payment_method_apply` in MCP.
+The relay verifies the current Shopware transaction, both payment mappings,
+the confirmed PlentyONE order and the matching order total. It updates that
+order's payment method only while the order remains unpaid, unlocked and
+without shipments or documents. The operation changes the method field and
+leaves accounting entries untouched.
+
 For shipping confirmation, enable **Versandstatus und Sendungsnummern an
 Shopware übertragen** (`exportShipments: true`) in the released connection,
 enable the **Bestellungen** job, and install companion 0.1.13 or later. In

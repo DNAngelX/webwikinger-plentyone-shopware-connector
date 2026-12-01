@@ -4,15 +4,12 @@ import { createHash } from 'node:crypto';
 import { readFeedbackOrders, verifyFeedbackReceipt } from './order-feedback-source.mjs';
 import { OrderJournal } from './order-journal.mjs';
 import { addressPlan, orderContactReference, restRows, shopwareOrderId } from './order-plan.mjs';
-import { plentyApi } from './plenty-session.mjs';
-import { assertShopwareInstallation, ShopwareAdmin, shopwareAccessToken, shopwareOrigin } from './shopware.mjs';
+import { activeOrderContext } from './order-connection.mjs';
 
 const addressTypes = [[1, 'billing', 'b'], [2, 'shipping', 's']];
 const positiveInt = id => Number.isSafeInteger(id) && id > 0;
 const addressFields = ['countryId', 'name1', 'name2', 'name3', 'address1', 'address2', 'address3', 'address4', 'postalCode', 'town'];
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
-const revisionPattern = /^[a-f0-9]{64}$/;
-const restPrefix = 'webwikinger-shopware/v1/';
 
 function addressValues(address) {
     return [addressFields.map(field => address[field] ?? ''), [4, 5].map(type => {
@@ -150,36 +147,11 @@ export async function syncOrderAddresses(orderId, assignment, configuration, { r
     return result;
 }
 
-export async function syncActiveOrderAddresses({ connection, channel, orderId, apply }, { origin, token, environment = process.env }) {
-    if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(connection ?? '') || !shopwareOrderId.test(channel ?? '')
-        || !shopwareOrderId.test(orderId ?? '') || typeof apply !== 'boolean') throw new Error('order_address_request_invalid');
-    const request = plentyApi(origin, token);
-    const statePath = restPrefix + 'connections/' + encodeURIComponent(connection) + '/state';
-    const { status, revision, stateVersion, targetIdentity } = await request(statePath);
-    if (status !== 'active' || !revisionPattern.test(revision ?? '') || !revisionPattern.test(stateVersion ?? '')) {
-        throw new Error('order_revision_not_active');
-    }
-    const draft = await request(restPrefix + 'setup/drafts/' + revision);
-    const configuration = draft.configuration;
-    const assignment = configuration?.channelAssignments?.find(row => row.shopwareSalesChannelId === channel);
-    if (draft.revision !== revision || configuration?.connectionKey !== connection || !assignment || configuration.jobs?.orders !== true) {
-        throw new Error('order_channel_not_configured');
-    }
-    const options = { allowPrivateHttp: configuration.transport === 'lanRelay' };
-    const target = shopwareOrigin(environment.SHOPWARE_CONNECTOR_URL, options);
-    if (configuration.shopwareUrl === null ? environment.SHOPWARE_CONNECTOR_CONNECTION_KEY !== connection : configuration.shopwareUrl !== target) {
-        throw new Error('unexpected_shopware_target');
-    }
-    const shop = new ShopwareAdmin(target, await shopwareAccessToken(target, environment, options), options);
-    const beforeWrite = async () => {
-        const current = await request(statePath);
-        if (current.status !== 'active' || current.revision !== revision || current.stateVersion !== stateVersion) {
-            throw new Error('order_revision_not_active');
-        }
-    };
-    await assertShopwareInstallation(shop, targetIdentity);
-    const instance = new URL(origin).origin;
-    const journal = apply ? new OrderJournal(environment.PLENTY_ORDER_JOURNAL) : null;
+export async function syncActiveOrderAddresses(selection, runtime) {
+    const { connection, channel, orderId, apply } = selection;
+    const { request, shop, revision, configuration, assignment, beforeWrite } = await activeOrderContext(selection, runtime);
+    const instance = new URL(runtime.origin).origin;
+    const journal = apply ? new OrderJournal((runtime.environment ?? process.env).PLENTY_ORDER_JOURNAL) : null;
     try {
         const result = await syncOrderAddresses(orderId, assignment, configuration, { request, shop, instance, journal, beforeWrite, apply });
         return { connection, revision, channel, orderId, applied: apply && result.changed.length > 0, ...result };

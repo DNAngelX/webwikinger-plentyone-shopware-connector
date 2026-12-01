@@ -437,10 +437,11 @@ export class ShopwareAdmin {
         }, includeDetails);
     }
 
-    async orderPaymentMetadata(id) {
+    async orderPaymentMetadata(id, transactionLimit = 2) {
+        if (!Number.isInteger(transactionLimit) || transactionLimit < 2 || transactionLimit > 11) throw new Error('invalid_transaction_limit');
         return this.#orderSource(id, {
             associations: {
-                transactions: { limit: 2, sort: [{ field: 'createdAt', order: 'DESC' }], associations: captureAssociations },
+                transactions: { limit: transactionLimit, sort: [{ field: 'createdAt', order: 'DESC' }], associations: captureAssociations },
                 stateMachineState: {}, currency: {},
             },
             includes: {
