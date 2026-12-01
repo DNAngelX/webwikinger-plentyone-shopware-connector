@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import { readFeedbackOrders, verifyFeedbackReceipt } from './order-feedback-source.mjs';
+import { applyPaymentStatus } from './payment-status.mjs';
 
 const actions = new Map([
     ['process', { state: 'in_progress', types: [1] }],
@@ -25,6 +26,7 @@ function destinationState(destination, job, delivery) {
 }
 
 export async function applyOrderStatus(job, assignment, configuration, context) {
+    if (job.action === 'payment') return applyPaymentStatus(job, assignment, configuration, context);
     const update = actions.get(job.action);
     if (!update || !Number.isFinite(job.sourceStatus) || job.sourceStatus <= 0) throw new Error('order_status_request_invalid');
     const mapped = configuration.orderStatusExports?.[job.action];

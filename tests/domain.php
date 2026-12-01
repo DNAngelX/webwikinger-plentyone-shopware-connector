@@ -95,6 +95,16 @@ $creditOrder = array_replace($shipmentDelivery, ['typeId' => 4]);
 $creditScope = ShipmentOrder::scope($creditOrder, $shipmentSale, 'credit_note');
 same($shipmentChannel, ShipmentOrder::channel($creditScope, $documentDraft, 'credit_note'), 'Credit copy resolves its original sale');
 same(null, ShipmentOrder::channel($creditScope, $documentDraft, 'delivery_note'), 'Disabled document kinds cannot queue');
+$paymentExportMapping = ['plentyId' => '4', 'shopwareId' => $shipmentChannel, 'exportPaymentStatus' => true];
+$paymentExportDraft = $shipmentDraft;
+$paymentExportDraft['mappings']['payment'] = [$paymentExportMapping];
+$paymentExportConfig = SetupConfiguration::normalize($paymentExportDraft);
+same(true, ShipmentOrder::paymentStatusEnabled($paymentExportConfig), 'The configured payment return path is available');
+$shipmentSale['properties'][] = ['typeId' => 3, 'value' => '4'];
+$paymentScope = ShipmentOrder::scope($creditOrder, $shipmentSale, 'payment');
+same($shipmentChannel, ShipmentOrder::channel($paymentScope, $paymentExportConfig, 'payment'), 'Route a credit note only via its sale payment mapping');
+$paymentExportDraft['mappings']['payment'][] = ['plentyId' => '5', 'shopwareId' => $shipmentChannel, 'importPaid' => true];
+rejected(fn () => SetupConfiguration::normalize($paymentExportDraft), 'payment_direction_conflict');
 $purchaseCurrency = str_repeat('b', 32);
 same($purchaseCurrency, SetupConfiguration::normalize($draft + ['purchasePriceCurrencyId' => $purchaseCurrency])['purchasePriceCurrencyId'],
     'Accept an explicit purchase currency');

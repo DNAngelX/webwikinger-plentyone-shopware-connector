@@ -116,7 +116,8 @@ class AutomationRepository
             'images' => $jobs['images'] ?? false,
             'orders' => $jobs['orders'] ?? false,
             'exportShipments' => $draft?->configuration['exportShipments'] ?? false,
-            'orderStatusExports' => array_keys($draft?->configuration['orderStatusExports'] ?? []),
+            'orderStatusExports' => array_merge(array_keys($draft?->configuration['orderStatusExports'] ?? []),
+                ShipmentOrder::paymentStatusEnabled($draft?->configuration ?? []) ? ['payment'] : []),
             'orderDocumentExports' => $draft?->configuration['orderDocumentExports'] ?? [],
         ];
     }

@@ -122,6 +122,9 @@ final class SetupConfiguration
         if (isset($configuration['orderDocumentExports']) && !$configuration['jobs']['orders']) {
             $warnings[] = 'order_document_job_required';
         }
+        if (!$configuration['jobs']['orders'] && ShipmentOrder::paymentStatusEnabled($configuration)) {
+            $warnings[] = 'payment_export_order_job_required';
+        }
         if ($configuration['jobs']['prices'] && !isset($configuration['priceCurrencyId']) && !isset($configuration['priceContexts'])) {
             $warnings[] = 'price_currency_required';
         }
@@ -242,7 +245,8 @@ final class SetupConfiguration
             $entries = [];
             foreach (self::arrayValue($map[$type] ?? [], 'mappings') as $entry) {
                 $entry = self::arrayValue($entry, 'mappings');
-                self::assertKeys($entry, $type === 'payment' ? ['plentyId', 'shopwareId', 'importPaid', 'importCaptures', 'importRefunds'] : ['plentyId', 'shopwareId']);
+                self::assertKeys($entry, $type === 'payment'
+                    ? ['plentyId', 'shopwareId', 'importPaid', 'importCaptures', 'importRefunds', 'exportPaymentStatus'] : ['plentyId', 'shopwareId']);
                 $plenty = self::key($entry['plentyId'] ?? null, 'plentyId');
                 $shopware = self::key($entry['shopwareId'] ?? null, 'shopwareId');
                 if ($productType && (filter_var($plenty, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 2147483647]]) === false
@@ -280,6 +284,22 @@ final class SetupConfiguration
                     if ($entry['importRefunds']) {
                         $entries[$plenty]['importRefunds'] = true;
                     }
+                }
+                if ($type === 'payment' && array_key_exists('exportPaymentStatus', $entry)) {
+                    if (!is_bool($entry['exportPaymentStatus']) || ($entry['exportPaymentStatus'] && (!self::isShopwareId($shopware)
+                        || preg_match('/\A[1-9][0-9]{0,9}\z/', $plenty) !== 1 || (float) $plenty > 2147483647))) {
+                        throw new InvalidArgumentException('payment_export_mapping_invalid');
+                    }
+                    if ($entry['exportPaymentStatus']) {
+                        $entries[$plenty]['exportPaymentStatus'] = true;
+                    }
+                }
+            }
+            if ($type === 'payment') {
+                $imports = array_column(array_filter($entries, static fn (array $row): bool => isset($row['importPaid'])), 'shopwareId');
+                $exports = array_column(array_filter($entries, static fn (array $row): bool => isset($row['exportPaymentStatus'])), 'shopwareId');
+                if (array_intersect($imports, $exports) !== []) {
+                    throw new InvalidArgumentException('payment_direction_conflict');
                 }
             }
             ksort($entries, SORT_STRING);

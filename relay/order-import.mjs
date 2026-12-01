@@ -194,7 +194,8 @@ try {
             }
         }
         const feedback = [
-            { queue: 'order-status-updates', kind: 'orderStatus', enabled: Object.keys(config.orderStatusExports ?? {}).length > 0,
+            { queue: 'order-status-updates', kind: 'orderStatus', enabled: Object.keys(config.orderStatusExports ?? {}).length > 0
+                || config.mappings.payment.some(mapping => mapping.exportPaymentStatus === true),
                 process: applyOrderStatus, confirmationError: 'order_status_confirmation_mismatch' },
             { queue: 'shipments', kind: 'shipment', enabled: config.exportShipments === true,
                 process: applyOrderShipment, confirmationError: 'shipment_confirmation_mismatch' },

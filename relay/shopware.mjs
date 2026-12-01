@@ -442,6 +442,15 @@ export class ShopwareAdmin {
         return result;
     }
 
+    async applyPaymentStatus(id, data) {
+        if (!shopwareId.test(id ?? '')) throw new Error('invalid_shopware_order_id');
+        const path = '/api/_action/webwikinger-plenty/v1/orders/' + id + '/payment-status';
+        const result = await this.#request(path, { method: 'PUT', data });
+        if (result?.orderId !== id || result.entityId !== data.transactionId || result.state !== data.state
+            || typeof result.changed !== 'boolean') throw new Error('payment_status_confirmation_mismatch');
+        return result;
+    }
+
     async orderDocument(id, sourceId, params) {
         return this.#sourceDocument(id, sourceId, params);
     }

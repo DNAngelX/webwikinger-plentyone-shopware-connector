@@ -46,6 +46,11 @@ class ShipmentProcedure
         $this->capture($event, 'returnDelivery');
     }
 
+    public function paymentStatus(EventProceduresTriggered $event): void
+    {
+        $this->capture($event, 'payment');
+    }
+
     public function invoice(EventProceduresTriggered $event): void
     {
         $this->captureDocument($event, 'invoice');

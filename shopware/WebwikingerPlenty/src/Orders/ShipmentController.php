@@ -9,6 +9,7 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
 use Shopware\Core\Checkout\Order\Aggregate\OrderDelivery\OrderDeliveryDefinition;
 use Shopware\Core\Checkout\Order\Aggregate\OrderDelivery\OrderDeliveryStates;
+use Shopware\Core\Checkout\Order\Aggregate\OrderTransaction\OrderTransactionDefinition;
 use Shopware\Core\Checkout\Order\OrderDefinition;
 use Shopware\Core\Defaults;
 use Shopware\Core\Framework\Context;
@@ -28,6 +29,8 @@ final class ShipmentController
 {
     private const ORDER_TRANSITIONS = ['in_progress' => 'process', 'completed' => 'complete', 'cancelled' => 'cancel'];
     private const DELIVERY_TRANSITIONS = ['cancelled' => 'cancel', 'returned' => 'retour'];
+    private const PAYMENT_TRANSITIONS = ['paid_partially' => ['paid_partially', 'pay_partially'], 'paid' => ['paid', 'pay'],
+        'refunded_partially' => ['refund_partially'], 'refunded' => ['refund']];
 
     public function __construct(
         private readonly Connection $database,
@@ -121,6 +124,74 @@ final class ShipmentController
         return $this->status($orderId, $request, $context, true);
     }
 
+    #[Route(path: '/orders/{orderId}/payment-status', name: 'api.action.webwikinger_plenty.payment_status',
+        defaults: ['_acl' => ['order:read', 'order_transaction:read', 'order_transaction:update']],
+        requirements: ['orderId' => '[a-f0-9]{32}'], methods: ['PUT'])]
+    public function paymentStatus(string $orderId, Request $request, Context $context): JsonResponse
+    {
+        $input = json_decode($request->getContent(), true);
+        $channel = $input['salesChannelId'] ?? null;
+        $plentyOrderId = $input['plentyOrderId'] ?? null;
+        $transactionId = $input['transactionId'] ?? null;
+        $method = $input['paymentMethodId'] ?? null;
+        $currency = $input['currency'] ?? null;
+        $grossMinor = $input['grossMinor'] ?? null;
+        $desired = $input['state'] ?? null;
+        $invalid = new JsonResponse(['error' => 'payment_status_destination_unverified'], 409);
+        if ($context->getVersionId() !== Defaults::LIVE_VERSION || !is_string($plentyOrderId)
+            || preg_match('/\A[1-9][0-9]{0,30}\z/', $plentyOrderId) !== 1
+            || !is_string($channel) || !Uuid::isValid($channel) || !is_string($transactionId) || !Uuid::isValid($transactionId)
+            || !is_string($method) || !Uuid::isValid($method) || !is_string($currency) || preg_match('/\A[A-Z]{3}\z/', $currency) !== 1
+            || !is_int($grossMinor) || $grossMinor < 1 || $grossMinor > 99999999999 || !is_string($desired)
+            || !isset(self::PAYMENT_TRANSITIONS[$desired])) {
+            return new JsonResponse(['error' => 'payment_status_input_invalid'], 422);
+        }
+        if (!$this->hasReceipt($orderId, $channel, $plentyOrderId)) {
+            return $invalid;
+        }
+
+        return $this->database->transactional(function () use ($orderId, $channel, $transactionId, $method, $currency, $grossMinor, $desired, $context, $invalid): JsonResponse {
+            $id = Uuid::fromHexToBytes($orderId);
+            $version = Uuid::fromHexToBytes($context->getVersionId());
+            $orderState = $this->lockOrder($id, $version, $channel);
+            if ($orderState === null || ($orderState === 'cancelled' && str_starts_with($desired, 'paid'))) {
+                return $invalid;
+            }
+            $order = $this->database->fetchAssociative('SELECT shop_order.amount_total, shop_order.primary_order_transaction_id, currency.iso_code
+                FROM `order` AS shop_order INNER JOIN currency ON currency.id = shop_order.currency_id
+                WHERE shop_order.id = ? AND shop_order.version_id = ?', [$id, $version], [ParameterType::BINARY, ParameterType::BINARY]);
+            $found = $this->database->fetchAllAssociative('SELECT id, payment_method_id, state_id, amount FROM order_transaction
+                WHERE order_id = ? AND order_version_id = ? AND version_id = ? LIMIT 2 FOR UPDATE',
+                [$id, $version, $version], [ParameterType::BINARY, ParameterType::BINARY, ParameterType::BINARY]);
+            if (count($found) !== 1) {
+                return new JsonResponse(['error' => 'payment_status_transaction_not_unique'], 409);
+            }
+            $transaction = $found[0];
+            $transactionBytes = Uuid::fromHexToBytes($transactionId);
+            $amount = json_decode($transaction['amount'], true, 512, JSON_THROW_ON_ERROR)['totalPrice'] ?? null;
+            if ($order === false || $order['iso_code'] !== $currency || $transaction['id'] !== $transactionBytes
+                || ($order['primary_order_transaction_id'] !== null && $order['primary_order_transaction_id'] !== $transactionBytes)
+                || $transaction['payment_method_id'] !== Uuid::fromHexToBytes($method)
+                || !is_numeric($amount) || abs((float) $amount * 100 - $grossMinor) > 0.0001
+                || abs((float) $order['amount_total'] * 100 - $grossMinor) > 0.0001) {
+                return $invalid;
+            }
+            if ($this->database->fetchOne('SELECT 1 FROM order_transaction_capture
+                WHERE order_transaction_id = ? AND order_transaction_version_id = ? LIMIT 1 FOR UPDATE',
+                [$transactionBytes, $version], [ParameterType::BINARY, ParameterType::BINARY]) !== false) {
+                return new JsonResponse(['error' => 'payment_status_provider_owned'], 409);
+            }
+            $current = $this->database->fetchOne('SELECT technical_name FROM state_machine_state WHERE id = ?',
+                [$transaction['state_id']], [ParameterType::BINARY]);
+            $changed = $current !== $desired;
+            if ($changed && !$this->transitionTo(OrderTransactionDefinition::ENTITY_NAME, $transactionId, self::PAYMENT_TRANSITIONS[$desired], $desired, $context)) {
+                return new JsonResponse(['error' => 'payment_status_transition_unavailable'], 409);
+            }
+
+            return new JsonResponse(['orderId' => $orderId, 'entityId' => $transactionId, 'state' => $desired, 'changed' => $changed]);
+        });
+    }
+
     private function status(string $orderId, Request $request, Context $context, bool $isDelivery): JsonResponse
     {
         $input = json_decode($request->getContent(), true);
@@ -160,22 +231,32 @@ final class ShipmentController
             $entity = $isDelivery ? OrderDeliveryDefinition::ENTITY_NAME : OrderDefinition::ENTITY_NAME;
             $entityId = $isDelivery ? $expectedDelivery : $orderId;
             $changed = $current !== $desired;
-            if ($changed) {
-                $action = $transitions[$desired];
-                $available = $this->states->getAvailableTransitions($entity, $entityId, 'stateId', $context);
-                $allowed = array_filter($available, static fn ($transition): bool => $transition->getActionName() === $action
-                    && $transition->getToStateMachineState()?->getTechnicalName() === $desired);
-                if (count($allowed) !== 1) {
-                    return new JsonResponse(['error' => 'order_status_transition_unavailable'], 409);
-                }
-                $result = $this->states->transition(new Transition($entity, $entityId, $action, 'stateId'), $context);
-                if ($result->get('toPlace')?->getTechnicalName() !== $desired) {
-                    throw new \RuntimeException('The Shopware order status did not match the confirmed transition.');
-                }
+            if ($changed && !$this->transitionTo($entity, $entityId, [$transitions[$desired]], $desired, $context)) {
+                return new JsonResponse(['error' => 'order_status_transition_unavailable'], 409);
             }
 
             return new JsonResponse(['orderId' => $orderId, 'entityId' => $entityId, 'state' => $desired, 'changed' => $changed]);
         });
+    }
+
+    private function transitionTo(string $entity, string $entityId, array $actions, string $desired, Context $context): bool
+    {
+        $available = $this->states->getAvailableTransitions($entity, $entityId, 'stateId', $context);
+        foreach ($actions as $action) {
+            $matches = array_filter($available, static fn ($transition): bool => $transition->getActionName() === $action
+                && $transition->getToStateMachineState()?->getTechnicalName() === $desired);
+            if (count($matches) !== 1) {
+                continue;
+            }
+            $result = $this->states->transition(new Transition($entity, $entityId, $action, 'stateId'), $context);
+            if ($result->get('toPlace')?->getTechnicalName() !== $desired) {
+                throw new \RuntimeException('The Shopware status did not match the confirmed transition.');
+            }
+
+            return true;
+        }
+
+        return false;
     }
 
     private function hasReceipt(string $orderId, string $channel, string $plentyOrderId): bool

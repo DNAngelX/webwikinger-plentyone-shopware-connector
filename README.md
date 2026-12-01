@@ -129,6 +129,7 @@ The authenticated Shopware API prefix is `/api/_action/webwikinger-plenty/v1`.
 | `PUT /orders/{orderId}/shipment` | Merge tracking numbers and apply the native delivery transition for a verified, previously transferred order. Requires companion 0.1.13. |
 | `PUT /orders/{orderId}/status` | Apply an available Shopware order transition for a verified receipt. Requires companion 0.1.14. |
 | `PUT /orders/{orderId}/delivery-status` | Apply an available Shopware cancellation or return transition to the sole, verified delivery of an order. Requires companion 0.1.14. |
+| `PUT /orders/{orderId}/payment-status` | Reconcile the state of the verified transaction without creating captures or refunds. Requires companion 0.1.17. |
 | `GET /orders/{orderId}/source-documents/{sourceId}` | Read the matching native document ID and stored PDF checksum. Requires companion 0.1.16. |
 | `PUT /orders/{orderId}/source-documents/{sourceId}` | Attach an existing `application/pdf` file to the confirmed order. Requires companion 0.1.16. |
 | `PUT /products/{productId}/catalogue-associations` | Apply the supplied category, property option or tag groups for a confirmed live product and a connector scope. Requires companion 0.1.6 or later. |
@@ -215,6 +216,22 @@ and never issues a payment or refund from these actions. Use **Automatisierung**
 `order_status_enqueue` in MCP, or `POST /connections/{connectionKey}/order-status-updates`
 for an explicit retry. The corresponding GET route and `order_status_list`
 show pending updates for a single sales channel.
+
+For payment methods managed in PlentyONE, enable **Zahlungsstatus aus
+PlentyONE an Shopware melden** on the payment mapping (`exportPaymentStatus`)
+and install companion 0.1.17 or later. Each Shopware payment method has one
+direction for syncing payment data. In Flow Studio, select **Zahlungsstatus**
+with **Vollständig** and **Teilzahlung** for collection. For a credit note,
+invoke the action once the refund has been booked, for example on the
+configured **Gutschrift ausgezahlt** order status. In both flows use the
+action **Zahlungsstatus an Shopware übertragen**. The manual action
+**Zahlungsstatus abgleichen** and the REST/MCP `order_status_enqueue` action
+`payment` use the same queue. The relay checks the order total, booked
+payments and linked credit notes. It applies the available Shopware status
+transition for the sole transaction. Transactions with Shopware capture
+records stay under the payment provider's control. The connector updates
+status only, while booking, capture and refund execution remain in the
+payment system that owns the transaction.
 
 In **Belege an Shopware übertragen**, enable the existing PlentyONE document
 types to copy to Shopware. The REST and MCP configuration uses

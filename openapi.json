@@ -461,7 +461,7 @@
         "requestBody": {"required": true, "content": {"application/json": {"schema": {
           "type": "object", "required": ["sourceOrderId", "requestKey", "action"],
           "properties": {"sourceOrderId": {"type": "integer", "minimum": 1, "maximum": 2147483647},
-            "requestKey": {"type": "string", "pattern": "^[a-f0-9]{32}$"}, "action": {"$ref": "#/components/schemas/OrderStatusAction"}}
+            "requestKey": {"type": "string", "pattern": "^[a-f0-9]{32}$"}, "action": {"$ref": "#/components/schemas/QueuedStatusAction"}}
         }}}},
         "responses": {
           "200": {"description": "Queued status update", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrderStatusEntry"}}}},
@@ -1876,13 +1876,14 @@
         ]
       },
       "OrderStatusAction": {"enum": ["process", "complete", "cancel", "cancelDelivery", "returnDelivery"]},
+      "QueuedStatusAction": {"anyOf": [{"$ref": "#/components/schemas/OrderStatusAction"}, {"const": "payment"}]},
       "OrderStatusEntry": {
         "allOf": [
           {"$ref": "#/components/schemas/ShipmentEntry"},
-          {"type": "object", "required": ["action", "sourceStatus"], "properties": {
-            "action": {"$ref": "#/components/schemas/OrderStatusAction"},
+          {"type": "object", "required": ["action"], "properties": {
+            "action": {"$ref": "#/components/schemas/QueuedStatusAction"},
             "sourceStatus": {"type": "number", "exclusiveMinimum": 0}
-          }}
+          }, "if": {"properties": {"action": {"$ref": "#/components/schemas/OrderStatusAction"}}}, "then": {"required": ["sourceStatus"]}}
         ]
       },
       "ShipmentEntry": {
@@ -1906,7 +1907,7 @@
           "relayLastSeenAt": {"anyOf": [{"type": "integer", "minimum": 1}, {"type": "null"}]},
           "relayOrderWrites": {"type": "boolean"},
           "shipmentExportAvailable": {"type": "boolean"},
-          "orderStatusActions": {"type": "array", "items": {"$ref": "#/components/schemas/OrderStatusAction"}},
+          "orderStatusActions": {"type": "array", "items": {"$ref": "#/components/schemas/QueuedStatusAction"}},
           "orderDocumentTypes": {"type": "array", "items": {"$ref": "#/components/schemas/OrderDocumentType"}},
           "active": {
             "anyOf": [
@@ -2473,7 +2474,8 @@
           "shopwareId": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"},
           "importPaid": {"type": "boolean", "default": false, "description": "Transfer payments for this Shopware payment method."},
           "importCaptures": {"type": "boolean", "default": false, "description": "Transfer individually completed provider captures, including partial payments. Requires importPaid and Shopware companion 0.1.11."},
-          "importRefunds": {"type": "boolean", "default": false, "description": "Book completed Shopware refunds against existing matching PlentyONE credit notes. Requires importCaptures and Shopware companion 0.1.12."}
+          "importRefunds": {"type": "boolean", "default": false, "description": "Book completed Shopware refunds against existing matching PlentyONE credit notes. Requires importCaptures and Shopware companion 0.1.12."},
+          "exportPaymentStatus": {"type": "boolean", "default": false, "description": "Reflect verified PlentyONE payment bookings in Shopware. Requires companion 0.1.17 and a payment method without reverse import."}
         }
       },
       "SetupReport": {

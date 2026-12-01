@@ -205,7 +205,10 @@ class ShipmentRepository
             'plentyOrderId' => $shipment->plentyOrderId, 'sourceOrderId' => $shipment->sourceOrderId,
             'createdAt' => $shipment->createdAt, 'confirmedAt' => $shipment->confirmedAt];
         if ($shipment instanceof OrderStatusExport) {
-            $entry += ['action' => $shipment->action, 'sourceStatus' => (float) $shipment->sourceStatus];
+            $entry['action'] = $shipment->action;
+            if ($shipment->action !== 'payment') {
+                $entry['sourceStatus'] = (float) $shipment->sourceStatus;
+            }
         }
         if ($shipment instanceof OrderDocumentExport) {
             $entry += ['documentId' => $shipment->documentId, 'documentType' => $shipment->documentType];

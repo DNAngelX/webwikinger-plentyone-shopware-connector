@@ -71,6 +71,7 @@ const warningLabels = {
     shipment_order_job_required: 'Aktiviere für Versandmeldungen den Job Bestellungen.',
     order_status_job_required: 'Aktiviere für Statusmeldungen den Job Bestellungen.',
     order_document_job_required: 'Aktiviere für die Belegübertragung den Job Bestellungen.',
+    payment_export_order_job_required: 'Aktiviere für den Zahlungsstatusabgleich den Job Bestellungen.',
     price_currency_required: 'Für den Preisabgleich fehlt die Shopware-Währungs-ID.',
 };
 const catalogueIssueLabels = {
@@ -130,6 +131,16 @@ const orderFailureLabels = {
     document_receipt_conflict: 'In Shopware liegt bereits ein Beleg mit abweichenden Daten oder abweichender Prüfsumme vor.',
     document_type_disabled: 'Die Übertragung dieses Belegtyps ist für die Verbindung ausgeschaltet.',
     document_confirmation_mismatch: 'Shopware hat den gespeicherten Beleg nicht mit der erwarteten Prüfsumme bestätigt.',
+    payment_status_method_unverified: 'Die Zahlungsart ist für diesen Rückkanal nicht eindeutig freigegeben.',
+    payment_status_amount_unverified: 'Währung oder Auftragsbetrag konnte nicht verifiziert werden.',
+    payment_status_ledger_unverified: 'Die PlentyONE-Zahlungsbuchungen stimmen nicht mit dem Auftragsbetrag und dem gezahlten Betrag überein.',
+    payment_status_refunds_unverified: 'Die Erstattung konnte keiner eindeutigen Buchung des Auftrags oder einer zugehörigen Gutschrift zugeordnet werden.',
+    payment_status_provider_owned: 'Die Transaktion hat Zahlungseinzüge in Shopware. Der Zahlungsanbieter verwaltet ihren Status.',
+    payment_status_transaction_not_unique: 'Der Shopware-Auftrag hat keine eindeutige Zahlungstransaktion.',
+    payment_status_destination_unverified: 'Shopware-Auftrag, Transaktion oder Zahlungsart stimmen nicht mit PlentyONE überein.',
+    payment_status_transition_unavailable: 'Der aktuelle Shopware-Zahlungsstatus erlaubt diesen Übergang nicht.',
+    payment_status_source_changed: 'Die PlentyONE-Zahlungsbuchungen haben sich während des Laufs geändert. Der Auftrag bleibt vorgemerkt.',
+    payment_status_confirmation_mismatch: 'Der Zahlungsstatus ließ sich nach dem Schreiben in Shopware nicht bestätigen.',
     order_payment_transactions_unsupported: 'Für den Zahlungsimport muss genau eine Shopware-Transaktion vorliegen.',
     order_payment_amount_mismatch: 'Die Shopware-Zahlung deckt den Auftragsbetrag nicht genau ab.',
     order_payment_reference_conflict: 'Die Zahlungsreferenz ist in PlentyONE mehrdeutig oder passt zu einer anderen Zahlung.',
@@ -322,6 +333,12 @@ async function api(path, body) {
         if (data.field === 'orderImport') {
             throw new Error('Prüfe Standort-ID, Lager-ID, Startstatus und den dreistelligen Währungscode.');
         }
+        if (data.field === 'payment_direction_conflict') {
+            throw new Error('Wähle für jede Shopware-Zahlungsart eine Richtung für den Zahlungsabgleich.');
+        }
+        if (data.field === 'payment_export_mapping_invalid') {
+            throw new Error('Der Zahlungsstatusabgleich benötigt die PlentyONE-Zahlungsart-ID und die Shopware-Zahlungsart-ID.');
+        }
         if (data.field === 'priceContexts') {
             priceContextPanel.open = true;
             throw new Error('Verwende jede Kombination aus Verkaufskanal, Land und Währung nur einmal. Pro Währungscode ist eine Shopware-Währungs-ID möglich.');
@@ -388,7 +405,18 @@ function showMappings() {
                 const paymentSwitch = document.createElement('input');
                 paymentSwitch.type = 'checkbox';
                 paymentSwitch.checked = entry.importPaid === true;
+                paymentSwitch.disabled = entry.exportPaymentStatus === true;
                 paymentSwitch.setAttribute('aria-label', 'Bezahlte Transaktionen übernehmen · Zuordnung ' + (index + 1));
+                const exportOption = document.createElement('label');
+                const exportSwitch = document.createElement('input');
+                exportSwitch.type = 'checkbox';
+                exportSwitch.checked = entry.exportPaymentStatus === true;
+                exportSwitch.disabled = paymentSwitch.checked;
+                exportSwitch.setAttribute('aria-label', 'Zahlungsstatus aus PlentyONE an Shopware melden · Zuordnung ' + (index + 1));
+                exportSwitch.addEventListener('change', () => {
+                    entry.exportPaymentStatus = exportSwitch.checked;
+                    paymentSwitch.disabled = exportSwitch.checked;
+                });
                 const captureOption = document.createElement('label');
                 const captureSwitch = document.createElement('input');
                 captureSwitch.type = 'checkbox';
@@ -413,6 +441,7 @@ function showMappings() {
                 captureSwitch.addEventListener('change', updateRefundOption);
                 paymentSwitch.addEventListener('change', () => {
                     entry.importPaid = paymentSwitch.checked;
+                    exportSwitch.disabled = paymentSwitch.checked;
                     captureSwitch.disabled = !paymentSwitch.checked;
                     if (!paymentSwitch.checked) {
                         entry.importCaptures = false;
@@ -423,7 +452,8 @@ function showMappings() {
                 paymentOption.append(paymentSwitch, ' Bezahlte Transaktionen übernehmen');
                 captureOption.append(captureSwitch, ' Einzelne Einzüge und Teilzahlungen übernehmen');
                 refundOption.append(refundSwitch, ' Erstattungen zu vorhandenen Gutschriften buchen');
-                cell.append(paymentOption, captureOption, refundOption);
+                exportOption.append(exportSwitch, ' Zahlungsstatus aus PlentyONE an Shopware melden');
+                cell.append(paymentOption, captureOption, refundOption, exportOption);
             }
         }
     }
@@ -742,14 +772,16 @@ function configuration() {
     const orderDocumentExports = fields.getAll('orderDocumentExports');
     const normalized = {};
     for (const [kind, entries] of Object.entries(mappings)) {
-        const values = entries.map(({ plentyId, shopwareId, excluded, importPaid, importCaptures, importRefunds }) => ({
+        const values = entries.map(({ plentyId, shopwareId, excluded, importPaid, importCaptures, importRefunds, exportPaymentStatus }) => ({
             plentyId: plentyId.trim(), shopwareId: excluded ? null : shopwareId.trim(),
             ...(kind === 'payment' && importPaid ? { importPaid: true } : {}),
             ...(kind === 'payment' && importPaid && importCaptures ? { importCaptures: true } : {}),
             ...(kind === 'payment' && importPaid && importCaptures && importRefunds ? { importRefunds: true } : {}),
+            ...(kind === 'payment' && exportPaymentStatus ? { exportPaymentStatus: true } : {}),
         }));
-        const incomplete = values.findIndex(({ plentyId, shopwareId, importPaid }) => !plentyId || shopwareId === ''
-            || (importPaid && (!/^[1-9][0-9]*$/.test(plentyId) || Number(plentyId) > 2147483647 || !/^[a-f0-9]{32}$/.test(shopwareId)))
+        const incomplete = values.findIndex(({ plentyId, shopwareId, importPaid, exportPaymentStatus }) => !plentyId || shopwareId === ''
+            || ((importPaid || exportPaymentStatus) && (!/^[1-9][0-9]*$/.test(plentyId) || Number(plentyId) > 2147483647
+                || !/^[a-f0-9]{32}$/.test(shopwareId)))
             || (kind === 'product' && (!/^[1-9][0-9]*$/.test(plentyId) || !Number.isSafeInteger(Number(plentyId))
                 || (shopwareId !== null && !/^[a-f0-9]{32}$/.test(shopwareId))))
             || (Object.hasOwn(productReferenceLabels, kind) && (!/^[1-9][0-9]*$/.test(plentyId) || Number(plentyId) > 2147483647

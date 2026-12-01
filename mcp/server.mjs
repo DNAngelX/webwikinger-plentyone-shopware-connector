@@ -26,6 +26,7 @@ const mappingList = z.array(mapping).max(250).optional();
 const shopwareId = z.string().regex(/^[a-f0-9]{32}$/);
 const issueId = z.string().regex(/^[a-f0-9]{64}$/);
 const orderStatusAction = z.enum(orderStatusActions);
+const queuedStatusAction = z.enum([...orderStatusActions, 'payment']);
 const orderDocumentType = z.enum(orderDocumentTypes);
 const issueFilters = z.strictObject({
     job: z.enum(['catalogue', 'price-stock', 'images']).optional(),
@@ -97,7 +98,7 @@ const configuration = z.strictObject({
     }).optional(),
     mappings: z.strictObject({
         payment: z.array(mapping.extend({ importPaid: z.boolean().optional(), importCaptures: z.boolean().optional(),
-            importRefunds: z.boolean().optional() })).max(250).optional(),
+            importRefunds: z.boolean().optional(), exportPaymentStatus: z.boolean().optional() })).max(250).optional(),
         shipping: mappingList, tax: mappingList,
         mediaFolder: mappingList, customerGroup: mappingList, price: mappingList,
         manufacturer: mappingList, deliveryTime: mappingList, unit: mappingList,
@@ -277,15 +278,15 @@ server.registerTool("shipment_enqueue", {
 }, ({ connectionKey, ...shipment }) => call("connections/" + encodeURIComponent(connectionKey) + "/shipments", shipment));
 
 server.registerTool("order_status_list", {
-    description: "List pending PlentyONE order and delivery status updates for a Shopware sales channel.",
+    description: "List pending PlentyONE order, delivery and payment status updates for a Shopware sales channel.",
     inputSchema: { connectionKey: key, salesChannelId: shopwareId, after: issueId.optional() },
     annotations: { readOnlyHint: true },
 }, ({ connectionKey, salesChannelId, after }) => call("connections/" + encodeURIComponent(connectionKey) + "/order-status-updates?"
     + new URLSearchParams({ salesChannelId, ...(after ? { after } : {}) })));
 
 server.registerTool("order_status_enqueue", {
-    description: "Queue a configured order or delivery status action for a verified PlentyONE source order. The order run can change the matching Shopware order. Reuse the request key on retry.",
-    inputSchema: { connectionKey: key, action: orderStatusAction, sourceOrderId: z.number().int().min(1).max(2147483647), requestKey: shopwareId },
+    description: "Queue an order, delivery or payment status update for a verified PlentyONE order. Reuse the request key on retry.",
+    inputSchema: { connectionKey: key, action: queuedStatusAction, sourceOrderId: z.number().int().min(1).max(2147483647), requestKey: shopwareId },
     annotations: { destructiveHint: true, idempotentHint: true },
 }, ({ connectionKey, ...update }) => call("connections/" + encodeURIComponent(connectionKey) + "/order-status-updates", update));
 

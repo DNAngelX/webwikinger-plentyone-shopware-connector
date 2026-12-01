@@ -61,7 +61,7 @@ class ShipmentController extends Controller
         $body = json_decode($request->getContent(), true);
         $action = $statuses ? ($body['action'] ?? null) : 'shipment';
         if (!ShipmentOrder::validId($body['sourceOrderId'] ?? null) || !self::hex($body['requestKey'] ?? null, 32)
-            || ($statuses && !in_array($action, ShipmentOrder::STATUS_ACTIONS, true))) {
+            || ($statuses && !in_array($action, ShipmentOrder::QUEUED_STATUS_ACTIONS, true))) {
             return $response->json(['error' => 'shipment_request_invalid'], 422);
         }
         try {

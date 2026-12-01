@@ -17,12 +17,14 @@ const documentLabels = { invoice: 'Rechnung', delivery_note: 'Lieferschein', cre
 const feedbackActionLabels = {
     shipment: 'Versandstatus und Sendungsnummern', process: 'Bestellung in Bearbeitung setzen', complete: 'Bestellung abschließen',
     cancel: 'Bestellung stornieren', cancelDelivery: 'Lieferung stornieren', returnDelivery: 'Lieferung als retourniert melden',
+    payment: 'Zahlungsstatus abgleichen',
 };
 const shipmentErrors = {
     shipment_source_invalid: 'Dieser Auftrag konnte nicht gefunden werden.',
     shipment_source_unverified: 'Der Auftrag konnte keinem importierten Shopware-Auftrag eindeutig zugeordnet werden.',
     shipment_connection_scope_mismatch: 'Aktion, Auftragsstatus oder Auftragsherkunft passen nicht zur freigegebenen Verbindung.',
     shipment_source_unavailable: 'Der Auftrag konnte gerade nicht gelesen werden. Versuche es erneut.',
+    payment_status_method_unverified: 'Die Zahlungsart dieses PlentyONE-Auftrags konnte nicht eindeutig zugeordnet werden.',
     connection_update_in_progress: 'Die Verbindung wird gerade bearbeitet. Versuche es erneut.',
 };
 const automationErrors = {
