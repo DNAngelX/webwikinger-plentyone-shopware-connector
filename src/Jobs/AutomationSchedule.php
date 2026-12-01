@@ -42,6 +42,8 @@ final class AutomationSchedule
                 && $available['orders'] && ($available['exportShipments'] ?? false),
             'orderStatusActions' => in_array($connection['status'], ['active', 'paused'], true) && $available['orders']
                 ? ($available['orderStatusExports'] ?? []) : [],
+            'orderDocumentTypes' => in_array($connection['status'], ['active', 'paused'], true) && $available['orders']
+                ? ($available['orderDocumentExports'] ?? []) : [],
             'active' => $active === null ? null : $this->summary($active) + ['leaseExpired' => $active['expiresAt'] <= $now],
             'jobs' => $rows,
         ];

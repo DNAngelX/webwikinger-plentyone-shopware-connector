@@ -70,6 +70,7 @@ const warningLabels = {
     order_import_settings_required: 'Für den Bestellimport fehlen Standort, Lager, Startstatus oder Systemwährung.',
     shipment_order_job_required: 'Aktiviere für Versandmeldungen den Job Bestellungen.',
     order_status_job_required: 'Aktiviere für Statusmeldungen den Job Bestellungen.',
+    order_document_job_required: 'Aktiviere für die Belegübertragung den Job Bestellungen.',
     price_currency_required: 'Für den Preisabgleich fehlt die Shopware-Währungs-ID.',
 };
 const catalogueIssueLabels = {
@@ -119,6 +120,16 @@ const orderFailureLabels = {
     order_status_destination_unverified: 'Die bestätigte Shopware-Bestellung, Lieferung oder der Verkaufskanal stimmen nicht überein.',
     order_status_transition_unavailable: 'Der aktuelle Shopware-Status erlaubt diesen Übergang nicht. Prüfe den Auftrag oder die Lieferung.',
     order_status_confirmation_mismatch: 'Der Status wurde nach dem Schreiben in Shopware noch nicht bestätigt.',
+    document_source_unverified: 'Der Beleg konnte dem angegebenen PlentyONE-Auftrag nicht eindeutig zugeordnet werden.',
+    document_destination_unverified: 'Für den Beleg konnte keine passende Shopware-Bestellung bestätigt werden.',
+    document_source_not_ready: 'Der Beleg ist in PlentyONE noch nicht fertig.',
+    document_pdf_unavailable: 'Das PlentyONE-PDF ist nicht verfügbar oder überschreitet die zulässige Größe.',
+    document_pdf_invalid: 'Der Beleg konnte nicht als PDF gelesen werden.',
+    document_invoice_source_missing: 'Der Stornobeleg hat keine eindeutige Referenz zur PlentyONE-Rechnung.',
+    document_invoice_missing: 'Die zugehörige Rechnung muss vor dem Stornobeleg an Shopware übertragen werden.',
+    document_receipt_conflict: 'In Shopware liegt bereits ein Beleg mit abweichenden Daten oder abweichender Prüfsumme vor.',
+    document_type_disabled: 'Die Übertragung dieses Belegtyps ist für die Verbindung ausgeschaltet.',
+    document_confirmation_mismatch: 'Shopware hat den gespeicherten Beleg nicht mit der erwarteten Prüfsumme bestätigt.',
     order_payment_transactions_unsupported: 'Für den Zahlungsimport muss genau eine Shopware-Transaktion vorliegen.',
     order_payment_amount_mismatch: 'Die Shopware-Zahlung deckt den Auftragsbetrag nicht genau ab.',
     order_payment_reference_conflict: 'Die Zahlungsreferenz ist in PlentyONE mehrdeutig oder passt zu einer anderen Zahlung.',
@@ -273,6 +284,9 @@ async function api(path, body) {
         const data = await response.json().catch(() => ({}));
         if (typeof data.error === 'string' && Object.hasOwn(shipmentErrors, data.error)) {
             throw new Error(shipmentErrors[data.error]);
+        }
+        if (typeof data.error === 'string' && data.error.startsWith('document_') && Object.hasOwn(orderFailureLabels, data.error)) {
+            throw new Error(orderFailureLabels[data.error]);
         }
         if (typeof data.error === 'string' && Object.hasOwn(catalogueErrors, data.error)) {
             throw new Error(catalogueErrors[data.error]);
@@ -725,6 +739,7 @@ function configuration() {
     const orderStatusExports = Object.fromEntries([...fields]
         .filter(([name, value]) => name.startsWith('orderStatus_') && value !== '')
         .map(([name, value]) => [name.slice('orderStatus_'.length), Number(value)]));
+    const orderDocumentExports = fields.getAll('orderDocumentExports');
     const normalized = {};
     for (const [kind, entries] of Object.entries(mappings)) {
         const values = entries.map(({ plentyId, shopwareId, excluded, importPaid, importCaptures, importRefunds }) => ({
@@ -764,6 +779,7 @@ function configuration() {
         ...(fields.has('exportCrossSelling') ? { exportCrossSelling: true } : {}),
         ...(fields.has('exportShipments') ? { exportShipments: true } : {}),
         ...(Object.keys(orderStatusExports).length ? { orderStatusExports } : {}),
+        ...(orderDocumentExports.length ? { orderDocumentExports } : {}),
         channelAssignments: channel.map(row => ({ plentyReferrerId: Number(row.plentyId), shopwareSalesChannelId: row.shopwareId })),
         mappings: typedMappings,
         ...(dynamicProperties.length ? { dynamicProperties: normalizedDynamicProperties() } : {}),
@@ -904,6 +920,9 @@ async function openDraft(revision) {
         form.elements.namedItem('exportShipments').checked = config.exportShipments === true;
         for (const input of form.querySelectorAll('input[name^=orderStatus_]')) {
             input.value = config.orderStatusExports?.[input.name.slice('orderStatus_'.length)] ?? '';
+        }
+        for (const input of form.querySelectorAll('input[name=orderDocumentExports]')) {
+            input.checked = config.orderDocumentExports?.includes(input.value) === true;
         }
         for (const checkbox of form.querySelectorAll('input[name=jobs]')) {
             checkbox.checked = config.jobs[checkbox.value] === true;

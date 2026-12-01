@@ -8,6 +8,7 @@ import { verifyDomain } from "../relay/domain-probe.mjs";
 import { legacySettingsApi, listLegacySettings, reviewLegacySettings } from "../relay/legacy-settings.mjs";
 import { inspectPaymentCaptures } from "../relay/order-plan.mjs";
 import { orderStatusActions } from "../relay/order-status.mjs";
+import { orderDocumentTypes } from "../relay/order-document.mjs";
 import { reviewLegacyProducts } from "../relay/legacy-product-preflight.mjs";
 import { captureLegacyCatalogueFilters, listLegacyCatalogues, migrateLegacyCatalogue, previewLegacyCatalogue } from "../ui/legacy-catalogue.js";
 
@@ -25,6 +26,7 @@ const mappingList = z.array(mapping).max(250).optional();
 const shopwareId = z.string().regex(/^[a-f0-9]{32}$/);
 const issueId = z.string().regex(/^[a-f0-9]{64}$/);
 const orderStatusAction = z.enum(orderStatusActions);
+const orderDocumentType = z.enum(orderDocumentTypes);
 const issueFilters = z.strictObject({
     job: z.enum(['catalogue', 'price-stock', 'images']).optional(),
     phase: z.enum(['validation', 'product', 'media']).optional(),
@@ -67,6 +69,7 @@ const configuration = z.strictObject({
     exportCrossSelling: z.boolean().optional(),
     exportShipments: z.boolean().optional(),
     orderStatusExports: z.partialRecord(orderStatusAction, z.number().positive()).optional(),
+    orderDocumentExports: z.array(orderDocumentType).max(4).optional(),
     channelAssignments: z.array(z.strictObject({
         shopwareSalesChannelId: key,
         plentyReferrerId: z.number().positive(),
@@ -285,6 +288,20 @@ server.registerTool("order_status_enqueue", {
     inputSchema: { connectionKey: key, action: orderStatusAction, sourceOrderId: z.number().int().min(1).max(2147483647), requestKey: shopwareId },
     annotations: { destructiveHint: true, idempotentHint: true },
 }, ({ connectionKey, ...update }) => call("connections/" + encodeURIComponent(connectionKey) + "/order-status-updates", update));
+
+server.registerTool("order_document_list", {
+    description: "List pending PlentyONE order documents for a Shopware sales channel. Returns IDs and types.",
+    inputSchema: { connectionKey: key, salesChannelId: shopwareId, after: issueId.optional() },
+    annotations: { readOnlyHint: true },
+}, ({ connectionKey, salesChannelId, after }) => call("connections/" + encodeURIComponent(connectionKey) + "/order-documents?"
+    + new URLSearchParams({ salesChannelId, ...(after ? { after } : {}) })));
+
+server.registerTool("order_document_enqueue", {
+    description: "Queue a verified PlentyONE document by its type, source order ID and document ID. The next order run can copy it to Shopware.",
+    inputSchema: { connectionKey: key, documentType: orderDocumentType, sourceOrderId: z.number().int().min(1).max(2147483647),
+        documentId: z.number().int().min(1).max(2147483647) },
+    annotations: { destructiveHint: false, idempotentHint: true },
+}, ({ connectionKey, ...document }) => call("connections/" + encodeURIComponent(connectionKey) + "/order-documents", document));
 
 server.registerTool("setup_change_connection_state", {
     description: "Release a saved draft for guarded relay runs or pause a connection. Read its current state version first.",

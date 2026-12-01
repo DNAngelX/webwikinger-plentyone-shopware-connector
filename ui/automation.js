@@ -9,6 +9,11 @@ const shipmentQueue = document.getElementById('shipment-queue');
 const shipmentStatus = document.getElementById('shipment-status');
 const shipmentButton = shipmentQueue.querySelector('button');
 const feedbackActionSelect = shipmentQueue.elements.action;
+const documentQueue = document.getElementById('document-queue');
+const documentQueueStatus = document.getElementById('document-queue-status');
+const documentQueueSelect = documentQueue.elements.documentType;
+const documentQueueButton = documentQueue.querySelector('button');
+const documentLabels = { invoice: 'Rechnung', delivery_note: 'Lieferschein', credit_note: 'Gutschrift', reversal_document: 'Stornobeleg' };
 const feedbackActionLabels = {
     shipment: 'Versandstatus und Sendungsnummern', process: 'Bestellung in Bearbeitung setzen', complete: 'Bestellung abschließen',
     cancel: 'Bestellung stornieren', cancelDelivery: 'Lieferung stornieren', returnDelivery: 'Lieferung als retourniert melden',
@@ -52,6 +57,10 @@ function showAutomationConnection(key) {
     shipmentQueue.reset();
     shipmentStatus.textContent = '';
     shipmentButton.disabled = false;
+    documentQueue.hidden = true;
+    documentQueue.reset();
+    documentQueueStatus.textContent = '';
+    documentQueueButton.disabled = false;
     if (automationView) loadAutomation();
 }
 
@@ -82,6 +91,11 @@ function renderAutomation(view, report) {
     feedbackActionSelect.replaceChildren(...actions.map(action => new Option(feedbackActionLabels[action], action)));
     if (actions.includes(selection)) feedbackActionSelect.value = selection;
     shipmentQueue.hidden = actions.length === 0;
+    const documentTypes = (report.orderDocumentTypes ?? []).filter(type => Object.hasOwn(documentLabels, type));
+    const currentType = documentQueueSelect.value;
+    documentQueueSelect.replaceChildren(...documentTypes.map(type => new Option(documentLabels[type], type)));
+    if (documentTypes.includes(currentType)) documentQueueSelect.value = currentType;
+    documentQueue.hidden = documentTypes.length === 0;
 }
 
 function automationCard(view, report, job) {
@@ -251,5 +265,26 @@ shipmentQueue.addEventListener('submit', async event => {
         if (automationView === view) shipmentStatus.textContent = error.message;
     } finally {
         if (automationView === view) shipmentButton.disabled = false;
+    }
+});
+
+documentQueue.addEventListener('submit', async event => {
+    event.preventDefault();
+    const view = automationView;
+    if (!view || documentQueueButton.disabled) return;
+    const sourceOrderId = documentQueue.elements.sourceOrderId.valueAsNumber;
+    const documentId = documentQueue.elements.documentId.valueAsNumber;
+    const documentType = documentQueueSelect.value;
+    documentQueueButton.disabled = true;
+    documentQueueStatus.textContent = '';
+    try {
+        const job = await api('/connections/' + encodeURIComponent(view.key) + '/order-documents', { sourceOrderId, documentId, documentType });
+        if (automationView !== view) return;
+        documentQueue.reset();
+        documentQueueStatus.textContent = job.confirmedAt ? 'Dieser Beleg wurde bereits übertragen.' : 'Beleg für den nächsten Bestelllauf vorgemerkt.';
+    } catch (error) {
+        if (automationView === view) documentQueueStatus.textContent = error.message;
+    } finally {
+        if (automationView === view) documentQueueButton.disabled = false;
     }
 });

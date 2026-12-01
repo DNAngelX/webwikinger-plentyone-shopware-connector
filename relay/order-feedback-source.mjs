@@ -39,7 +39,8 @@ export async function feedbackPage(request, connection, channel, cursor, queue) 
         || result.entries.length > 25 || (result.nextCursor !== null && result.nextCursor !== result.entries.at(-1)?.id)
         || result.entries.some((row, index) => !hash.test(row?.id ?? '') || row.salesChannelId !== channel
             || !uuid.test(row.shopwareOrderId ?? '') || row.id <= (result.entries[index - 1]?.id ?? cursor ?? ''))) {
-        throw new Error(queue === 'shipments' ? 'shipment_queue_response_invalid' : 'order_status_queue_response_invalid');
+        const reason = { shipments: 'shipment', 'order-status-updates': 'order_status', 'order-documents': 'document' }[queue];
+        throw new Error(reason + '_queue_response_invalid');
     }
     return result;
 }

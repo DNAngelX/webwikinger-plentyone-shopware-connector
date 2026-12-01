@@ -490,6 +490,81 @@
         }
       }
     },
+    "/connections/{connectionKey}/order-documents": {
+      "parameters": [{"name": "connectionKey", "in": "path", "required": true, "schema": {"type": "string"}}],
+      "get": {
+        "operationId": "listQueuedOrderDocuments",
+        "summary": "List pending documents for a Shopware sales channel",
+        "parameters": [
+          {"name": "salesChannelId", "in": "query", "required": true, "schema": {"type": "string", "pattern": "^[a-f0-9]{32}$"}},
+          {"name": "after", "in": "query", "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}
+        ],
+        "responses": {
+          "200": {"description": "Pending document copies", "content": {"application/json": {"schema": {
+            "type": "object", "required": ["connectionKey", "salesChannelId", "entries", "nextCursor"],
+            "properties": {
+              "connectionKey": {"type": "string"}, "salesChannelId": {"type": "string"},
+              "entries": {"type": "array", "maxItems": 25, "items": {"$ref": "#/components/schemas/OrderDocumentEntry"}},
+              "nextCursor": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"}
+            }
+          }}}},
+          "403": {"description": "Administrator required"}, "422": {"description": "Invalid sales channel or cursor"}
+        }
+      },
+      "post": {
+        "operationId": "enqueueOrderDocument",
+        "summary": "Queue an existing PlentyONE document by its order, ID and type",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "required": ["sourceOrderId", "documentId", "documentType"],
+          "properties": {"sourceOrderId": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+            "documentId": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+            "documentType": {"$ref": "#/components/schemas/OrderDocumentType"}}
+        }}}},
+        "responses": {
+          "200": {"description": "Queued document", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrderDocumentEntry"}}}},
+          "403": {"description": "Administrator required"}, "409": {"description": "Source unavailable or a connection update is in progress"},
+          "422": {"description": "Invalid request or document outside the configured connection"}
+        }
+      }
+    },
+    "/connections/{connectionKey}/order-documents/{jobId}/content": {
+      "parameters": [
+        {"name": "connectionKey", "in": "path", "required": true, "schema": {"type": "string"}},
+        {"name": "jobId", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}
+      ],
+      "get": {
+        "operationId": "readQueuedOrderDocument",
+        "summary": "Read the original PDF of a verified pending document for the order relay",
+        "responses": {
+          "200": {"description": "Verified source document", "content": {"application/json": {"schema": {
+            "type": "object", "required": ["sourceOrderId", "documentId", "documentType", "date", "pdf", "invoiceDocumentId"],
+            "properties": {"sourceOrderId": {"type": "integer"}, "documentId": {"type": "integer"},
+              "documentType": {"$ref": "#/components/schemas/OrderDocumentType"}, "date": {"type": "string"},
+              "pdf": {"type": "string", "contentEncoding": "base64", "contentMediaType": "application/pdf", "maxLength": 13981016},
+              "invoiceDocumentId": {"type": ["integer", "null"]}}
+          }}}},
+          "403": {"description": "Administrator required"}, "409": {"description": "Source unavailable"},
+          "422": {"description": "Pending document is unavailable, incomplete or outside the current connection"}
+        }
+      }
+    },
+    "/connections/{connectionKey}/order-documents/{jobId}/confirm": {
+      "parameters": [
+        {"name": "connectionKey", "in": "path", "required": true, "schema": {"type": "string"}},
+        {"name": "jobId", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}
+      ],
+      "post": {
+        "operationId": "confirmOrderDocumentCopy",
+        "summary": "Acknowledge the document after the relay verifies its Shopware copy",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "required": ["revision"], "properties": {"revision": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}
+        }}}},
+        "responses": {
+          "200": {"description": "Confirmed document", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrderDocumentEntry"}}}},
+          "403": {"description": "Administrator required"}, "409": {"description": "Document or active release changed"}, "422": {"description": "Invalid revision"}
+        }
+      }
+    },
     "/connections/{connectionKey}/automation": {
       "parameters": [
         {
@@ -1791,6 +1866,15 @@
         },
         "required": ["id", "status", "sourceRevision", "stateVersion", "sourceUrl", "targetUrl", "createdAt"]
       },
+      "OrderDocumentType": {"enum": ["invoice", "delivery_note", "credit_note", "reversal_document"]},
+      "OrderDocumentEntry": {
+        "allOf": [
+          {"$ref": "#/components/schemas/ShipmentEntry"},
+          {"type": "object", "required": ["documentId", "documentType"], "properties": {
+            "documentId": {"type": "integer", "minimum": 1}, "documentType": {"$ref": "#/components/schemas/OrderDocumentType"}
+          }}
+        ]
+      },
       "OrderStatusAction": {"enum": ["process", "complete", "cancel", "cancelDelivery", "returnDelivery"]},
       "OrderStatusEntry": {
         "allOf": [
@@ -1823,6 +1907,7 @@
           "relayOrderWrites": {"type": "boolean"},
           "shipmentExportAvailable": {"type": "boolean"},
           "orderStatusActions": {"type": "array", "items": {"$ref": "#/components/schemas/OrderStatusAction"}},
+          "orderDocumentTypes": {"type": "array", "items": {"$ref": "#/components/schemas/OrderDocumentType"}},
           "active": {
             "anyOf": [
               {
@@ -2239,6 +2324,8 @@
             "type": "object", "description": "PlentyONE status IDs that enable each order or delivery status export action.",
             "propertyNames": {"$ref": "#/components/schemas/OrderStatusAction"}, "additionalProperties": {"type": "number", "exclusiveMinimum": 0}
           },
+          "orderDocumentExports": {"type": "array", "maxItems": 4, "uniqueItems": true,
+            "items": {"$ref": "#/components/schemas/OrderDocumentType"}, "description": "Copy these existing PlentyONE PDF types to Shopware."},
           "variantAttributeGroups": {
             "type": "array",
             "maxItems": 100,

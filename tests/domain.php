@@ -88,6 +88,13 @@ $returnScope = ShipmentOrder::scope($returnOrder, $shipmentSale, 'returnDelivery
 same($shipmentChannel, ShipmentOrder::channel($returnScope, $statusDraft, 'returnDelivery'), 'Match a return order to the configured status');
 same(null, ShipmentOrder::channel(array_replace($returnScope, ['sourceStatus' => 9]), $statusDraft, 'returnDelivery'), 'Ignore a different return status');
 rejected(fn () => ShipmentOrder::scope($shipmentSale, $shipmentSale, 'returnDelivery'), 'shipment_source_invalid');
+$documentDraft = SetupConfiguration::normalize($shipmentDraft + ['orderDocumentExports' => ['credit_note', 'invoice', 'invoice']]);
+same(['invoice', 'credit_note'], $documentDraft['orderDocumentExports'], 'Document options are deduplicated and ordered');
+rejected(fn () => SetupConfiguration::normalize($shipmentDraft + ['orderDocumentExports' => ['shipping_label']]), 'orderDocumentExports');
+$creditOrder = array_replace($shipmentDelivery, ['typeId' => 4]);
+$creditScope = ShipmentOrder::scope($creditOrder, $shipmentSale, 'credit_note');
+same($shipmentChannel, ShipmentOrder::channel($creditScope, $documentDraft, 'credit_note'), 'Credit copy resolves its original sale');
+same(null, ShipmentOrder::channel($creditScope, $documentDraft, 'delivery_note'), 'Disabled document kinds cannot queue');
 $purchaseCurrency = str_repeat('b', 32);
 same($purchaseCurrency, SetupConfiguration::normalize($draft + ['purchasePriceCurrencyId' => $purchaseCurrency])['purchasePriceCurrencyId'],
     'Accept an explicit purchase currency');

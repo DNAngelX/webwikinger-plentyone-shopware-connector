@@ -442,6 +442,27 @@ export class ShopwareAdmin {
         return result;
     }
 
+    async orderDocument(id, sourceId, params) {
+        return this.#sourceDocument(id, sourceId, params);
+    }
+
+    async attachOrderDocument(id, sourceId, pdf, params) {
+        return this.#sourceDocument(id, sourceId, params, pdf);
+    }
+
+    async #sourceDocument(id, sourceId, params, pdf) {
+        if (!shopwareId.test(id ?? '') || !Number.isSafeInteger(sourceId) || sourceId < 1) throw new Error('document_request_invalid');
+        const path = '/api/_action/webwikinger-plenty/v1/orders/' + id + '/source-documents/' + sourceId + '?' + new URLSearchParams(params);
+        const result = await this.#request(path, pdf === undefined ? { allowNotFound: true }
+            : { method: 'PUT', bytes: pdf, contentType: 'application/pdf' });
+        if (result === null && pdf === undefined) return null;
+        if (result?.orderId !== id || result.sourceId !== String(sourceId) || !shopwareId.test(result.documentId ?? '')
+            || !/^[a-f0-9]{64}$/.test(result.sha256 ?? '') || (pdf !== undefined && typeof result.changed !== 'boolean')) {
+            throw new Error('document_confirmation_mismatch');
+        }
+        return result;
+    }
+
     async #orderSource(id, criteria, resolveCaptures) {
         if (!shopwareId.test(id ?? '')) throw new Error('invalid_shopware_order_id');
         const result = await this.#request('/api/search/order', {

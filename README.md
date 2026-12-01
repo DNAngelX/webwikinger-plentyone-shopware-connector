@@ -129,6 +129,8 @@ The authenticated Shopware API prefix is `/api/_action/webwikinger-plenty/v1`.
 | `PUT /orders/{orderId}/shipment` | Merge tracking numbers and apply the native delivery transition for a verified, previously transferred order. Requires companion 0.1.13. |
 | `PUT /orders/{orderId}/status` | Apply an available Shopware order transition for a verified receipt. Requires companion 0.1.14. |
 | `PUT /orders/{orderId}/delivery-status` | Apply an available Shopware cancellation or return transition to the sole, verified delivery of an order. Requires companion 0.1.14. |
+| `GET /orders/{orderId}/source-documents/{sourceId}` | Read the matching native document ID and stored PDF checksum. Requires companion 0.1.16. |
+| `PUT /orders/{orderId}/source-documents/{sourceId}` | Attach an existing `application/pdf` file to the confirmed order. Requires companion 0.1.16. |
 | `PUT /products/{productId}/catalogue-associations` | Apply the supplied category, property option or tag groups for a confirmed live product and a connector scope. Requires companion 0.1.6 or later. |
 
 Use the existing Shopware order read and update permissions. Queueing the
@@ -213,6 +215,19 @@ and never issues a payment or refund from these actions. Use **Automatisierung**
 `order_status_enqueue` in MCP, or `POST /connections/{connectionKey}/order-status-updates`
 for an explicit retry. The corresponding GET route and `order_status_list`
 show pending updates for a single sales channel.
+
+In **Belege an Shopware übertragen**, enable the existing PlentyONE document
+types to copy to Shopware. The REST and MCP configuration uses
+`orderDocumentExports` with `invoice`, `delivery_note`, `credit_note`, or
+`reversal_document`. Install companion 0.1.16 or later. In Flow Studio, select
+**Dokument erstellt**, choose the matching document type and the corresponding
+Webwikinger action in **Plugins (Legacy)**. Filter to the originating channels.
+You can also queue an exact PlentyONE order and document ID in **Automatisierung**,
+with MCP `order_document_enqueue` or the `/order-documents` connector endpoint.
+The next order run copies the original PDF after verifying the source order
+and transfer receipt. A cancellation invoice waits for the invoice named by
+the PlentyONE cancellation relation. The order run confirms the copy after
+reading back its checksum. Repeated requests keep the original file.
 
 Use the relay credentials to run
 `node relay/order-import.mjs <draft-revision> <sales-channel-id>` for a detailed

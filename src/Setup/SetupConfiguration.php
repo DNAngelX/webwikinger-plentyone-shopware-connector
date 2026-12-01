@@ -16,7 +16,7 @@ final class SetupConfiguration
     public static function normalize(array $input): array
     {
         $allowed = ['connectionKey', 'label', 'shopwareUrl', 'transport', 'plentyClientId', 'catalogueId',
-            'channelAssignments', 'mappings', 'jobs', 'productOverrides', 'orderImport', 'orderStatusExports', 'priceCurrencyId',
+            'channelAssignments', 'mappings', 'jobs', 'productOverrides', 'orderImport', 'orderStatusExports', 'orderDocumentExports', 'priceCurrencyId',
             'dynamicProperties', 'exportCrossSelling', 'exportShipments', 'priceContexts', 'advancedPrices', 'purchasePriceCurrencyId', 'variantAttributeGroups'];
         self::assertKeys($input, $allowed);
         $transport = $input['transport'] ?? 'direct';
@@ -62,6 +62,15 @@ final class SetupConfiguration
         $orderStatusExports = self::orderStatusExports($input['orderStatusExports'] ?? []);
         if ($orderStatusExports !== []) {
             $configuration['orderStatusExports'] = $orderStatusExports;
+        }
+        $documentTypes = self::arrayValue($input['orderDocumentExports'] ?? [], 'orderDocumentExports');
+        foreach ($documentTypes as $type) {
+            if (!in_array($type, ShipmentOrder::DOCUMENT_TYPES, true)) {
+                throw new InvalidArgumentException('orderDocumentExports');
+            }
+        }
+        if ($documentTypes !== []) {
+            $configuration['orderDocumentExports'] = array_values(array_intersect(ShipmentOrder::DOCUMENT_TYPES, $documentTypes));
         }
         foreach (['priceCurrencyId', 'purchasePriceCurrencyId'] as $field) {
             if (isset($input[$field])) {
@@ -109,6 +118,9 @@ final class SetupConfiguration
         }
         if (isset($configuration['orderStatusExports']) && !$configuration['jobs']['orders']) {
             $warnings[] = 'order_status_job_required';
+        }
+        if (isset($configuration['orderDocumentExports']) && !$configuration['jobs']['orders']) {
+            $warnings[] = 'order_document_job_required';
         }
         if ($configuration['jobs']['prices'] && !isset($configuration['priceCurrencyId']) && !isset($configuration['priceContexts'])) {
             $warnings[] = 'price_currency_required';

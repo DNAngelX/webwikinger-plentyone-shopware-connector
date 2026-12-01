@@ -9,14 +9,16 @@ use InvalidArgumentException;
 final class ShipmentOrder
 {
     public const STATUS_ACTIONS = ['process', 'complete', 'cancel', 'cancelDelivery', 'returnDelivery'];
+    public const DOCUMENT_TYPES = ['invoice', 'delivery_note', 'credit_note', 'reversal_document'];
 
     public static function saleId(array $source, string $action = 'shipment'): int
     {
         $type = $source['typeId'] ?? null;
         $allowed = match ($action) {
-            'shipment', 'cancelDelivery' => [1, 2, 13],
+            'shipment', 'cancelDelivery', 'delivery_note' => [1, 2, 13],
+            'credit_note' => [1, 4],
             'returnDelivery' => [3],
-            'process', 'complete', 'cancel' => [1],
+            'process', 'complete', 'cancel', 'invoice', 'reversal_document' => [1],
             default => [],
         };
         if (!in_array($type, $allowed, true) || !self::validId($source['id'] ?? null)) {
@@ -56,8 +58,11 @@ final class ShipmentOrder
     public static function channel(array $scope, array $configuration, string $action = 'shipment'): ?string
     {
         $status = $configuration['orderStatusExports'][$action] ?? null;
-        $enabled = $action === 'shipment' ? ($configuration['exportShipments'] ?? false) === true
-            : $status !== null && is_numeric($scope['sourceStatus']) && (float) $scope['sourceStatus'] === (float) $status;
+        $enabled = match (true) {
+            $action === 'shipment' => ($configuration['exportShipments'] ?? false) === true,
+            in_array($action, self::DOCUMENT_TYPES, true) => in_array($action, $configuration['orderDocumentExports'] ?? [], true),
+            default => $status !== null && is_numeric($scope['sourceStatus']) && (float) $scope['sourceStatus'] === (float) $status,
+        };
         if (!$enabled || ($configuration['jobs']['orders'] ?? false) !== true
             || $configuration['plentyClientId'] !== $scope['clientId']) {
             return null;

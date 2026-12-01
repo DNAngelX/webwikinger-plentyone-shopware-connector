@@ -9,6 +9,7 @@ use Plenty\Modules\Order\Contracts\OrderRepositoryContract;
 use Plenty\Modules\Plugin\DataBase\Contracts\DataBase;
 use RuntimeException;
 use WebwikingerShopware\Models\ConnectionState;
+use WebwikingerShopware\Models\OrderDocumentExport;
 use WebwikingerShopware\Models\OrderStatusExport;
 use WebwikingerShopware\Models\ShipmentExport;
 use WebwikingerShopware\Setup\ConnectionLifecycle;
@@ -24,19 +25,9 @@ class ShipmentRepository
     ) {
     }
 
-    public function queue(?string $key, int $sourceOrderId, string $requestKey, string $action = 'shipment'): ?array
+    public function queue(?string $key, int $sourceOrderId, string $requestKey, string $action = 'shipment', ?int $documentId = null): ?array
     {
-        $source = $this->orders->findById($sourceOrderId, ['properties', 'orderReferences']);
-        if ($source === null) {
-            throw new InvalidArgumentException('shipment_source_invalid');
-        }
-        $source = $source->toArray();
-        if (($source['id'] ?? null) !== $sourceOrderId) {
-            throw new InvalidArgumentException('shipment_source_invalid');
-        }
-        $saleId = ShipmentOrder::saleId($source, $action);
-        $sale = $sourceOrderId === $saleId ? $source : $this->orders->findById($saleId, ['properties'])?->toArray();
-        $scope = ShipmentOrder::scope($source, $sale ?? [], $action);
+        $scope = $this->scope($sourceOrderId, $action);
         $key = $key ?? $this->connectionFor($scope, $action);
         if ($key === null) {
             return null;
@@ -49,11 +40,19 @@ class ShipmentRepository
             if ($channel === null) {
                 throw new InvalidArgumentException('shipment_connection_scope_mismatch');
             }
-            $model = $action === 'shipment' ? ShipmentExport::class : OrderStatusExport::class;
+            $model = match (true) {
+                $documentId !== null => OrderDocumentExport::class,
+                $action === 'shipment' => ShipmentExport::class,
+                default => OrderStatusExport::class,
+            };
             $identity = $key . ':' . $sourceOrderId . ':' . $requestKey;
-            $id = hash('sha256', $action === 'shipment' ? $identity : $action . ':' . $identity);
+            $id = hash('sha256', $documentId !== null ? 'document:' . $key . ':' . $documentId
+                : ($action === 'shipment' ? $identity : $action . ':' . $identity));
             $prior = $this->get($key, $id, $model);
             if ($prior !== null) {
+                if ($prior instanceof OrderDocumentExport && ($prior->sourceOrderId !== $sourceOrderId || $prior->documentType !== $action)) {
+                    throw new InvalidArgumentException('document_source_unverified');
+                }
                 return $this->entry($prior);
             }
 
@@ -69,6 +68,11 @@ class ShipmentRepository
                 $shipment->action = $action;
                 $shipment->sourceStatus = (string) $scope['sourceStatus'];
             }
+            if ($shipment instanceof OrderDocumentExport) {
+                pluginApp(OrderDocumentSource::class)->get($sourceOrderId, $documentId, $action);
+                $shipment->documentId = $documentId;
+                $shipment->documentType = $action;
+            }
             $this->save($shipment);
 
             return $this->entry($shipment);
@@ -77,9 +81,9 @@ class ShipmentRepository
         }
     }
 
-    public function pending(string $key, string $channel, string $after, bool $statuses = false): array
+    public function pending(string $key, string $channel, string $after, string $kind = 'shipments'): array
     {
-        $model = $statuses ? OrderStatusExport::class : ShipmentExport::class;
+        $model = self::model($kind);
         $rows = $this->database->query($model)->where('connectionKey', '=', $key)
             ->where('salesChannelId', '=', $channel)->where('confirmedAt', '=', 0)->where('id', '>', $after)
             ->orderBy('id', 'asc')->limit(26)->get();
@@ -90,12 +94,12 @@ class ShipmentRepository
             'nextCursor' => count($rows) > 25 ? $rows[24]->id : null];
     }
 
-    public function confirm(string $key, string $id, string $revision, bool $statuses = false): array
+    public function confirm(string $key, string $id, string $revision, string $kind = 'shipments'): array
     {
         $owner = $this->lifecycle->beginWrite(ConnectionLifecycle::SHIPMENTS, $key);
         try {
             $connection = $this->lifecycle->find($key);
-            $job = $this->get($key, $id, $statuses ? OrderStatusExport::class : ShipmentExport::class);
+            $job = $this->get($key, $id, self::model($kind));
             if ($job === null || $connection?->status !== 'active' || $connection->revision !== $revision) {
                 throw new RuntimeException('shipment_confirmation_conflict');
             }
@@ -108,6 +112,43 @@ class ShipmentRepository
         } finally {
             $this->lifecycle->release($key, [ConnectionLifecycle::SHIPMENTS], $owner);
         }
+    }
+
+    public function document(string $key, string $id): array
+    {
+        $job = $this->get($key, $id, OrderDocumentExport::class);
+        $connection = $this->lifecycle->find($key);
+        if (!$job instanceof OrderDocumentExport || $job->confirmedAt !== 0 || $connection === null || $connection->connectionKey !== $key) {
+            throw new InvalidArgumentException('document_queue_entry_missing');
+        }
+        $scope = $this->scope($job->sourceOrderId, $job->documentType);
+        if ($scope['plentyOrderId'] !== $job->plentyOrderId || $scope['shopwareOrderId'] !== $job->shopwareOrderId
+            || $this->channel($scope, $connection, $job->documentType) !== $job->salesChannelId) {
+            throw new InvalidArgumentException('document_source_unverified');
+        }
+
+        return pluginApp(OrderDocumentSource::class)->pdf($job->sourceOrderId, $job->documentId, $job->documentType);
+    }
+
+    private function scope(int $sourceOrderId, string $action): array
+    {
+        $source = $this->orders->findById($sourceOrderId, ['properties', 'orderReferences'])?->toArray();
+        if (($source['id'] ?? null) !== $sourceOrderId) {
+            throw new InvalidArgumentException('shipment_source_invalid');
+        }
+        $saleId = ShipmentOrder::saleId($source, $action);
+        $sale = $sourceOrderId === $saleId ? $source : $this->orders->findById($saleId, ['properties'])?->toArray();
+
+        return ShipmentOrder::scope($source, $sale ?? [], $action);
+    }
+
+    private static function model(string $kind): string
+    {
+        return match ($kind) {
+            'statuses' => OrderStatusExport::class,
+            'documents' => OrderDocumentExport::class,
+            default => ShipmentExport::class,
+        };
     }
 
     private function connectionFor(array $scope, string $action): ?string
@@ -165,6 +206,9 @@ class ShipmentRepository
             'createdAt' => $shipment->createdAt, 'confirmedAt' => $shipment->confirmedAt];
         if ($shipment instanceof OrderStatusExport) {
             $entry += ['action' => $shipment->action, 'sourceStatus' => (float) $shipment->sourceStatus];
+        }
+        if ($shipment instanceof OrderDocumentExport) {
+            $entry += ['documentId' => $shipment->documentId, 'documentType' => $shipment->documentType];
         }
 
         return $entry;

@@ -7,6 +7,7 @@ import { syncLateOrderPayment, syncOrderCaptures } from './order-payment.mjs';
 import { prepareOrderRefunds } from './order-refund.mjs';
 import { applyOrderShipment } from './order-shipment.mjs';
 import { applyOrderStatus } from './order-status.mjs';
+import { applyOrderDocument } from './order-document.mjs';
 import { feedbackPage } from './order-feedback-source.mjs';
 import { plentyAccessToken } from './plenty-session.mjs';
 import { ShopwareAdmin, shopwareOrigin, shopwareAccessToken, assertShopwareInstallation } from './shopware.mjs';
@@ -40,10 +41,13 @@ try {
         const headers = { Accept: 'application/json', Authorization: 'Bearer ' + token };
         if (body !== undefined) headers['Content-Type'] = 'application/json';
         const response = await fetch(new URL('/rest/' + path, origin), {
-            headers, redirect: 'error', signal: AbortSignal.timeout(20000),
+            headers, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20000),
             ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }),
         });
-        if (!response.ok) throw new Error('plenty_http_' + response.status);
+        if (!response.ok) {
+            const failure = path.endsWith('/content') ? (await response.json().catch(() => null))?.error : null;
+            throw new Error(/^document_[a-z_]{1,60}$/.test(failure ?? '') ? failure : 'plenty_http_' + response.status);
+        }
         return response.json();
     };
 
@@ -194,6 +198,8 @@ try {
                 process: applyOrderStatus, confirmationError: 'order_status_confirmation_mismatch' },
             { queue: 'shipments', kind: 'shipment', enabled: config.exportShipments === true,
                 process: applyOrderShipment, confirmationError: 'shipment_confirmation_mismatch' },
+            { queue: 'order-documents', kind: 'document', enabled: config.orderDocumentExports?.length > 0,
+                process: applyOrderDocument, confirmationError: 'document_confirmation_mismatch' },
         ];
         for (const mode of feedback.filter(row => row.enabled)) {
             let feedbackCursor = null;

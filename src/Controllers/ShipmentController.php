@@ -40,7 +40,7 @@ class ShipmentController extends Controller
             return $response->json(['error' => 'shipment_request_invalid'], 422);
         }
 
-        return $response->json($this->shipments->pending($connectionKey, $channel, $after, $statuses));
+        return $response->json($this->shipments->pending($connectionKey, $channel, $after, $statuses ? 'statuses' : 'shipments'));
     }
 
     public function queue(string $connectionKey, Request $request, Response $response)
@@ -93,7 +93,7 @@ class ShipmentController extends Controller
             return $response->json(['error' => 'shipment_request_invalid'], 422);
         }
         try {
-            return $response->json($this->shipments->confirm($connectionKey, $id, $body['revision'], $statuses));
+            return $response->json($this->shipments->confirm($connectionKey, $id, $body['revision'], $statuses ? 'statuses' : 'shipments'));
         } catch (RuntimeException $exception) {
             return $this->conflict($exception, $response);
         }

@@ -88,6 +88,14 @@
             <datalist id="order-status-reference"></datalist>
             <p id="order-status-reference-notice" role="status" hidden></p>
           </details>
+          <details id="order-document-exports">
+            <summary>Belege an Shopware übertragen</summary>
+            <p>Der Bestelljob hängt vorhandene PlentyONE-PDFs an die zugehörigen Bestellungen. Stornobelege benötigen die zugehörige, bereits übertragene Rechnung.</p>
+            <label><input name="orderDocumentExports" value="invoice" type="checkbox"> Rechnungen</label>
+            <label><input name="orderDocumentExports" value="delivery_note" type="checkbox"> Lieferscheine</label>
+            <label><input name="orderDocumentExports" value="credit_note" type="checkbox"> Gutschriften</label>
+            <label><input name="orderDocumentExports" value="reversal_document" type="checkbox"> Stornobelege</label>
+          </details>
           <details>
             <summary>Verkaufskanäle und Zuordnungen</summary>
             <label>Anzeigen<select id="mapping-kind">
@@ -248,6 +256,18 @@
           <div class="actions">
             <button type="submit">Für den nächsten Bestelllauf vormerken</button>
             <p id="shipment-status" role="status"></p>
+          </div>
+        </form>
+        <form id="document-queue" hidden>
+          <h3>Beleg für Shopware vormerken</h3>
+          <div class="fields">
+            <label>PlentyONE-Auftrags-ID<input name="sourceOrderId" type="number" min="1" max="2147483647" step="1" required></label>
+            <label>PlentyONE-Dokument-ID<input name="documentId" type="number" min="1" max="2147483647" step="1" required></label>
+            <label>Belegtyp<select name="documentType" required></select></label>
+          </div>
+          <div class="actions">
+            <button type="submit">Für den nächsten Bestelllauf vormerken</button>
+            <p id="document-queue-status" role="status"></p>
           </div>
         </form>
       </section>

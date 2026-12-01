@@ -61,6 +61,14 @@ class ConnectorRouteServiceProvider extends RouteServiceProvider
                     ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}');
                 $router->post($base . '/connections/{connectionKey}/order-status-updates/{statusId}/confirm', 'ShipmentController@confirmStatus')
                     ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}')->where('statusId', '[0-9a-f]{64}');
+                $router->get($base . '/connections/{connectionKey}/order-documents', 'OrderDocumentController@list')
+                    ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}');
+                $router->post($base . '/connections/{connectionKey}/order-documents', 'OrderDocumentController@enqueue')
+                    ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}');
+                $router->get($base . '/connections/{connectionKey}/order-documents/{jobId}/content', 'OrderDocumentController@content')
+                    ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}')->where('jobId', '[0-9a-f]{64}');
+                $router->post($base . '/connections/{connectionKey}/order-documents/{jobId}/confirm', 'OrderDocumentController@confirm')
+                    ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}')->where('jobId', '[0-9a-f]{64}');
                 $router->post($base . '/connections/{connectionKey}/automation/{action}', 'AutomationController@update')
                     ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}')->where('action', 'settings|start|claim|renew|finish');
                 $router->get($base . '/connections/{connectionKey}/state', 'SetupController@connectionState')

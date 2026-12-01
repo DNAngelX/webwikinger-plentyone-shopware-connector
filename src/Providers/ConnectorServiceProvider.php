@@ -29,6 +29,10 @@ class ConnectorServiceProvider extends ServiceProvider
             'cancelOrder' => ['de' => 'Shopware-Bestellung stornieren', 'en' => 'Cancel Shopware order'],
             'cancelDelivery' => ['de' => 'Shopware-Lieferung stornieren', 'en' => 'Cancel Shopware delivery'],
             'returnDelivery' => ['de' => 'Shopware-Lieferung als retourniert melden', 'en' => 'Mark Shopware delivery returned'],
+            'invoice' => ['de' => 'Rechnungs-PDF an Shopware übertragen', 'en' => 'Copy invoice PDF to Shopware'],
+            'deliveryNote' => ['de' => 'Lieferschein-PDF an Shopware übertragen', 'en' => 'Copy delivery note PDF to Shopware'],
+            'creditNote' => ['de' => 'Gutschrift-PDF an Shopware übertragen', 'en' => 'Copy credit note PDF to Shopware'],
+            'reversalDocument' => ['de' => 'Stornobeleg-PDF an Shopware übertragen', 'en' => 'Copy cancellation invoice PDF to Shopware'],
         ];
         foreach ($actions as $method => $labels) {
             $procedures->registerProcedure('WebwikingerShopware', ProcedureEntry::EVENT_TYPE_ORDER, $labels, ShipmentProcedure::class . '@' . $method);

@@ -9,6 +9,7 @@ use WebwikingerShopware\Models\AutomationState;
 use WebwikingerShopware\Models\CatalogueIssue;
 use WebwikingerShopware\Models\CatalogueIssueReceipt;
 use WebwikingerShopware\Models\CatalogueRetry;
+use WebwikingerShopware\Models\OrderDocumentExport;
 use WebwikingerShopware\Models\OrderStatusExport;
 use WebwikingerShopware\Models\SetupDraft;
 use WebwikingerShopware\Models\ShipmentExport;
@@ -19,7 +20,8 @@ final class CleanupSelection
     public const GROUPS = [
         'catalogueErrors' => ['catalogueIssues' => CatalogueIssue::class, 'catalogueReceipts' => CatalogueIssueReceipt::class],
         'configuration' => ['drafts' => SetupDraft::class, 'automation' => AutomationState::class],
-        'retryQueue' => ['retries' => CatalogueRetry::class, 'shipments' => ShipmentExport::class, 'orderStatuses' => OrderStatusExport::class],
+        'retryQueue' => ['retries' => CatalogueRetry::class, 'shipments' => ShipmentExport::class,
+            'orderStatuses' => OrderStatusExport::class, 'orderDocuments' => OrderDocumentExport::class],
         'runHistory' => ['runs' => SyncRun::class],
     ];
 
