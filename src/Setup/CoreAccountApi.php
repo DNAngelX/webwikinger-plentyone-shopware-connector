@@ -55,6 +55,19 @@ class CoreAccountApi
         return $this->get($request, 'tags?with=names&tagLang=de' . ($search === '' ? '' : '&tagName=' . rawurlencode($search)));
     }
 
+    public function dynamicProperties(Request $request, int $page, string $search): array
+    {
+        return $this->get($request, 'v2/properties?type=item&cast=in:int,float,string,text&with=names&itemsPerPage=50&page=' . $page
+            . ($search === '' ? '' : (preg_match('/\A[1-9][0-9]{0,9}\z/', $search) === 1 ? '&id=' : '&name=') . rawurlencode($search)));
+    }
+
+    public function variationPropertyValues(Request $request, array $variationIds, array $propertyIds, int $page): array
+    {
+        return $this->get($request, 'v2/properties/relations?type=item&with=values,property&itemsPerPage=250&page=' . $page
+            . '&targetId=' . rawurlencode('in:' . implode(',', $variationIds))
+            . '&propertyId=' . rawurlencode('in:' . implode(',', $propertyIds)));
+    }
+
     private function get(Request $request, string $path): array
     {
         $authorization = $request->header('Authorization');

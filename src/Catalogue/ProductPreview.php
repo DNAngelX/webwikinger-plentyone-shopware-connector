@@ -56,14 +56,14 @@ final class ProductPreview
             $issues[] = 'variant_options_required';
         }
 
-        $details = $priceStock === null ? ProductDetails::inspect($row, $references) : ['fields' => [], 'issues' => []];
+        $details = $priceStock === null ? ProductDetails::inspect($row, $references) : ['fields' => [], 'issues' => [], 'unmapped' => []];
 
         return [[
             'variationId' => $id,
             'parentVariationId' => $parent,
             'productNumber' => $number,
             'issues' => array_merge($issues, $details['issues']),
-        ], $details['fields']];
+        ] + ($details['unmapped'] === [] ? [] : ['unmappedDynamicProperties' => $details['unmapped']]), $details['fields']];
     }
 
     public static function prepare(array $row, array $taxMappings, string $currencyId, string $sourceKey, array $overrides = [], array $references = []): array
@@ -134,6 +134,7 @@ final class ProductPreview
             if ($id !== null && array_key_exists($id, $overrides) && $overrides[$id] === null) {
                 $entry['excluded'] = true;
                 $entry['issues'] = [];
+                unset($entry['unmappedDynamicProperties']);
                 $entries[$index] = $entry;
                 continue;
             }

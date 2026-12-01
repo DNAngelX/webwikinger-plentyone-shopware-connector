@@ -18,6 +18,7 @@ require __DIR__ . '/../src/Media/ImageWork.php';
 require __DIR__ . '/../src/Catalogue/ProductPreview.php';
 require __DIR__ . '/../src/Catalogue/ProductDetails.php';
 require __DIR__ . '/../src/Catalogue/ProductLinks.php';
+require __DIR__ . '/../src/Catalogue/PropertyValues.php';
 require __DIR__ . '/../src/Catalogue/IssueInput.php';
 require __DIR__ . '/../src/Catalogue/RetryInput.php';
 require __DIR__ . '/../src/Jobs/AutomationInput.php';
@@ -183,6 +184,38 @@ same(['product_reference_unmapped:category', 'product_field_invalid:plentyTagIds
     'One unmapped or malformed element cannot trim a partially configured association group');
 same([], ProductPreview::check($extendedLinks, $taxes, ['stocks' => true, 'prices' => false])['issues'],
     'Stock runs do not depend on category, property or tag mappings');
+$freeRules = [
+    ['propertyId' => 78, 'values' => [['value' => ' Steel ', 'shopwareId' => $manufacturerId]]],
+    ['propertyId' => 74, 'shopwareGroupId' => $unitId],
+];
+$freeDraft = SetupConfiguration::normalize($draft + ['dynamicProperties' => $freeRules]);
+same($normalized, SetupConfiguration::normalize($draft + ['dynamicProperties' => []]), 'An empty dynamic property section preserves the old revision');
+same($freeDraft, SetupConfiguration::normalize($freeDraft), 'Dynamic property rules survive a draft round trip');
+same($freeDraft, SetupConfiguration::normalize($draft + ['dynamicProperties' => array_reverse($freeRules)]), 'Dynamic property rules are canonical');
+rejected(fn () => SetupConfiguration::normalize($draft + ['dynamicProperties' => [$freeRules[0], $freeRules[0]]]), 'dynamicProperties');
+$freeReferences = $links + ['dynamicPropertyRules' => [
+    78 => ['language' => 'de', 'valuesByName' => ['Steel' => $manufacturerId], 'shopwareGroupId' => null],
+    74 => ['language' => 'de', 'valuesByName' => [], 'shopwareGroupId' => $unitId],
+]];
+$freeRow = $variant + ['_dynamicPropertyRows' => [
+    ['propertyId' => 78, 'property' => ['cast' => 'text'], 'value' => null, 'values' => [
+        ['lang' => 'en', 'value' => 'Steel EN'], ['lang' => 'de', 'value' => ' Steel '],
+    ]],
+    ['propertyId' => 74, 'property' => ['cast' => 'float'], 'value' => 0],
+]];
+same(['product_property_selection_scope_required'], ProductPreview::check($freeRow, $taxes, null, $freeReferences)['issues'],
+    'Dynamic options require an explicit complete property scope');
+$freeRow['plentyPropertySelectionIds'] = '[3]';
+$freePreview = ProductPreview::batch([$freeRow], $taxes, $currency, '1:demo', [], null, $freeReferences);
+same([$links['propertyOption'][3], $manufacturerId], $freePreview['products'][0]['catalogueAssociations']['propertyOption'],
+    'Merge explicit free-value mappings with native selection mappings');
+same([['shopwareGroupId' => $unitId, 'value' => '0']], $freePreview['products'][0]['dynamicPropertyOptions'],
+    'Preserve numeric zero as a valid automatic Shopware option');
+$freeRow['_dynamicPropertyRows'][0]['values'][1]['value'] = 'Wood';
+$freePreview = ProductPreview::batch([$freeRow], $taxes, $currency, '1:demo', [], null, $freeReferences);
+same([], $freePreview['products'], 'Block product writes on unmapped free values');
+same(['product_dynamic_property_unmapped:78'], $freePreview['entries'][0]['issues'], 'Name the property with an unmapped value');
+same([['propertyId' => 78, 'value' => 'Wood']], $freePreview['entries'][0]['unmappedDynamicProperties'], 'Show the exact unmapped value in the preview');
 $child = array_replace($variant, ['variationId' => '91', 'parentVariationId' => '90', 'productNumber' => 'WW-91']);
 same(['variant_options_required'], ProductPreview::check($child, $taxes)['issues'], 'Reject variant without target options');
 $child['optionIds'] = [str_repeat('b', 32)];

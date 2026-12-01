@@ -47,7 +47,7 @@ class SetupController extends Controller
             'operations' => ['setup.preview', 'setup.draft.list', 'setup.draft.get', 'setup.draft.save',
                 'catalogue.template', 'catalogue.preview', 'run.report', 'run.list', 'reference.list',
                 'connection.state', 'connection.change', 'catalogue.issues', 'catalogue.retry', 'automation.schedule',
-                'connection.domain', 'connection.cleanup', 'catalogue.product-details', 'catalogue.product-associations'],
+                'connection.domain', 'connection.cleanup', 'catalogue.product-details', 'catalogue.product-associations', 'catalogue.dynamic-properties'],
         ]);
     }
 
@@ -179,7 +179,7 @@ class SetupController extends Controller
         }
         $requestedPage = $request->get('page');
         $job = $request->get('job', 'catalogue');
-        if (!in_array($job, ['catalogue', 'price-stock'], true)) {
+        if (!in_array($job, ['catalogue', 'price-stock', 'images'], true)) {
             return $response->json(['error' => 'invalid_catalogue_job'], 422);
         }
         if ($job === 'price-stock' && $draft->configuration['jobs']['prices']) {
@@ -204,11 +204,12 @@ class SetupController extends Controller
                     throw new InvalidArgumentException('retry_variations_invalid');
                 }
 
-                return $response->json($catalogues->targeted($draft->configuration, $currencyId, $sourceKey,
-                    $job === 'price-stock', RetryInput::variationIds($variationList)));
+                return $response->json($catalogues->targeted($request, $draft->configuration, $currencyId, $sourceKey,
+                    $job === 'price-stock', RetryInput::variationIds($variationList), $job === 'images'));
             }
 
-            return $response->json($catalogues->preview($draft->configuration, $currencyId, $sourceKey, $page, $job === 'price-stock'));
+            return $response->json($catalogues->preview($request, $draft->configuration, $currencyId, $sourceKey, $page,
+                $job === 'price-stock', $job === 'images'));
         } catch (InvalidArgumentException $exception) {
             return $response->json(['error' => $exception->getMessage()], 422);
         } catch (Throwable $exception) {

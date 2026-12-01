@@ -10,6 +10,7 @@ const referenceEntities = new Map([
     ['currency', 'currency'], ['language', 'language'], ['rule', 'rule'],
     ['manufacturer', 'product-manufacturer'], ['deliveryTime', 'delivery-time'], ['unit', 'unit'],
     ['category', 'category'], ['propertyOption', 'property-group-option'], ['tag', 'tag'],
+    ['propertyGroup', 'property-group'],
 ]);
 export const referenceKinds = [...referenceEntities.keys()];
 const catalogueAssociationKinds = ['category', 'propertyOption', 'tag'];
@@ -356,6 +357,43 @@ export class ShopwareAdmin {
             throw new Error('catalogue_association_write_unconfirmed');
         }
         return result.groups;
+    }
+
+    async resolvePropertyOption({ shopwareGroupId, value }) {
+        if (!shopwareId.test(shopwareGroupId ?? '') || typeof value !== 'string' || value.trim() !== value
+            || value === '' || Buffer.byteLength(value) > 255) {
+            throw new Error('dynamic_property_option_invalid');
+        }
+        const id = this.#id('property-option', shopwareGroupId, value);
+        const path = '/api/property-group-option/' + id;
+        const matchesOption = row => {
+            const option = row?.attributes ?? row;
+            return option?.groupId === shopwareGroupId && (option.name ?? option.translated?.name) === value;
+        };
+        const known = await this.#request(path, { allowNotFound: true });
+        if (known) {
+            if (known.data?.id !== id || !matchesOption(known.data)) throw new Error('dynamic_property_option_conflict');
+            return id;
+        }
+        const found = await this.#request('/api/search/property-group-option', { method: 'POST', data: {
+            limit: 2, 'total-count-mode': 1,
+            filter: [{ type: 'equals', field: 'groupId', value: shopwareGroupId }, { type: 'equals', field: 'name', value }],
+        } });
+        if (!Array.isArray(found?.data)) throw new Error('dynamic_property_option_unavailable');
+        if (found.data.length > 0) {
+            const [existing] = found.data;
+            if (found.data.length !== 1 || Number(found.total ?? found.meta?.total ?? 1) !== 1
+                || !shopwareId.test(existing?.id ?? '') || !matchesOption(existing)) {
+                throw new Error('dynamic_property_option_ambiguous');
+            }
+            return existing.id;
+        }
+        await this.#upsert('property_group_option', { id, groupId: shopwareGroupId, name: value });
+        const created = await this.#request(path);
+        if (created?.data?.id !== id || !matchesOption(created.data)) {
+            throw new Error('dynamic_property_option_write_unconfirmed');
+        }
+        return id;
     }
 
     async updatePriceStock({ id, productNumber, stock, price }) {

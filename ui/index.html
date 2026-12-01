@@ -81,10 +81,17 @@
             </div>
             <p id="mapping-status" role="status">Für diesen Typ sind keine Zuordnungen hinterlegt.</p>
           </details>
+          <details id="dynamic-properties">
+            <summary>Dynamische Eigenschaften</summary>
+            <p>Ordne freie Text- und Zahlenwerte aus PlentyONE vorhandenen Shopware-Optionen zu. Mit einer Shopware-Gruppen-ID werden fehlende Optionen in dieser Gruppe automatisch angelegt.</p>
+            <p>Belege im Katalog das Feld „Eigenschaftsauswahl-IDs“. Wenn du keine festen Auswahlen überträgst, hinterlege den Eigenen Wert <code>[]</code>.</p>
+            <div id="dynamic-property-rules"></div>
+            <div class="actions reference-actions"><button type="button" id="add-dynamic-property">Eigenschaft hinzufügen</button></div>
+          </details>
           <details id="reference">
             <summary>PlentyONE-Stammdaten nachschlagen</summary>
             <div class="fields">
-              <label>Datentyp<select id="reference-kind"><option value="client">Mandanten</option><option value="referrer">Auftragsherkünfte</option><option value="payment">Zahlungsarten</option><option value="shipping">Versandprofile</option><option value="customerGroup">Kundenklassen</option><option value="price">Verkaufspreise</option><option value="manufacturer">Hersteller</option><option value="deliveryTime">Verfügbarkeiten</option><option value="unit">Maßeinheiten</option><option value="category">Kategorien</option><option value="propertyOption">Eigenschaftsauswahlen</option><option value="tag">Tags</option></select></label>
+              <label>Datentyp<select id="reference-kind"><option value="client">Mandanten</option><option value="referrer">Auftragsherkünfte</option><option value="payment">Zahlungsarten</option><option value="shipping">Versandprofile</option><option value="customerGroup">Kundenklassen</option><option value="price">Verkaufspreise</option><option value="manufacturer">Hersteller</option><option value="deliveryTime">Verfügbarkeiten</option><option value="unit">Maßeinheiten</option><option value="category">Kategorien</option><option value="propertyOption">Eigenschaftsauswahlen</option><option value="dynamicProperty">Eigenschaften mit Freiwerten</option><option value="tag">Tags</option></select></label>
               <label id="reference-search-label"><span id="reference-search-title">Name oder ID</span><input type="search" id="reference-search" maxlength="100"></label>
             </div>
             <div class="actions reference-actions">

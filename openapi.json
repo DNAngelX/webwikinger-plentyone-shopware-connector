@@ -320,7 +320,7 @@
                     "items": {
                       "type": "object",
                       "properties": {
-                        "kind": {"enum": ["salesChannel", "payment", "shipping", "tax", "mediaFolder", "customerGroup", "currency", "product", "manufacturer", "deliveryTime", "unit", "category", "propertyOption", "tag"]},
+                        "kind": {"enum": ["salesChannel", "payment", "shipping", "tax", "mediaFolder", "customerGroup", "currency", "product", "manufacturer", "deliveryTime", "unit", "category", "propertyOption", "propertyGroup", "tag"]},
                         "id": {"type": "string", "pattern": "^[a-f0-9]{32}$"}
                       },
                       "required": ["kind", "id"]
@@ -1051,7 +1051,7 @@
         "operationId": "listReferenceData",
         "summary": "List PlentyONE reference data used during setup",
         "parameters": [
-          { "name": "kind", "in": "path", "required": true, "schema": { "enum": ["client", "referrer", "payment", "shipping", "customerGroup", "price", "manufacturer", "deliveryTime", "unit", "category", "propertyOption", "tag"] } },
+          { "name": "kind", "in": "path", "required": true, "schema": { "enum": ["client", "referrer", "payment", "shipping", "customerGroup", "price", "manufacturer", "deliveryTime", "unit", "category", "propertyOption", "dynamicProperty", "tag"] } },
           { "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 10000, "default": 1 } },
           { "name": "search", "in": "query", "description": "Filter by ID or label. Sales prices use pagination.", "schema": { "type": "string", "maxLength": 100 } }
         ],
@@ -1402,8 +1402,8 @@
           {
             "name": "job",
             "in": "query",
-            "schema": { "enum": ["catalogue", "price-stock"], "default": "catalogue" },
-            "description": "Select the full catalogue or the enabled stock and base-price fields."
+            "schema": { "enum": ["catalogue", "price-stock", "images"], "default": "catalogue" },
+            "description": "Select the full catalogue, the enabled stock and base-price fields, or image planning without dynamic property reads."
           },
           {
             "name": "variationIds",
@@ -1458,6 +1458,10 @@
                           },
                           "shopwareProductId": { "type": "string", "pattern": "^[a-f0-9]{32}$" },
                           "excluded": { "type": "boolean" },
+                          "unmappedDynamicProperties": {"type": "array", "items": {
+                            "type": "object", "required": ["propertyId", "value"],
+                            "properties": {"propertyId": {"type": "integer", "minimum": 1}, "value": {"type": "string"}}
+                          }},
                           "issues": {
                             "type": "array",
                             "items": {
@@ -1490,6 +1494,14 @@
                               "tag": {"$ref": "#/components/schemas/ShopwareAssociationIds"}
                             },
                             "additionalProperties": false
+                          },
+                          "dynamicPropertyOptions": {"type": "array", "maxItems": 100, "items": {
+                            "type": "object", "required": ["shopwareGroupId", "value"],
+                            "properties": {
+                              "shopwareGroupId": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+                              "value": {"type": "string", "minLength": 1, "maxLength": 255}
+                            }
+                          }
                           }
                         }
                       }
@@ -1601,7 +1613,7 @@
             "items": {
               "type": "object",
               "properties": {
-                "kind": {"enum": ["salesChannel", "payment", "shipping", "tax", "mediaFolder", "customerGroup", "currency", "product", "manufacturer", "deliveryTime", "unit", "category", "propertyOption", "tag"]},
+                "kind": {"enum": ["salesChannel", "payment", "shipping", "tax", "mediaFolder", "customerGroup", "currency", "product", "manufacturer", "deliveryTime", "unit", "category", "propertyOption", "propertyGroup", "tag"]},
                 "id": {"type": "string", "pattern": "^[a-f0-9]{32}$"}
               },
               "required": ["kind", "id"]
@@ -1936,6 +1948,25 @@
               "tag": {"type": "array", "maxItems": 250, "items": {"$ref": "#/components/schemas/ProductReferenceMapping"}}
             },
             "additionalProperties": false
+          },
+          "dynamicProperties": {
+            "type": "array", "maxItems": 100,
+            "description": "Rules for free-value product properties. The catalogue must explicitly map plentyPropertySelectionIds. Up to 1000 manual values across the connection.",
+            "items": {
+              "type": "object", "additionalProperties": false, "required": ["propertyId"],
+              "properties": {
+                "propertyId": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+                "language": {"type": "string", "pattern": "^[a-z]{2}$", "default": "de"},
+                "shopwareGroupId": {"type": ["string", "null"], "pattern": "^[a-f0-9]{32}$", "description": "Existing Shopware group for matching or creating options after manual mappings."},
+                "values": {"type": "array", "maxItems": 1000, "items": {
+                  "type": "object", "additionalProperties": false, "required": ["value", "shopwareId"],
+                  "properties": {
+                    "value": {"type": "string", "minLength": 1, "maxLength": 255},
+                    "shopwareId": {"type": "string", "pattern": "^[a-f0-9]{32}$"}
+                  }
+                }}
+              }
+            }
           },
           "orderImport": {
             "type": "object",

@@ -35,3 +35,53 @@ try {
 }
 
 console.log('Catalogue association requests preserve explicit clearing and check the confirmed product, scope and groups.');
+
+const groupId = 'd'.repeat(32);
+const manualId = 'e'.repeat(32);
+const lookup = { shopwareGroupId: groupId, value: 'Brushed steel' };
+const option = id => ({ id, attributes: { groupId, name: lookup.value } });
+let persisted;
+let writes = 0;
+let search = [];
+globalThis.fetch = async (target, options) => {
+    if (target === origin + '/api/search/property-group-option') {
+        assert.deepEqual(JSON.parse(options.body).filter, [
+            { type: 'equals', field: 'groupId', value: groupId }, { type: 'equals', field: 'name', value: lookup.value },
+        ]);
+        return Response.json({ data: search });
+    }
+    if (target === origin + '/api/_action/sync') {
+        const { entity, payload } = JSON.parse(options.body).webwikinger;
+        assert.equal(entity, 'property_group_option');
+        assert.equal(payload[0].groupId, groupId);
+        assert.equal(payload[0].name, lookup.value);
+        persisted = option(payload[0].id);
+        writes++;
+        return new Response(null, { status: 204 });
+    }
+    assert.match(target, /\/api\/property-group-option\/[a-f0-9]{32}$/);
+    if (!persisted) return new Response(null, { status: 404 });
+    assert.ok(target.endsWith(persisted.id));
+    return Response.json({ data: persisted });
+};
+
+try {
+    search = [option(manualId)];
+    assert.equal(await admin.resolvePropertyOption(lookup), manualId);
+    assert.equal(writes, 0);
+    search = [option(manualId), option('f'.repeat(32))];
+    await assert.rejects(admin.resolvePropertyOption(lookup), /dynamic_property_option_ambiguous/);
+    assert.equal(writes, 0);
+    search = [];
+    const newId = await admin.resolvePropertyOption(lookup);
+    assert.notEqual(newId, manualId);
+    assert.equal(await admin.resolvePropertyOption(lookup), newId);
+    assert.equal(writes, 1);
+    persisted.attributes.name = 'Changed by an administrator';
+    await assert.rejects(admin.resolvePropertyOption(lookup), /dynamic_property_option_conflict/);
+    assert.equal(writes, 1);
+} finally {
+    globalThis.fetch = originalFetch;
+}
+
+console.log('Dynamic property lookup reuses unique options, reports conflicts, and creates a stable option once.');

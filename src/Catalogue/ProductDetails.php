@@ -146,11 +146,30 @@ final class ProductDetails
         }
         $links = ProductLinks::inspect($row, $references);
         $issues = array_merge($issues, $links['issues']);
+        $unmapped = [];
+        if (array_key_exists('_dynamicPropertyRows', $row)) {
+            if (!array_key_exists('propertyOption', $links['groups'])) {
+                $issues[] = 'product_property_selection_scope_required';
+            } else {
+                $dynamic = PropertyValues::inspect($row['_dynamicPropertyRows'], $references['dynamicPropertyRules']);
+                $unmapped = $dynamic['unmapped'];
+                $issues = array_merge($issues, $dynamic['issues']);
+                $options = array_values(array_unique(array_merge($links['groups']['propertyOption'], $dynamic['optionIds'])));
+                sort($options, SORT_STRING);
+                $links['groups']['propertyOption'] = $options;
+                if ($dynamic['create'] !== []) {
+                    $fields['dynamicPropertyOptions'] = $dynamic['create'];
+                }
+                if (count($options) + count($dynamic['create']) > 100) {
+                    $issues[] = 'product_dynamic_property_limit';
+                }
+            }
+        }
         if ($links['groups'] !== []) {
             $fields['catalogueAssociations'] = $links['groups'];
         }
 
-        return ['fields' => $fields, 'issues' => $issues];
+        return ['fields' => $fields, 'issues' => $issues, 'unmapped' => $unmapped];
     }
 
     private static function blank($value): bool

@@ -168,6 +168,7 @@ try {
         throw new Error('price_currency_required');
     }
     if (priceStock) query.set('job', 'price-stock');
+    if (imagesOnly && draft.configuration.dynamicProperties?.length) query.set('job', 'images');
     if (targeted) query.set('variationIds', variationIds.join(','));
     if (page !== null) query.set('page', String(page));
     const preview = await request(api + 'setup/drafts/' + revision + '/catalogue-preview?' + query);
@@ -241,6 +242,7 @@ try {
         const associationScope = createHash('sha256')
             .update(JSON.stringify([new URL(plentyBase).origin, draft.configuration.connectionKey])).digest('hex');
         const mappedIds = new Set([...overrides.values()].filter(Boolean));
+        const propertyOptions = new Map();
         const products = new Map(preview.products.map(product => [product.id, product]));
         const targets = new Set([...products.keys(), ...plans.keys()]);
         let shopwarePromise;
@@ -272,11 +274,27 @@ try {
                     await shopware.confirmImageProduct(id, productNumber);
                     summary.confirmed.push({ id, productNumber });
                 } else {
-                    const { catalogueAssociations, ...shopwareProduct } = product;
+                    const { catalogueAssociations, dynamicPropertyOptions, ...shopwareProduct } = product;
+                    if (dynamicPropertyOptions !== undefined && (!Array.isArray(dynamicPropertyOptions)
+                        || dynamicPropertyOptions.length > 100 || !Array.isArray(catalogueAssociations?.propertyOption))) {
+                        throw new Error('dynamic_property_plan_invalid');
+                    }
                     const saved = await shopware.upsertProduct(shopwareProduct, {
                         existingOnly: mappedIds.has(product.id), changeParentOptions: !mappedIds.has(product.parentId),
                     });
                     if (catalogueAssociations !== undefined) {
+                        if (dynamicPropertyOptions?.length) {
+                            const options = new Set(catalogueAssociations.propertyOption);
+                            for (const option of dynamicPropertyOptions) {
+                                const key = JSON.stringify([option?.shopwareGroupId, option?.value]);
+                                if (!propertyOptions.has(key)) {
+                                    await beforeWrite();
+                                    propertyOptions.set(key, await shopware.resolvePropertyOption(option));
+                                }
+                                options.add(propertyOptions.get(key));
+                            }
+                            catalogueAssociations.propertyOption = [...options];
+                        }
                         await beforeWrite();
                         await shopware.syncCatalogueAssociations(saved, associationScope, catalogueAssociations);
                     }

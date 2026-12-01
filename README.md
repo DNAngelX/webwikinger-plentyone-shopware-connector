@@ -222,6 +222,16 @@ another connector scope is reported before changing any of the requested groups.
 The Shopware companion stores ownership in its own database so a repeat run or
 a hostname change on the same installation can use the existing records.
 
+The connection also accepts `dynamicProperties` for free-text and numeric
+variation properties. Look up their PlentyONE property IDs under the reference
+data, then set the source language and map each exact value to a Shopware option.
+With an existing Shopware group ID, the relay can also reuse or create a named
+option in that group. Explicit mappings take priority. The preview identifies
+missing mappings by property ID and value. Map `plentyPropertySelectionIds`
+for these catalogues, using the literal `[]` when there are no fixed selections.
+This declares the scope of connector-owned property links. The relay retains
+links managed in Shopware and does not create property groups or translate options.
+
 For native PlentyONE automation, get the ID and available group keys from
 `/catalogue/template`. Send the ID as `template` with `name` and `active: false` to
 `POST /rest/catalogs/catalogs`. Read the new catalogue's `/content`, add the

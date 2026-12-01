@@ -68,7 +68,7 @@ final class DomainChange
         foreach ($missing as $entry) {
             $kind = $entry['kind'] ?? null;
             if (!in_array($kind, ['salesChannel', 'payment', 'shipping', 'tax', 'mediaFolder', 'customerGroup',
-                'currency', 'product', 'manufacturer', 'deliveryTime', 'unit', 'category', 'propertyOption', 'tag'], true)) {
+                'currency', 'product', 'manufacturer', 'deliveryTime', 'unit', 'category', 'propertyOption', 'propertyGroup', 'tag'], true)) {
                 throw new InvalidArgumentException('domain_observation_invalid');
             }
             $id = self::identifier($entry['id'] ?? null);

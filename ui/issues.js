@@ -111,6 +111,12 @@ function issueExplanation(code) {
     if (Object.hasOwn(catalogueIssueLabels, code)) return catalogueIssueLabels[code] + ' ' + issueActions[code];
     const productDetails = productDetailIssue(code);
     if (productDetails) return productDetails;
+    if (code === 'dynamic_property_option_ambiguous' || code === 'dynamic_property_option_conflict') {
+        return 'Ein Eigenschaftswert ist in der Shopware-Gruppe nicht eindeutig. Wähle die gewünschte Option in der Wertzuordnung.';
+    }
+    if (code === 'dynamic_property_option_write_unconfirmed') {
+        return 'Shopware hat die automatische Eigenschaftsoption nicht bestätigt. Prüfe die Zielgruppe und starte den Lauf erneut.';
+    }
     const association = /:(catalogue_association_target_missing|catalogue_association_scope_conflict):(category|propertyOption|tag)$/.exec(code);
     if (association) {
         const label = productReferenceLabels[association[2]];

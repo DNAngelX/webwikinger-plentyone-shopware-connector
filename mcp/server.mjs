@@ -17,6 +17,7 @@ const server = new McpServer({ name: "webwikinger-plentyone-shopware", version: 
 const key = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/);
 const mapping = z.strictObject({ plentyId: key, shopwareId: key });
 const mappingList = z.array(mapping).max(250).optional();
+const shopwareId = z.string().regex(/^[a-f0-9]{32}$/);
 const issueId = z.string().regex(/^[a-f0-9]{64}$/);
 const issueFilters = z.strictObject({
     job: z.enum(['catalogue', 'price-stock', 'images']).optional(),
@@ -50,6 +51,12 @@ const configuration = z.strictObject({
         variationId: z.number().int().positive(),
         shopwareId: z.string().regex(/^[a-f0-9]{32}$/).nullable(),
     })).max(250).optional(),
+    dynamicProperties: z.array(z.strictObject({
+        propertyId: z.number().int().min(1).max(2147483647),
+        language: z.string().regex(/^[a-z]{2}$/).optional(),
+        shopwareGroupId: shopwareId.nullable().optional(),
+        values: z.array(z.strictObject({ value: z.string().trim().min(1).max(255), shopwareId })).max(1000).optional(),
+    })).max(100).optional(),
     orderImport: z.strictObject({
         locationId: z.number().int().positive(),
         warehouseId: z.number().int().positive(),
@@ -130,7 +137,7 @@ server.registerTool("catalogue_template", {
 server.registerTool("catalogue_preview", {
     description: "Check the first 25 records or a specific native catalogue page referenced by a setup draft.",
     inputSchema: { revision: z.string().regex(/^[a-f0-9]{64}$/), page: z.number().int().min(1).max(10000).optional(),
-        job: z.enum(['catalogue', 'price-stock']).optional() },
+        job: z.enum(['catalogue', 'price-stock', 'images']).optional() },
     annotations: { readOnlyHint: true },
 }, ({ revision, page, job }) => {
     const query = new URLSearchParams();
@@ -203,9 +210,9 @@ server.registerTool("automation_start", {
 }, ({ connectionKey, ...command }) => call("connections/" + encodeURIComponent(connectionKey) + "/automation/start", command));
 
 server.registerTool("setup_reference_data", {
-    description: "Load PlentyONE clients, origins, payment methods, shipping profiles, customer classes or sales prices for setup.",
+    description: "Load PlentyONE reference data used during setup, including selections and free-value product properties.",
     inputSchema: {
-        kind: z.enum(['client', 'referrer', 'payment', 'shipping', 'customerGroup', 'price', 'manufacturer', 'deliveryTime', 'unit', 'category', 'propertyOption', 'tag']),
+        kind: z.enum(['client', 'referrer', 'payment', 'shipping', 'customerGroup', 'price', 'manufacturer', 'deliveryTime', 'unit', 'category', 'propertyOption', 'dynamicProperty', 'tag']),
         page: z.number().int().min(1).max(10000).optional(),
         search: z.string().max(100).optional(),
     },

@@ -14,6 +14,9 @@ const mappingRows = document.getElementById('mapping-rows');
 const mappingStatus = document.getElementById('mapping-status');
 const addMapping = document.getElementById('add-mapping');
 const removeMappings = document.getElementById('remove-mappings');
+const dynamicPropertyPanel = document.getElementById('dynamic-properties');
+const dynamicPropertyRules = document.getElementById('dynamic-property-rules');
+const addDynamicProperty = document.getElementById('add-dynamic-property');
 const draftList = document.getElementById('drafts');
 const draftState = document.getElementById('drafts-state');
 const paging = document.querySelector('.pagination');
@@ -83,7 +86,13 @@ const productReferenceLabels = { manufacturer: 'Hersteller', deliveryTime: 'Lief
 
 function productDetailIssue(code) {
     if (code === 'product_purchase_range_invalid') return 'Die Höchstbestellmenge liegt unter der Mindestbestellmenge.';
+    if (code === 'product_property_selection_scope_required') {
+        return 'Belege „Eigenschaftsauswahl-IDs“ im Katalog. Verwende [] für eine leere Auswahl.';
+    }
+    if (code === 'product_dynamic_property_limit') return 'Die Kombination aus festen und freien Eigenschaftswerten enthält mehr als 100 Shopware-Optionen.';
     const [reason, field] = code.split(':');
+    if (reason === 'product_dynamic_property_unmapped') return 'Für die PlentyONE-Eigenschaft ' + field + ' fehlt eine Wertzuordnung.';
+    if (reason === 'product_dynamic_property_value_invalid') return 'Für die PlentyONE-Eigenschaft ' + field + ' fehlt ein gültiger Wert in der gewählten Sprache.';
     if (reason === 'product_field_invalid' && Object.hasOwn(productDetailLabels, field)) {
         return 'Prüfe das Katalogfeld „' + productDetailLabels[field] + '“. Der Wert ist ungültig.';
     }
@@ -129,6 +138,7 @@ let referencePage = 1;
 let referenceQuery = '';
 let stateDraft = null;
 let connectionState = null;
+let dynamicProperties = [];
 
 function showTransportOptions() {
     const usesRelay = transport.value === 'lanRelay';
@@ -263,6 +273,110 @@ removeMappings.addEventListener('click', () => {
     mappingStatus.textContent = selected.filter(Boolean).length + ' Zuordnungen aus dem Entwurf entfernt.';
 });
 
+function dynamicInput(field, labelText, maxLength, object) {
+    const label = document.createElement('label');
+    label.textContent = labelText;
+    const input = document.createElement('input');
+    input.dataset.field = field;
+    input.maxLength = maxLength;
+    input.value = object[field] ?? '';
+    input.spellcheck = false;
+    if (field === 'propertyId') input.inputMode = 'numeric';
+    input.addEventListener('input', () => { object[field] = input.value; });
+    label.append(input);
+    return label;
+}
+
+function dynamicButton(text, action) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = text;
+    button.addEventListener('click', action);
+    return button;
+}
+
+function showDynamicProperties() {
+    dynamicPropertyRules.replaceChildren();
+    for (const [index, rule] of dynamicProperties.entries()) {
+        const group = document.createElement('fieldset');
+        const legend = document.createElement('legend');
+        legend.textContent = 'Eigenschaft ' + (index + 1);
+        const fields = document.createElement('div');
+        fields.className = 'fields';
+        fields.append(dynamicInput('propertyId', 'PlentyONE-Eigenschafts-ID', 10, rule),
+            dynamicInput('language', 'Quellsprache, z. B. de', 2, rule),
+            dynamicInput('shopwareGroupId', 'Shopware-Gruppen-ID für automatische Optionen', 32, rule));
+        group.append(legend, fields);
+        for (const [valueIndex, value] of rule.values.entries()) {
+            const row = document.createElement('div');
+            row.className = 'fields';
+            const remove = dynamicButton('Wertzuordnung entfernen', () => {
+                rule.values.splice(valueIndex, 1);
+                showDynamicProperties();
+                dynamicPropertyRules.children[index].querySelector('[data-field=propertyId]').focus();
+            });
+            row.append(dynamicInput('value', 'Exakter PlentyONE-Wert', 255, value),
+                dynamicInput('shopwareId', 'Shopware-Options-ID', 32, value), remove);
+            group.append(row);
+        }
+        const actions = document.createElement('div');
+        actions.className = 'actions reference-actions';
+        actions.append(dynamicButton('Wert zuordnen', () => {
+            rule.values.push({ value: '', shopwareId: '' });
+            showDynamicProperties();
+            dynamicPropertyRules.children[index].querySelectorAll('[data-field=value]')[rule.values.length - 1].focus();
+        }), dynamicButton('Eigenschaft entfernen', () => {
+            dynamicProperties.splice(index, 1);
+            showDynamicProperties();
+            addDynamicProperty.focus();
+        }));
+        group.append(actions);
+        dynamicPropertyRules.append(group);
+    }
+    addDynamicProperty.disabled = dynamicProperties.length >= 100;
+}
+
+addDynamicProperty.addEventListener('click', () => {
+    dynamicProperties.push({ propertyId: '', language: 'de', shopwareGroupId: '', values: [] });
+    showDynamicProperties();
+    dynamicPropertyRules.lastElementChild.querySelector('[data-field=propertyId]').focus();
+});
+
+function normalizedDynamicProperties() {
+    const id = /^[a-f0-9]{32}$/;
+    const propertyIds = new Set();
+    let valueCount = 0;
+    return dynamicProperties.map((rule, index) => {
+        const invalid = (field, message, valueIndex = 0) => {
+            dynamicPropertyPanel.open = true;
+            dynamicPropertyRules.children[index].querySelectorAll('[data-field=' + field + ']')[valueIndex].focus();
+            throw new Error(message);
+        };
+        const propertyId = Number(rule.propertyId);
+        const language = rule.language.trim().toLowerCase();
+        const shopwareGroupId = rule.shopwareGroupId?.trim() || null;
+        if (!/^[1-9][0-9]*$/.test(String(rule.propertyId)) || propertyId > 2147483647 || propertyIds.has(propertyId)) {
+            invalid('propertyId', 'Gib jede PlentyONE-Eigenschafts-ID einmal als positive ganze Zahl an.');
+        }
+        if (!/^[a-z]{2}$/.test(language)) invalid('language', 'Gib die Quellsprache mit zwei Buchstaben an.');
+        if (shopwareGroupId !== null && !id.test(shopwareGroupId)) invalid('shopwareGroupId', 'Prüfe die Shopware-Gruppen-ID.');
+        propertyIds.add(propertyId);
+        const names = new Set();
+        const values = rule.values.map((row, valueIndex) => {
+            const value = row.value.trim();
+            const shopwareId = row.shopwareId.trim();
+            if (!value || new TextEncoder().encode(value).length > 255 || names.has(value)) {
+                invalid('value', 'Gib jeden PlentyONE-Wert einer Eigenschaft einmal an. Er darf höchstens 255 UTF-8-Bytes umfassen.', valueIndex);
+            }
+            if (!id.test(shopwareId)) invalid('shopwareId', 'Prüfe die Shopware-Options-ID.', valueIndex);
+            if (++valueCount > 1000) invalid('value', 'Pro Verbindung sind bis zu 1.000 Wertzuordnungen möglich.', valueIndex);
+            names.add(value);
+            return { value, shopwareId };
+        });
+        return { propertyId, language, shopwareGroupId, values };
+    });
+}
+
 function configuration() {
     const fields = new FormData(form);
     const orderFields = {
@@ -303,6 +417,7 @@ function configuration() {
         priceCurrencyId: fields.get('priceCurrencyId') || null,
         channelAssignments: channel.map(row => ({ plentyReferrerId: Number(row.plentyId), shopwareSalesChannelId: row.shopwareId })),
         mappings: typedMappings,
+        ...(dynamicProperties.length ? { dynamicProperties: normalizedDynamicProperties() } : {}),
         productOverrides: product.map(row => ({ variationId: Number(row.plentyId), shopwareId: row.shopwareId })),
         ...(hasOrderSettings ? { orderImport: {
             locationId: Number(orderFields.locationId), warehouseId: Number(orderFields.warehouseId),
@@ -449,6 +564,8 @@ async function openDraft(revision) {
             }
         }
         showMappings();
+        dynamicProperties = structuredClone(config.dynamicProperties ?? []);
+        showDynamicProperties();
         showReport(report, 'Entwurf geladen', true);
     } catch (error) {
         draftState.textContent = error.message;
@@ -525,6 +642,15 @@ async function checkCatalogue(job) {
             } else if (entry.issues.length > 0) {
                 issues.textContent = entry.issues.map(key => catalogueIssueLabels[key] ?? productDetailIssue(key)
                     ?? 'Unbekannter Katalogfehler.').join(' ');
+                if (entry.unmappedDynamicProperties?.length) {
+                    const unmapped = document.createElement('ul');
+                    for (const { propertyId, value } of entry.unmappedDynamicProperties) {
+                        const item = document.createElement('li');
+                        item.textContent = propertyId + ' · ' + value;
+                        unmapped.append(item);
+                    }
+                    issues.append(unmapped);
+                }
             } else {
                 issues.textContent = 'Exportdaten vollständig';
                 issues.className = 'catalogue-ok';

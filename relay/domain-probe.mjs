@@ -13,10 +13,13 @@ export async function inspectDomain(source, target, configuration) {
     const targetProof = await target.domainProof(proofKey);
     const missing = [];
     if (sourceInstallation === targetInstallation && sourceProof === targetProof) {
+        const dynamicProperties = configuration.dynamicProperties ?? [];
         const groups = [
             ['salesChannel', configuration.channelAssignments.map(row => row.shopwareSalesChannelId)],
-            ...['payment', 'shipping', 'tax', 'mediaFolder', 'customerGroup', 'manufacturer', 'deliveryTime', 'unit', 'category', 'propertyOption', 'tag'].map(kind =>
+            ...['payment', 'shipping', 'tax', 'mediaFolder', 'customerGroup', 'manufacturer', 'deliveryTime', 'unit', 'category', 'tag'].map(kind =>
                 [kind, (configuration.mappings[kind] ?? []).map(row => row.shopwareId)]),
+            ['propertyOption', [...(configuration.mappings.propertyOption ?? []), ...dynamicProperties.flatMap(rule => rule.values)].map(row => row.shopwareId)],
+            ['propertyGroup', dynamicProperties.map(rule => rule.shopwareGroupId).filter(Boolean)],
             ['currency', configuration.priceCurrencyId ? [configuration.priceCurrencyId] : []],
             ['product', (configuration.productOverrides ?? []).map(row => row.shopwareId).filter(Boolean)],
         ];

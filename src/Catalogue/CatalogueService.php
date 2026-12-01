@@ -9,29 +9,35 @@ use Plenty\Modules\Catalog\Contracts\CatalogExportRepositoryContract;
 use Plenty\Modules\Catalog\Contracts\CatalogExportServiceContract;
 use Plenty\Modules\Catalog\Contracts\CatalogRepositoryContract;
 use Plenty\Modules\Catalog\Contracts\TemplateContainerContract;
+use Plenty\Plugin\Http\Request;
 
 class CatalogueService
 {
     private CatalogRepositoryContract $catalogues;
     private CatalogExportRepositoryContract $exports;
     private TemplateContainerContract $templates;
+    private DynamicPropertySource $dynamicProperties;
 
     public function __construct(
         CatalogRepositoryContract $catalogues,
         CatalogExportRepositoryContract $exports,
-        TemplateContainerContract $templates
+        TemplateContainerContract $templates,
+        DynamicPropertySource $dynamicProperties
     ) {
         $this->catalogues = $catalogues;
         $this->exports = $exports;
         $this->templates = $templates;
+        $this->dynamicProperties = $dynamicProperties;
     }
 
     public function preview(
+        Request $request,
         array $configuration,
         ?string $currencyId = null,
         ?string $sourceKey = null,
         ?int $pageNumber = null,
-        bool $priceStock = false
+        bool $priceStock = false,
+        bool $imagesOnly = false
     ): array
     {
         $id = $configuration['catalogueId'];
@@ -63,6 +69,9 @@ class CatalogueService
 
         $overrides = array_column($configuration['productOverrides'] ?? [], 'shopwareId', 'variationId');
         $references = $this->productReferences($configuration);
+        if (!$priceStock && !$imagesOnly) {
+            $rows = $this->dynamicProperties->enrich($request, $rows, array_keys($references['dynamicPropertyRules']));
+        }
         $result = ['catalogueId' => $id] + ProductPreview::batch($rows, $taxes, $currencyId, $sourceKey, $overrides, $selected, $references);
         if ($selected !== null) {
             $result['job'] = 'price-stock';
@@ -76,7 +85,8 @@ class CatalogueService
         return $result;
     }
 
-    public function targeted(array $configuration, ?string $currencyId, string $sourceKey, bool $priceStock, array $variationIds): array
+    public function targeted(Request $request, array $configuration, ?string $currencyId, string $sourceKey, bool $priceStock,
+        array $variationIds, bool $imagesOnly = false): array
     {
         $id = $configuration['catalogueId'];
         $export = $this->export($id, 250);
@@ -99,6 +109,9 @@ class CatalogueService
             }
             if (!$match) {
                 continue;
+            }
+            if (!$priceStock && !$imagesOnly) {
+                $rows = $this->dynamicProperties->enrich($request, $rows, array_keys($references['dynamicPropertyRules']), $targets);
             }
 
             $batch = ProductPreview::batch($rows, $taxes, $currencyId, $sourceKey, $overrides, $selected, $references);
@@ -176,6 +189,11 @@ class CatalogueService
         $references = [];
         foreach (array_merge(array_column(ProductDetails::REFERENCES, 0), array_values(ProductLinks::SOURCES)) as $kind) {
             $references[$kind] = array_column($configuration['mappings'][$kind] ?? [], 'shopwareId', 'plentyId');
+        }
+        $references['dynamicPropertyRules'] = [];
+        foreach ($configuration['dynamicProperties'] ?? [] as $rule) {
+            $rule['valuesByName'] = array_column($rule['values'], 'shopwareId', 'value');
+            $references['dynamicPropertyRules'][$rule['propertyId']] = $rule;
         }
 
         return $references;

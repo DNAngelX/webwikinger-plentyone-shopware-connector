@@ -15,7 +15,7 @@ final class SetupConfiguration
     public static function normalize(array $input): array
     {
         $allowed = ['connectionKey', 'label', 'shopwareUrl', 'transport', 'plentyClientId', 'catalogueId',
-            'channelAssignments', 'mappings', 'jobs', 'productOverrides', 'orderImport', 'priceCurrencyId'];
+            'channelAssignments', 'mappings', 'jobs', 'productOverrides', 'orderImport', 'priceCurrencyId', 'dynamicProperties'];
         self::assertKeys($input, $allowed);
         $transport = $input['transport'] ?? 'direct';
         if (!in_array($transport, ['direct', 'lanRelay'], true)) {
@@ -36,6 +36,10 @@ final class SetupConfiguration
         $overrides = self::productOverrides($input['productOverrides'] ?? []);
         if ($overrides !== []) {
             $configuration['productOverrides'] = $overrides;
+        }
+        $dynamic = self::dynamicProperties($input['dynamicProperties'] ?? []);
+        if ($dynamic !== []) {
+            $configuration['dynamicProperties'] = $dynamic;
         }
         if (array_key_exists('orderImport', $input)) {
             $configuration['orderImport'] = self::orderImport($input['orderImport']);
@@ -187,6 +191,45 @@ final class SetupConfiguration
         }
 
         return $result;
+    }
+
+    private static function dynamicProperties($value): array
+    {
+        $rules = self::arrayValue($value, 'dynamicProperties');
+        if (count($rules) > 100) {
+            throw new InvalidArgumentException('dynamicProperties');
+        }
+        $result = [];
+        $valueCount = 0;
+        foreach ($rules as $rule) {
+            $rule = self::arrayValue($rule, 'dynamicProperties');
+            self::assertKeys($rule, ['propertyId', 'language', 'shopwareGroupId', 'values']);
+            $id = self::positiveInteger($rule['propertyId'] ?? null, 'dynamicProperties');
+            $language = $rule['language'] ?? 'de';
+            $group = $rule['shopwareGroupId'] ?? null;
+            if ($id > 2147483647 || isset($result[$id]) || !is_string($language) || preg_match('/\A[a-z]{2}\z/', $language) !== 1
+                || ($group !== null && (!is_string($group) || preg_match('/\A[a-f0-9]{32}\z/', $group) !== 1))) {
+                throw new InvalidArgumentException('dynamicProperties');
+            }
+            $mappings = [];
+            foreach (self::arrayValue($rule['values'] ?? [], 'dynamicProperties') as $entry) {
+                $entry = self::arrayValue($entry, 'dynamicProperties');
+                self::assertKeys($entry, ['value', 'shopwareId']);
+                $source = self::text($entry['value'] ?? null, 'dynamicProperties', 255);
+                $target = $entry['shopwareId'] ?? null;
+                if (++$valueCount > 1000 || isset($mappings[$source]) || !is_string($target)
+                    || preg_match('/\A[a-f0-9]{32}\z/', $target) !== 1) {
+                    throw new InvalidArgumentException('dynamicProperties');
+                }
+                $mappings[$source] = ['value' => $source, 'shopwareId' => $target];
+            }
+            ksort($mappings, SORT_STRING);
+            $result[$id] = ['propertyId' => $id, 'language' => $language, 'shopwareGroupId' => $group,
+                'values' => array_values($mappings)];
+        }
+        ksort($result, SORT_NUMERIC);
+
+        return array_values($result);
     }
 
     private static function productOverrides($value): array
