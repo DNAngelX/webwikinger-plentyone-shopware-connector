@@ -40,6 +40,12 @@ export async function shopwareAccessToken(origin, credentials, options) {
     return token;
 }
 
+export async function assertShopwareInstallation(shopware, identity) {
+    if (identity && (!shopwareId.test(identity) || await shopware.installationId() !== identity)) {
+        throw new Error('shopware_installation_changed');
+    }
+}
+
 function entityFields(response) {
     return response?.data?.attributes ?? response?.data ?? null;
 }
@@ -89,6 +95,43 @@ export class ShopwareAdmin {
         if (typeof accessToken !== 'string' || accessToken === '') throw new Error('invalid_shopware_token');
         this.#origin = shopwareOrigin(origin, options);
         this.#accessToken = accessToken;
+    }
+
+    async installationId() {
+        const result = await this.#request('/api/_action/webwikinger-plenty/v1/installation');
+        if (!shopwareId.test(result?.installationId ?? '')) throw new Error('shopware_installation_identity_invalid');
+        return result.installationId;
+    }
+
+    async domainProof(proofKey, issue = false) {
+        if (!/^[a-f0-9]{64}$/.test(proofKey)) throw new Error('domain_proof_key_invalid');
+        const result = await this.#request('/api/_action/webwikinger-plenty/v1/domain-proof/' + proofKey,
+            { method: issue ? 'POST' : 'GET', allowNotFound: !issue });
+        if (result === null && !issue) return null;
+        if (!shopwareId.test(result?.nonce ?? '')) throw new Error('shopware_domain_proof_invalid');
+        return result.nonce;
+    }
+
+    async missingReferences(kind, ids) {
+        const entity = kind === 'product' ? 'product' : referenceEntities.get(kind);
+        if (!entity || !Array.isArray(ids) || ids.some(id => !shopwareId.test(id ?? ''))) {
+            throw new Error('domain_reference_id_invalid');
+        }
+        const missing = [];
+        for (let offset = 0; offset < ids.length; offset += 100) {
+            const batch = ids.slice(offset, offset + 100);
+            const result = await this.#request('/api/search/' + entity, {
+                method: 'POST',
+                data: {
+                    limit: batch.length, filter: [{ type: 'equalsAny', field: 'id', value: batch }],
+                    includes: { [entity.replaceAll('-', '_')]: ['id'] },
+                },
+            });
+            if (!Array.isArray(result?.data)) throw new Error('shopware_domain_references_invalid');
+            const found = new Set(result.data.map(row => row.id));
+            missing.push(...batch.filter(id => !found.has(id)));
+        }
+        return missing;
     }
 
     async listReferences(kind, page = 1, search = '') {

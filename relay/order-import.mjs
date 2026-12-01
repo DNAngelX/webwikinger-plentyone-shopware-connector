@@ -4,7 +4,7 @@ import { OrderJournal } from './order-journal.mjs';
 import { planOrder, shopwareOrderId } from './order-plan.mjs';
 import { writeOrder } from './order-write.mjs';
 import { plentyAccessToken } from './plenty-session.mjs';
-import { ShopwareAdmin, shopwareOrigin, shopwareAccessToken } from './shopware.mjs';
+import { ShopwareAdmin, shopwareOrigin, shopwareAccessToken, assertShopwareInstallation } from './shopware.mjs';
 import { automationGuard } from './automation-guard.mjs';
 
 const revisionPattern = /^[a-f0-9]{64}$/;
@@ -69,6 +69,10 @@ try {
             ? process.env.SHOPWARE_CONNECTOR_CONNECTION_KEY !== config.connectionKey
             : config.shopwareUrl !== target) throw new Error('unexpected_shopware_target');
         const shop = new ShopwareAdmin(target, await shopwareAccessToken(target, process.env, options), options);
+        if (apply) {
+            const bound = await state(config.connectionKey);
+            await assertShopwareInstallation(shop, bound.targetIdentity);
+        }
         const entries = [];
         let queue;
         let cursor = null;

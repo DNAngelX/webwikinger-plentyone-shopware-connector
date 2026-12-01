@@ -52,6 +52,10 @@ button:disabled { opacity: .58; }
 .automation-job .actions { margin-top: 8px; }
 .automation-job details { margin: 12px 0 0; overflow-wrap: anywhere; }
 #automation-status { margin-top: 8px; }
+.domain-change { margin: 14px 0 0; }
+.domain-change .actions { margin: 8px 0; }
+.domain-change p, .domain-change li { overflow-wrap: anywhere; }
+.domain-change #domain-apply { margin-top: 8px; }
 .table-scroll { overflow-x: auto; margin-top: 16px; }
 table { width: 100%; border-collapse: collapse; }
 th, td { padding: 9px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }

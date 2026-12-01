@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import { createHash, randomUUID } from 'node:crypto';
-import { ShopwareAdmin, shopwareOrigin, shopwareAccessToken } from './shopware.mjs';
+import { ShopwareAdmin, shopwareOrigin, shopwareAccessToken, assertShopwareInstallation } from './shopware.mjs';
 import { collectImagePlans, mediaOrigins } from './plenty-media.mjs';
 import { imageFailure, imageScope, syncImages } from './image-sync.mjs';
 import { catalogueObservations, publishObservations } from './catalogue-diagnostics.mjs';
@@ -117,8 +117,12 @@ try {
     if (priceStock && !jobs?.prices && !jobs?.stocks) throw new Error('price_stock_job_disabled');
     const journalPath = apply && images ? process.env.PLENTY_IMAGE_JOURNAL : null;
     if (apply && imagesOnly && !journalPath) throw new Error('missing_PLENTY_IMAGE_JOURNAL');
-    const guard = requireActive || Boolean(journalPath);
     const connectionPath = api + 'connections/' + encodeURIComponent(draft.configuration.connectionKey);
+    const connectionState = apply ? await request(connectionPath + '/state') : null;
+    const guard = requireActive || Boolean(journalPath) || Boolean(connectionState?.targetIdentity);
+    if (connectionState?.targetIdentity && (connectionState.status !== 'active' || connectionState.revision !== revision)) {
+        throw new Error('connection_revision_not_active');
+    }
     const leaseKey = targeted ? required('PLENTY_CATALOGUE_RETRY_LEASE') : null;
     const scheduledGuard = automationGuard(request, api, draft.configuration.connectionKey, revision,
         targeted ? 'catalogue-retry' : priceStock ? 'price-stock' : imagesOnly ? 'images' : 'catalogue');
@@ -141,6 +145,7 @@ try {
     await beforeWrite();
     const allowPrivateHttp = draft.configuration?.transport === 'lanRelay';
     const shopwareBase = shopwareOrigin(required('SHOPWARE_CONNECTOR_URL'), { allowPrivateHttp });
+    const mediaScopeOrigin = connectionState?.mediaScopeOrigin || shopwareBase;
     if (allowPrivateHttp && draft.configuration.shopwareUrl === null) {
         if (required('SHOPWARE_CONNECTOR_CONNECTION_KEY') !== draft.configuration.connectionKey) {
             throw new Error('unexpected_relay_connection');
@@ -229,7 +234,11 @@ try {
         const targets = new Set([...products.keys(), ...plans.keys()]);
         let shopwarePromise;
         const shopwareClient = () => shopwarePromise ??= shopwareAccessToken(shopwareBase, process.env, connection)
-            .then(token => new ShopwareAdmin(shopwareBase, token, connection));
+            .then(async token => {
+                const shopware = new ShopwareAdmin(shopwareBase, token, connection);
+                await assertShopwareInstallation(shopware, connectionState?.targetIdentity);
+                return shopware;
+            });
         for (const id of targets) {
             const product = products.get(id);
             const plan = plans.get(id);
@@ -268,7 +277,7 @@ try {
             };
             try {
                 if (imageJournal && plan?.images) {
-                    await imageJournal.withProduct(imageScope(plentyBase, shopwareBase, draft.configuration.connectionKey, plan), sync);
+                    await imageJournal.withProduct(imageScope(plentyBase, mediaScopeOrigin, draft.configuration.connectionKey, plan), sync);
                 } else {
                     await sync();
                 }

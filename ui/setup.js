@@ -151,6 +151,9 @@ async function api(path, body) {
         if (typeof data.error === 'string' && Object.hasOwn(automationErrors, data.error)) {
             throw new Error(automationErrors[data.error]);
         }
+        if (typeof data.error === 'string' && Object.hasOwn(domainErrors, data.error)) {
+            throw new Error(domainErrors[data.error]);
+        }
         if (data.field === 'orderImport') {
             throw new Error('Prüfe Standort-ID, Lager-ID, Startstatus und den dreistelligen Währungscode.');
         }
@@ -288,6 +291,7 @@ function showReport(report, message, saved = false) {
     runConnection = saved ? report.configuration?.connectionKey ?? null : null;
     showIssuesConnection(runConnection);
     showAutomationConnection(runConnection);
+    showDomainConnection(runConnection);
     runsStatus.textContent = '';
     runsPanel.hidden = runConnection === null;
     runsResults.hidden = true;
@@ -301,6 +305,7 @@ function showReport(report, message, saved = false) {
 
 function showConnectionState(state, draft) {
     connectionState = state;
+    updateDomainControls();
     connectionActivate.hidden = state.status === 'active' && state.revision === draft.revision;
     connectionPause.hidden = state.status !== 'active';
     const activeRevision = state.revision?.slice(0, 12);

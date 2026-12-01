@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="style.css">
   <script src="issues.js" defer></script>
   <script src="automation.js" defer></script>
+  <script src="domain-change.js" defer></script>
   <script src="setup.js" defer></script>
 </head>
 <body>
@@ -114,6 +115,20 @@
           <button type="button" id="connection-activate" hidden>Entwurf freigeben</button>
           <button type="button" id="connection-pause" hidden>Geplante Läufe pausieren</button>
         </div>
+        <details id="domain-change" class="domain-change">
+          <summary>Shopware-Adresse wechseln</summary>
+          <form id="domain-form">
+            <label>Neue Shopware-Adresse<input name="target" type="url" required maxlength="250"></label>
+            <div class="actions">
+              <button type="submit" id="domain-plan">Wechsel vorbereiten</button>
+              <button type="button" id="domain-refresh">Prüfstatus laden</button>
+            </div>
+          </form>
+          <p id="domain-summary"></p>
+          <p id="domain-status" role="status"></p>
+          <ul id="domain-missing" hidden></ul>
+          <button type="button" id="domain-apply" hidden>Geprüfte Adresse übernehmen</button>
+        </details>
       </section>
       <section id="catalogue" class="panel catalogue" aria-labelledby="catalogue-heading" hidden>
         <h2 id="catalogue-heading">Katalogprüfung</h2>

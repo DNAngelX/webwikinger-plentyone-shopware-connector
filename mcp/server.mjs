@@ -4,6 +4,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { referenceKinds, ShopwareAdmin, shopwareAccessToken, shopwareOrigin } from "../relay/shopware.mjs";
+import { verifyDomain } from "../relay/domain-probe.mjs";
 
 const endpoint = new URL(process.env.PLENTY_CONNECTOR_URL ?? "");
 const token = process.env.PLENTY_CONNECTOR_TOKEN;
@@ -229,6 +230,45 @@ server.registerTool("setup_change_connection_state", {
     },
     annotations: { destructiveHint: false, idempotentHint: true },
 }, ({ connectionKey, ...state }) => call("connections/" + encodeURIComponent(connectionKey) + "/state", state));
+
+server.registerTool("domain_change_status", {
+    description: "Read a connection's domain change plan and the relay verification result.",
+    inputSchema: { connectionKey: key },
+    annotations: { readOnlyHint: true },
+}, ({ connectionKey }) => call("connections/" + encodeURIComponent(connectionKey) + "/domain-change"));
+
+server.registerTool("domain_change_plan", {
+    description: "Prepare a domain change for a paused connection. Read its current state version first.",
+    inputSchema: { connectionKey: key, expectedStateVersion: issueId, targetUrl: z.url().max(250) },
+    annotations: { destructiveHint: false, idempotentHint: true },
+}, ({ connectionKey, ...plan }) => call("connections/" + encodeURIComponent(connectionKey) + "/domain-change/plan", plan));
+
+server.registerTool("domain_change_apply", {
+    description: "Apply a verified domain change and keep the resulting revision paused. Review the verified target before applying.",
+    inputSchema: { connectionKey: key, planId: issueId },
+    annotations: { destructiveHint: false, idempotentHint: true },
+}, ({ connectionKey, planId }) => call("connections/" + encodeURIComponent(connectionKey) + "/domain-change/apply", { planId }));
+
+if (process.env.SHOPWARE_NEXT_URL) {
+    server.registerTool("domain_change_verify", {
+        description: "Verify both Shopware addresses using this relay's explicitly configured source and destination credentials.",
+        inputSchema: { connectionKey: key },
+        annotations: { destructiveHint: false, idempotentHint: true },
+    }, async ({ connectionKey }) => {
+        try {
+            const result = await verifyDomain(connectionKey, async (path, body) => {
+                const reply = await call(path, body);
+                if (reply.isError) throw new Error(reply.structuredContent?.error ?? "domain_verification_failed");
+                return reply.structuredContent;
+            });
+            return { structuredContent: result, content: [{ type: "text", text: JSON.stringify(result) }],
+                isError: result.change?.status !== "verified" };
+        } catch (error) {
+            const safe = error instanceof Error && /^[a-zA-Z0-9_:.]{1,140}$/.test(error.message);
+            return { isError: true, content: [{ type: "text", text: safe ? error.message : "domain_verification_failed" }] };
+        }
+    });
+}
 
 if (process.env.SHOPWARE_CONNECTOR_URL) {
     const connection = { allowPrivateHttp: process.env.SHOPWARE_ALLOW_PRIVATE_HTTP === '1' };

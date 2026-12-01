@@ -48,6 +48,9 @@ and verifies the deployed manifest version after the build.
 | `POST /connections/{connectionKey}/catalogue-retries` | Queue up to 25 selected open issues for one job |
 | `GET /connections/{connectionKey}/catalogue-retries` | Read retry status and results per variation |
 | `GET` / `POST /connections/{connectionKey}/state` | Read, release or pause a configuration revision |
+| `GET /connections/{connectionKey}/domain-change` | Read a Shopware address change and its verification |
+| `POST /connections/{connectionKey}/domain-change/plan` | Prepare a proposed Shopware address on a paused connection |
+| `POST /connections/{connectionKey}/domain-change/apply` | Adopt the verified address in a new paused revision |
 | `GET /reference/{kind}` | Look up PlentyONE clients, origins, payment methods, shipping profiles, customer classes or sales prices |
 
 Example setup request body:
@@ -334,6 +337,31 @@ Release or pause the saved configuration in the UI, through REST or over
 MCP. Scheduled invocations can use `--apply --require-active` to check the
 released revision before starting. Pausing blocks new guarded runs. Use the
 current state version when changing an existing connection.
+
+### Change the address of an existing Shopware installation
+
+Install Shopware companion version 0.1.2 or newer. Keep the two addresses
+reachable during verification. Pause the existing connection and let its
+active jobs finish. In **Shopware-Adresse wechseln**, prepare the new address.
+For REST and MCP planning, include the current `expectedStateVersion`.
+
+Configure the relay for that connection with its existing
+`SHOPWARE_CONNECTOR_URL` and credentials. Set `SHOPWARE_NEXT_URL` and separately
+provide `SHOPWARE_NEXT_INTEGRATION_KEY` and `SHOPWARE_NEXT_INTEGRATION_SECRET`
+or a current `SHOPWARE_NEXT_ACCESS_TOKEN` for the new address. Run
+`node relay/verify-domain-change.mjs`, or use `domain_change_verify` on an MCP
+instance that has these settings. Both addresses must return the same
+installation identity and a freshly written proof from one Shopware database.
+The verifier then checks configured channels, payments, shipping, taxes, customer
+groups, media folders, currency and manually mapped products at the new address.
+
+Review the verification and adopt the address within 15 minutes. The resulting
+revision remains paused and retains the connection key, configuration, job
+history and media journal scope. Point the regular relay settings at the new
+address, then release the new revision. Later writes verify the pinned Shopware
+installation again. To roll back, plan a switch to the prior address and repeat
+verification. An independent staging or production installation uses its own
+connection key and a separate migration.
 
 Run `node relay/run-released.mjs --apply` from the external scheduler for a
 connection. It reads the released revision, walks the native catalogue pages,

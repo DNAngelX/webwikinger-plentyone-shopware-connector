@@ -5,6 +5,7 @@
 use WebwikingerShopware\Media\ImageWork;
 use WebwikingerShopware\Jobs\RunReport;
 use WebwikingerShopware\Setup\SetupConfiguration;
+use WebwikingerShopware\Setup\DomainChange;
 use WebwikingerShopware\Catalogue\ProductPreview;
 use WebwikingerShopware\Catalogue\IssueInput;
 use WebwikingerShopware\Catalogue\RetryInput;
@@ -12,6 +13,7 @@ use WebwikingerShopware\Jobs\AutomationInput;
 use WebwikingerShopware\Jobs\AutomationSchedule;
 
 require __DIR__ . '/../src/Setup/SetupConfiguration.php';
+require __DIR__ . '/../src/Setup/DomainChange.php';
 require __DIR__ . '/../src/Media/ImageWork.php';
 require __DIR__ . '/../src/Catalogue/ProductPreview.php';
 require __DIR__ . '/../src/Catalogue/IssueInput.php';
@@ -267,5 +269,30 @@ same(null, $orderSchedule->claim('test', $w1, $automationConnection, $available,
     'A relay without order writes cannot claim order work');
 same('orders', $orderSchedule->claim('test', $w2, $automationConnection, $available, true, false, 202)['job'],
     'An order-capable relay can claim the held request');
+
+$originalDomain = SetupConfiguration::normalize($draft);
+$newDomain = DomainChange::proposal($originalDomain, 'https://new-shop.example.test/');
+same(array_replace($originalDomain, ['shopwareUrl' => 'https://new-shop.example.test']), $newDomain,
+    'A domain change preserves the full configuration except the Shopware address');
+rejected(fn () => DomainChange::proposal($originalDomain, $originalDomain['shopwareUrl']), 'domain_target_unchanged');
+$install = str_repeat('a', 32);
+$nonce = str_repeat('b', 32);
+$observation = [
+    'sourceUrl' => $originalDomain['shopwareUrl'], 'targetUrl' => $newDomain['shopwareUrl'],
+    'sourceInstallation' => $install, 'targetInstallation' => $install, 'sourceProof' => $nonce, 'targetProof' => $nonce,
+    'missing' => [],
+];
+$plan = ['targetUrl' => $newDomain['shopwareUrl']];
+same('verified', DomainChange::observation($observation, $originalDomain, $plan, '', 100)['status'],
+    'The same Shopware installation and live database proof verify');
+$clone = array_replace($observation, ['targetProof' => null]);
+same(['domain_database_mismatch'], DomainChange::observation($clone, $originalDomain, $plan, $install, 101)['issues'],
+    'A cloned installation ID does not replace live database proof');
+$missing = array_replace($observation, ['missing' => [['kind' => 'tax', 'id' => str_repeat('c', 32)]]]);
+same(['domain_missing_targets'], DomainChange::observation($missing, $originalDomain, $plan, $install, 102)['issues'],
+    'A missing mapped entity blocks switching to the verified database');
+same(['domain_source_identity_changed'],
+    DomainChange::observation($observation, $originalDomain, $plan, str_repeat('d', 32), 103)['issues'],
+    'A previously pinned installation cannot be silently replaced');
 
 echo "Setup, catalogue and image domain tests passed.\n";

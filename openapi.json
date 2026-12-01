@@ -15,6 +15,195 @@
     }
   ],
   "paths": {
+    "/connections/{connectionKey}/domain-change": {
+      "parameters": [
+        {
+          "name": "connectionKey",
+          "in": "path",
+          "schema": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"},
+          "required": true
+        }
+      ],
+      "get": {
+        "operationId": "readDomainChange",
+        "summary": "Read the pending or applied domain change",
+        "responses": {
+          "200": {
+            "description": "Read the pending or applied domain change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "connectionKey": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"},
+                    "change": {"anyOf": [{"$ref": "#/components/schemas/DomainChange"}, {"type": "null"}]}
+                  },
+                  "required": ["connectionKey", "change"]
+                }
+              }
+            }
+          },
+          "403": {"description": "Administrator required"}
+        }
+      }
+    },
+    "/connections/{connectionKey}/domain-change/plan": {
+      "parameters": [
+        {
+          "name": "connectionKey",
+          "in": "path",
+          "schema": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"},
+          "required": true
+        }
+      ],
+      "post": {
+        "operationId": "planDomainChange",
+        "summary": "Plan a change to the address of a paused connection",
+        "responses": {
+          "200": {
+            "description": "Plan a change to the address of a paused connection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "connectionKey": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"},
+                    "change": {"anyOf": [{"$ref": "#/components/schemas/DomainChange"}, {"type": "null"}]}
+                  },
+                  "required": ["connectionKey", "change"]
+                }
+              }
+            }
+          },
+          "403": {"description": "Administrator required"},
+          "409": {"description": "Connection, state version or proof conflict"},
+          "422": {"description": "Invalid request"}
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "targetUrl": {"type": "string", "format": "uri", "maxLength": 250},
+                  "expectedStateVersion": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+                },
+                "required": ["targetUrl", "expectedStateVersion"]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/connections/{connectionKey}/domain-change/observe": {
+      "parameters": [
+        {
+          "name": "connectionKey",
+          "in": "path",
+          "schema": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"},
+          "required": true
+        }
+      ],
+      "post": {
+        "operationId": "observeDomainChange",
+        "summary": "Record the relay verification",
+        "responses": {
+          "200": {
+            "description": "Record the relay verification",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "connectionKey": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"},
+                    "change": {"anyOf": [{"$ref": "#/components/schemas/DomainChange"}, {"type": "null"}]}
+                  },
+                  "required": ["connectionKey", "change"]
+                }
+              }
+            }
+          },
+          "403": {"description": "Administrator required"},
+          "409": {"description": "Connection, state version or proof conflict"},
+          "422": {"description": "Invalid request"}
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "planId": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+                  "sourceUrl": {"type": "string", "format": "uri", "maxLength": 250},
+                  "targetUrl": {"type": "string", "format": "uri", "maxLength": 250},
+                  "sourceInstallation": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+                  "targetInstallation": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+                  "sourceProof": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+                  "targetProof": {"anyOf": [{"type": "string", "pattern": "^[a-f0-9]{32}$"}, {"type": "null"}]},
+                  "missing": {
+                    "type": "array",
+                    "maxItems": 100,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {"enum": ["salesChannel", "payment", "shipping", "tax", "mediaFolder", "customerGroup", "currency", "product"]},
+                        "id": {"type": "string", "pattern": "^[a-f0-9]{32}$"}
+                      },
+                      "required": ["kind", "id"]
+                    }
+                  }
+                },
+                "required": ["planId", "sourceUrl", "targetUrl", "sourceInstallation", "targetInstallation", "sourceProof", "targetProof", "missing"]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/connections/{connectionKey}/domain-change/apply": {
+      "parameters": [
+        {
+          "name": "connectionKey",
+          "in": "path",
+          "schema": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"},
+          "required": true
+        }
+      ],
+      "post": {
+        "operationId": "applyDomainChange",
+        "summary": "Adopt the verified address while keeping the connection paused",
+        "responses": {
+          "200": {
+            "description": "Adopt the verified address while keeping the connection paused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "connectionKey": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"},
+                    "change": {"anyOf": [{"$ref": "#/components/schemas/DomainChange"}, {"type": "null"}]}
+                  },
+                  "required": ["connectionKey", "change"]
+                }
+              }
+            }
+          },
+          "403": {"description": "Administrator required"},
+          "409": {"description": "Connection, state version or proof conflict"},
+          "422": {"description": "Invalid request"}
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"type": "object", "properties": {"planId": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}, "required": ["planId"]}
+            }
+          }
+        }
+      }
+    },
     "/connections/{connectionKey}/automation": {
       "parameters": [
         {
@@ -1151,6 +1340,36 @@
       }
     },
     "schemas": {
+      "DomainChange": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "status": {"enum": ["pending", "mismatch", "verified", "applied", "stale"]},
+          "sourceRevision": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "stateVersion": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "sourceUrl": {"anyOf": [{"type": "string", "format": "uri", "maxLength": 250}, {"type": "null"}]},
+          "targetUrl": {"type": "string", "format": "uri", "maxLength": 250},
+          "createdAt": {"type": "integer", "minimum": 1},
+          "checkedAt": {"type": "integer", "minimum": 1},
+          "installationId": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+          "issues": {"type": "array", "items": {"type": "string", "pattern": "^[a-z_]{1,60}$"}},
+          "missing": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {"enum": ["salesChannel", "payment", "shipping", "tax", "mediaFolder", "customerGroup", "currency", "product"]},
+                "id": {"type": "string", "pattern": "^[a-f0-9]{32}$"}
+              },
+              "required": ["kind", "id"]
+            }
+          },
+          "appliedRevision": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "appliedAt": {"type": "integer", "minimum": 1}
+        },
+        "required": ["id", "status", "sourceRevision", "stateVersion", "sourceUrl", "targetUrl", "createdAt"]
+      },
       "AutomationStatus": {
         "type": "object",
         "properties": {
@@ -1321,6 +1540,8 @@
           "status": { "enum": ["unconfigured", "active", "paused"] },
           "revision": { "type": ["string", "null"], "pattern": "^[a-f0-9]{64}$" },
           "stateVersion": { "type": ["string", "null"], "pattern": "^[a-f0-9]{64}$" },
+          "targetIdentity": { "type": "string", "pattern": "^[a-f0-9]{32}$" },
+          "mediaScopeOrigin": { "type": "string", "format": "uri" },
           "updatedAt": { "type": "integer", "minimum": 1 }
         },
         "required": ["connectionKey", "status", "revision", "stateVersion"]

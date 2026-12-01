@@ -13,6 +13,9 @@ class ConnectionState extends Model
     public $stateVersion = '';
     public $status = '';
     public $updatedAt = 0;
+    public $targetIdentity = '';
+    public $mediaScopeOrigin = '';
+    public $domainChange = [];
 
     protected $primaryKeyFieldName = 'connectionKey';
     protected $primaryKeyFieldType = 'string';
