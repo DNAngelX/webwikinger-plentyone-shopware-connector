@@ -870,3 +870,24 @@ products are read only throughout this workflow.
 
 Use `legacy_products_preview` and `legacy_products_save_review` for the
 same workflow in MCP. Pass the CLI selection JSON as `selection`.
+
+## Review legacy sales-channel visibility
+
+Use the same product selection with
+`node relay/legacy-visibility.mjs <draft-revision> <selection.json>`. The
+report compares direct Shopware visibility and current PlentyONE market
+assignments for verified products. It flags restricted visibility, channels
+outside the connection, and missing product overrides.
+
+To let the connector manage selected existing full visibility links, first
+release a revision with the confirmed product overrides, channel assignments,
+and visibility export enabled, then pause that connection for the review.
+Save the returned `reviewId` and selected `visibilityIds` in a JSON file.
+Add `--adopt-review <review.json>` to the command. The action records
+ownership of those exact Shopware visibility IDs. It leaves availability,
+visibility levels and PlentyONE market assignments as they were. A later
+product run can remove an adopted link if the corresponding market has gone
+away and the Shopware row still has its original ID and full visibility.
+
+MCP offers `legacy_visibility_preview` and `legacy_visibility_adopt_review`.
+Adoption requires Shopware companion 0.1.27.

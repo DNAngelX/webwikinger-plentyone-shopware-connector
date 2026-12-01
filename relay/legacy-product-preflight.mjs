@@ -155,7 +155,7 @@ function validSelection(ids, limit) {
     return Array.isArray(ids) && ids.length <= limit && ids.every(positiveInt) && new Set(ids).size === ids.length;
 }
 
-export async function reviewLegacyProducts(revision, input, request, environment, review = null) {
+export async function legacyProductReviewTarget(revision, request, environment) {
     if (!revisionPattern.test(revision ?? '')) throw new Error('unexpected_connector_revision');
     const drafts = root + 'setup/drafts';
     const draft = await request(drafts + '/' + revision);
@@ -171,6 +171,13 @@ export async function reviewLegacyProducts(revision, input, request, environment
     if (state.targetIdentity && await shopware.installationId() !== state.targetIdentity) {
         throw new Error('unexpected_shopware_installation');
     }
+    return { draft, origin, shopware, state };
+}
+
+export async function reviewLegacyProducts(revision, input, request, environment, review = null) {
+    const { draft, origin, shopware } = await legacyProductReviewTarget(revision, request, environment);
+    const config = draft.configuration;
+    const drafts = root + 'setup/drafts';
     const report = await inspectLegacyProducts(draft, input, origin, request, shopware);
     if (review === null) return report;
 

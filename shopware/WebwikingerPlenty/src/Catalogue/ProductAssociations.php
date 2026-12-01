@@ -53,7 +53,8 @@ final class ProductAssociations
                 }
                 $visibility = $kind === 'salesChannel' ? $this->visibilityRows($keys, $types) : null;
                 $present = $visibility === null ? $this->existing($entity, $column, $keys, $types) : array_keys($visibility);
-                $ownership = $this->ownership($keys, $types, $kind);
+                $receipts = $this->ownership($keys, $types, $kind);
+                $ownership = array_map(static fn (array $receipt): string => $receipt['scope'], $receipts);
                 foreach ($desired as $id) {
                     if (isset($ownership[$id]) && $ownership[$id] !== $scope) {
                         return ['error' => 'catalogue_association_scope_conflict', 'kind' => $kind];
@@ -66,7 +67,7 @@ final class ProductAssociations
                 if ($visibility !== null) {
                     // A manually replaced or narrowed row should survive when the connector releases its assignment.
                     $obsolete = array_values(array_filter($obsolete, static fn (string $channel): bool =>
-                        $visibility[$channel]['id'] === self::visibilityId($productId, $channel, $scope)
+                        $visibility[$channel]['id'] === ($receipts[$channel]['visibility_id'] ?? self::visibilityId($productId, $channel, $scope))
                         && $visibility[$channel]['visibility'] === ProductVisibilityDefinition::VISIBILITY_ALL));
                 }
                 foreach (['upsert' => $additional, 'delete' => $obsolete] as $action => $targets) {
@@ -78,7 +79,7 @@ final class ProductAssociations
                         $assignment = ['productId' => $productId, 'productVersionId' => $version, $field => $id]
                             + ($kind === 'category' ? ['categoryVersionId' => $version] : []);
                         if ($kind === 'salesChannel') {
-                            $rowId = ['id' => self::visibilityId($productId, $id, $scope)];
+                            $rowId = ['id' => $action === 'delete' ? $visibility[$id]['id'] : self::visibilityId($productId, $id, $scope)];
                             $assignment = $action === 'delete' ? $rowId : $assignment + $rowId
                                 + ['visibility' => ProductVisibilityDefinition::VISIBILITY_ALL];
                         }
@@ -115,6 +116,16 @@ final class ProductAssociations
                         'target_id' => Uuid::fromHexToBytes($id), 'scope' => hex2bin($scope),
                     ], [...$types, ParameterType::STRING, ParameterType::BINARY, ParameterType::BINARY]);
                 }
+                if ($visibility !== null) {
+                    foreach (array_diff($change['additional'], $change['new']) as $id) {
+                        // A missing adopted row was recreated with the regular connector ID.
+                        $this->database->executeStatement(
+                            "UPDATE webwikinger_plenty_product_link SET visibility_id = NULL
+                             WHERE product_id = ? AND product_version_id = ? AND kind = 'salesChannel' AND target_id = ? AND scope = ?",
+                            [...$keys, Uuid::fromHexToBytes($id), hex2bin($scope)], [...$types, ParameterType::BINARY, ParameterType::BINARY]
+                        );
+                    }
+                }
                 foreach ($change['forgotten'] as $id) {
                     $this->database->executeStatement(
                         'DELETE FROM webwikinger_plenty_product_link
@@ -132,6 +143,62 @@ final class ProductAssociations
             }
 
             return ['productId' => $productId, 'scope' => $scope, 'groups' => $confirmed];
+        });
+    }
+
+    public function legacyVisibility(string $productId, string $productNumber, string $scope, ?array $selection, Context $context): array
+    {
+        return $this->database->transactional(function () use ($productId, $productNumber, $scope, $selection, $context): array {
+            $keys = [Uuid::fromHexToBytes($productId), Uuid::fromHexToBytes($context->getVersionId())];
+            $types = [ParameterType::BINARY, ParameterType::BINARY];
+            $product = $this->database->fetchAssociative(
+                'SELECT product_number, LOWER(HEX(parent_id)) AS parent_id FROM product WHERE id = ? AND version_id = ? FOR UPDATE',
+                $keys, $types
+            );
+            if ($product === false || $product['product_number'] !== $productNumber) {
+                return ['error' => 'catalogue_association_product_mismatch'];
+            }
+            $rows = $this->visibilityRows($keys, $types);
+            $owners = $this->ownership($keys, $types, 'salesChannel');
+            $entries = [];
+            foreach ($rows as $channel => $row) {
+                $owner = $owners[$channel] ?? null;
+                $ownedId = $owner['visibility_id'] ?? self::visibilityId($productId, $channel, $scope);
+                $ownership = match (true) {
+                    $owner === null => 'unclaimed',
+                    $owner['scope'] !== $scope => 'foreign',
+                    $ownedId !== $row['id'] => 'changed',
+                    default => 'managed',
+                };
+                $entries[$channel] = ['salesChannelId' => $channel, 'visibilityId' => $row['id'],
+                    'visibility' => $row['visibility'], 'ownership' => $ownership];
+            }
+            $result = ['productId' => $productId, 'scope' => $scope, 'parentId' => $product['parent_id']];
+            if ($selection === null) {
+                ksort($entries, SORT_STRING);
+                return $result + ['entries' => array_values($entries)];
+            }
+            foreach ($selection as $channel => $visibilityId) {
+                $entry = $entries[$channel] ?? null;
+                if ($entry === null || $entry['visibilityId'] !== $visibilityId
+                    || $entry['visibility'] !== ProductVisibilityDefinition::VISIBILITY_ALL
+                    || !in_array($entry['ownership'], ['unclaimed', 'managed'], true)) {
+                    return ['error' => 'catalogue_legacy_visibility_changed'];
+                }
+            }
+            $adopted = [];
+            foreach ($selection as $channel => $visibilityId) {
+                if ($entries[$channel]['ownership'] === 'unclaimed') {
+                    $this->database->insert('webwikinger_plenty_product_link', [
+                        'product_id' => $keys[0], 'product_version_id' => $keys[1], 'kind' => 'salesChannel',
+                        'target_id' => Uuid::fromHexToBytes($channel), 'scope' => hex2bin($scope),
+                        'visibility_id' => Uuid::fromHexToBytes($visibilityId),
+                    ], [...$types, ParameterType::STRING, ParameterType::BINARY, ParameterType::BINARY, ParameterType::BINARY]);
+                }
+                $adopted[] = ['salesChannelId' => $channel, 'visibilityId' => $visibilityId];
+            }
+
+            return $result + ['adopted' => $adopted];
         });
     }
 
@@ -169,8 +236,9 @@ final class ProductAssociations
 
     private function ownership(array $keys, array $types, string $kind): array
     {
-        return $this->database->fetchAllKeyValue(
-            'SELECT LOWER(HEX(target_id)), LOWER(HEX(scope)) FROM webwikinger_plenty_product_link
+        return $this->database->fetchAllAssociativeIndexed(
+            'SELECT LOWER(HEX(target_id)), LOWER(HEX(scope)) AS scope,
+                    LOWER(HEX(visibility_id)) AS visibility_id FROM webwikinger_plenty_product_link
              WHERE product_id = ? AND product_version_id = ? AND kind = ? FOR UPDATE',
             [...$keys, $kind], [...$types, ParameterType::STRING]
         );

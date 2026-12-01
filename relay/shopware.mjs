@@ -611,6 +611,32 @@ export class ShopwareAdmin {
         } };
     }
 
+    async legacyProductVisibility(productId, productNumber, scope, selection) {
+        if (!shopwareId.test(productId ?? '') || typeof productNumber !== 'string' || !productNumber
+            || Buffer.byteLength(productNumber) > 64 || !/^[a-f0-9]{64}$/.test(scope ?? '')) {
+            throw new Error('legacy_visibility_input_invalid');
+        }
+        const path = '/api/_action/webwikinger-plenty/v1/products/' + productId + '/legacy-visibility';
+        const result = await (selection === undefined ? this.#request(path + '?' + new URLSearchParams({ productNumber, scope }))
+            : this.#request(path, { method: 'PUT', data: { productNumber, scope, entries: selection } }));
+        const valid = row => shopwareId.test(row?.salesChannelId ?? '') && shopwareId.test(row?.visibilityId ?? '');
+        if (result?.productId !== productId || result.scope !== scope || (result.parentId !== null && !shopwareId.test(result.parentId ?? ''))) {
+            throw new Error('legacy_visibility_unconfirmed');
+        }
+        if (selection === undefined) {
+            if (!Array.isArray(result.entries) || result.entries.some(row => !valid(row) || ![10, 20, 30].includes(row.visibility)
+                || !['unclaimed', 'managed', 'foreign', 'changed'].includes(row.ownership))
+                || new Set(result.entries.map(row => row.salesChannelId)).size !== result.entries.length) {
+                throw new Error('legacy_visibility_unconfirmed');
+            }
+        } else if (!Array.isArray(result.adopted) || result.adopted.length !== selection.length
+            || result.adopted.some((row, index) => !valid(row) || row.salesChannelId !== selection[index].salesChannelId
+                || row.visibilityId !== selection[index].visibilityId)) {
+            throw new Error('legacy_visibility_unconfirmed');
+        }
+        return result;
+    }
+
     async productReferenceNames(kind, ids) {
         if (!['category', 'manufacturer', 'deliveryTime', 'unit'].includes(kind) || !Array.isArray(ids)
             || ids.some(id => !shopwareId.test(id ?? ''))) throw new Error('shopware_reference_ids_invalid');

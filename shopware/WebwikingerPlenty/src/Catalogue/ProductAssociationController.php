@@ -20,6 +20,49 @@ final class ProductAssociationController
     {
     }
 
+    #[Route(path: '/api/_action/webwikinger-plenty/v1/products/{productId}/legacy-visibility',
+        name: 'api.action.webwikinger_plenty.legacy_visibility_read', defaults: ['_acl' => ['product:read', 'product_visibility:read']],
+        requirements: ['productId' => '[a-f0-9]{32}'], methods: ['GET'])]
+    #[Route(path: '/api/_action/webwikinger-plenty/v1/products/{productId}/legacy-visibility',
+        name: 'api.action.webwikinger_plenty.legacy_visibility_adopt', defaults: ['_acl' => ['product:read', 'product:update', 'product_visibility:read']],
+        requirements: ['productId' => '[a-f0-9]{32}'], methods: ['PUT'])]
+    public function legacyVisibility(string $productId, Request $request, Context $context): JsonResponse
+    {
+        if ($context->getVersionId() !== Defaults::LIVE_VERSION) {
+            return new JsonResponse(['error' => 'catalogue_association_live_product_required'], 409);
+        }
+        $selection = null;
+        if ($request->isMethod('PUT')) {
+            $body = json_decode($request->getContent(), true);
+            $number = $body['productNumber'] ?? null;
+            $scope = $body['scope'] ?? null;
+            $rows = $body['entries'] ?? null;
+            if (!is_array($rows) || !array_is_list($rows) || $rows === [] || count($rows) > 250) {
+                return new JsonResponse(['error' => 'catalogue_association_input_invalid'], 400);
+            }
+            $selection = [];
+            foreach ($rows as $row) {
+                $channel = $row['salesChannelId'] ?? null;
+                $visibility = $row['visibilityId'] ?? null;
+                if (!is_string($channel) || preg_match('/\A[a-f0-9]{32}\z/', $channel) !== 1 || isset($selection[$channel])
+                    || !is_string($visibility) || preg_match('/\A[a-f0-9]{32}\z/', $visibility) !== 1) {
+                    return new JsonResponse(['error' => 'catalogue_association_input_invalid'], 400);
+                }
+                $selection[$channel] = $visibility;
+            }
+        } else {
+            $number = $request->query->get('productNumber');
+            $scope = $request->query->get('scope');
+        }
+        if (!is_string($scope) || preg_match('/\A[a-f0-9]{64}\z/', $scope) !== 1
+            || !is_string($number) || $number === '' || strlen($number) > 64) {
+            return new JsonResponse(['error' => 'catalogue_association_input_invalid'], 400);
+        }
+        $result = $this->associations->legacyVisibility($productId, $number, $scope, $selection, $context);
+
+        return new JsonResponse($result, isset($result['error']) ? 409 : 200);
+    }
+
     #[Route(path: '/api/_action/webwikinger-plenty/v1/products/{productId}/catalogue-associations',
         name: 'api.action.webwikinger_plenty.catalogue_associations', defaults: ['_acl' => ['product:read', 'product:update']],
         requirements: ['productId' => '[a-f0-9]{32}'], methods: ['PUT'])]

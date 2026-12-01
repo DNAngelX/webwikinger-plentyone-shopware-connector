@@ -10,6 +10,7 @@ import { inspectPaymentCaptures } from "../relay/order-plan.mjs";
 import { orderStatusActions } from "../relay/order-status.mjs";
 import { orderDocumentTypes } from "../relay/order-document.mjs";
 import { reviewLegacyProducts } from "../relay/legacy-product-preflight.mjs";
+import { reviewLegacyVisibility } from "../relay/legacy-visibility.mjs";
 import { reviewLegacyOrders } from "../relay/legacy-orders.mjs";
 import { captureLegacyCatalogueFilters, listLegacyCatalogues, migrateLegacyCatalogue, previewLegacyCatalogue } from "../ui/legacy-catalogue.js";
 
@@ -544,15 +545,18 @@ if (process.env.SHOPWARE_CONNECTOR_URL) {
         annotations: { destructiveHint: false, idempotentHint: true },
     }, ({ revision, legacyConnectionId, ...review }) => legacyTool(() =>
         reviewLegacySettings(revision, legacyConnectionId, readLegacy, process.env, review)));
-    const productSelection = { revision: issueId, selection: z.strictObject({
+    const legacyProductSource = {
         legacyMarketId: z.number().positive(),
         legacyAccountId: z.number().int().nonnegative(),
-        includeVariantOptions: z.boolean().optional(),
-        includeProductReferences: z.boolean().optional(),
         items: z.array(z.strictObject({
             itemId: z.number().int().positive(), variationId: z.number().int().positive(),
             productNumber: z.string().min(1).max(64),
         })).min(1).max(100),
+    };
+    const productSelection = { revision: issueId, selection: z.strictObject({
+        ...legacyProductSource,
+        includeVariantOptions: z.boolean().optional(),
+        includeProductReferences: z.boolean().optional(),
     }) };
     server.registerTool("legacy_products_preview", {
         description: "Verify legacy product links and optionally recover variant options and product reference mappings.",
@@ -566,6 +570,17 @@ if (process.env.SHOPWARE_CONNECTOR_URL) {
             referenceIds: z.array(z.string().regex(/^(?:category|manufacturer|deliveryTime|unit):[1-9][0-9]{0,9}$/)).max(250).optional() },
         annotations: { destructiveHint: false, idempotentHint: true },
     }, ({ revision, selection, ...review }) => legacyTool(() => reviewLegacyProducts(revision, selection, readLegacy, process.env, review)));
+    const legacyVisibilitySelection = { revision: issueId, selection: z.strictObject(legacyProductSource) };
+    server.registerTool("legacy_visibility_preview", {
+        description: "Compare existing Shopware product visibility with PlentyONE markets and identify eligible legacy ownership records.",
+        inputSchema: legacyVisibilitySelection,
+        annotations: { readOnlyHint: true },
+    }, ({ revision, selection }) => legacyTool(() => reviewLegacyVisibility(revision, selection, readLegacy, process.env)));
+    server.registerTool("legacy_visibility_adopt_review", {
+        description: "Recheck the reviewed visibility records for a paused connection and record ownership only for selected eligible links.",
+        inputSchema: { ...legacyVisibilitySelection, reviewId: issueId, visibilityIds: z.array(shopwareId).min(1).max(250) },
+        annotations: { destructiveHint: false, idempotentHint: true },
+    }, ({ revision, selection, ...approval }) => legacyTool(() => reviewLegacyVisibility(revision, selection, readLegacy, process.env, approval)));
 }
 
 await server.connect(new StdioServerTransport());
