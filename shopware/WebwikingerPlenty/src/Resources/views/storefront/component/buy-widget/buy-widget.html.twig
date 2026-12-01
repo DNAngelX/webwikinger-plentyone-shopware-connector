@@ -1,0 +1,20 @@
+{% sw_extends '@Storefront/storefront/component/buy-widget/buy-widget.html.twig' %}
+
+{% block buy_widget_ordernumber_container %}
+    {{ parent() }}
+    {% set fields = product.translated.customFields ?? {} %}
+    {% set defaults = product.customFields ?? {} %}
+    {% set ids = {
+        item: { enabled: config('WebwikingerPlenty.config.showPlentyItemId'), value: fields.plentymarkets_itemId ?? defaults.plentymarkets_itemId ?? null },
+        variation: { enabled: config('WebwikingerPlenty.config.showPlentyVariationId'), value: fields.plentymarkets_variationId ?? defaults.plentymarkets_variationId ?? null }
+    } %}
+    {% for kind, field in ids %}
+        {% if field.enabled and field.value is not iterable and field.value is not same as(true)
+            and field.value matches '/^[1-9][0-9]{0,15}$/D' %}
+            <div class="webwikinger-plenty-product-id" data-webwikinger-plenty-id="{{ kind }}">
+                <span>{{ ('webwikingerPlenty.product.' ~ kind ~ 'Id')|trans|sw_sanitize }}</span>
+                <span>{{ field.value }}</span>
+            </div>
+        {% endif %}
+    {% endfor %}
+{% endblock %}

@@ -169,6 +169,15 @@ Shopware order and shows the confirmed PlentyONE order ID. Order editors can
 queue an existing order by its exact Shopware order number when the selected
 channel has order capture enabled.
 
+In **Storefront product details**, enable the PlentyONE item ID, variation
+ID and technical data tab separately for each storefront sales channel.
+The companion reads `plentymarkets_itemId`, `plentymarkets_variationId` and
+`plentymarkets_technicalData`, including values from the legacy connector.
+For new products, send these fields through the main or translation
+catalogues. Use integer IDs and localized technical text. Product pages
+show the tab only when technical text exists and use Shopware's HTML
+sanitizer to preserve supported markup.
+
 The authenticated Shopware API prefix is `/api/_action/webwikinger-plenty/v1`.
 
 | Method and suffix | Result |

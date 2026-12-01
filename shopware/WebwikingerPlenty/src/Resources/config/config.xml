@@ -13,4 +13,26 @@
             <defaultValue>false</defaultValue>
         </input-field>
     </card>
+    <card>
+        <title>Storefront product details</title>
+        <title lang="de-DE">Artikeldetails im Shop</title>
+        <input-field type="bool">
+            <name>showPlentyItemId</name>
+            <label>Show PlentyONE item ID</label>
+            <label lang="de-DE">PlentyONE-Artikel-ID anzeigen</label>
+            <defaultValue>false</defaultValue>
+        </input-field>
+        <input-field type="bool">
+            <name>showPlentyVariationId</name>
+            <label>Show PlentyONE variation ID</label>
+            <label lang="de-DE">PlentyONE-Varianten-ID anzeigen</label>
+            <defaultValue>false</defaultValue>
+        </input-field>
+        <input-field type="bool">
+            <name>showPlentyTechnicalData</name>
+            <label>Show technical data tab</label>
+            <label lang="de-DE">Reiter Technische Daten anzeigen</label>
+            <defaultValue>false</defaultValue>
+        </input-field>
+    </card>
 </config>

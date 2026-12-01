@@ -1,0 +1,9 @@
+{
+    "webwikingerPlenty": {
+        "product": {
+            "itemId": "PlentyONE-Artikel-ID",
+            "variationId": "PlentyONE-Varianten-ID",
+            "technicalData": "Technische Daten"
+        }
+    }
+}
