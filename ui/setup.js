@@ -735,7 +735,7 @@ copyMappingForm.addEventListener('submit', async event => {
         document.getElementById('product-copy-mapping-previous').textContent = plan.previousShopwareId ?? 'Automatische Zuordnung';
         document.getElementById('product-copy-mapping-target').textContent = plan.shopwareId;
         copyMappingReview.hidden = false;
-        copyMappingPlan = { path, selection, editId: plan.editId };
+        copyMappingPlan = { path, selection, editId: plan.editId, previousShopwareId: plan.previousShopwareId };
     } catch (error) {
         copyMappingStatus.textContent = error.message;
     } finally {
@@ -761,6 +761,9 @@ saveCopyMapping.addEventListener('click', async () => {
         copyMappingDialog.close();
         if (draft === productMappingRemovalBase()) {
             productCopyMappingSetId.value = saved.configuration.productCopyMappingSetId;
+            if (productMappingSearchType.value === 'id' && productMappingSearch.value.trim() === plan.previousShopwareId) {
+                productMappingSearch.value = plan.selection.shopwareId;
+            }
             selectedProductMappings.clear();
             showReport(saved, 'Zuordnung der Variantenkopie als Entwurf gespeichert', true);
             await showProductMappingList(1);
