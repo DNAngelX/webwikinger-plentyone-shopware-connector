@@ -400,6 +400,23 @@ export class ShopwareAdmin {
         }, true);
     }
 
+    async orderLegacyMetadata(id) {
+        return this.#orderSource(id, {
+            associations: { currency: {} },
+            includes: { order: ['id', 'orderNumber', 'salesChannelId', 'amountTotal', 'currency'], currency: ['id', 'isoCode'] },
+        }, false);
+    }
+
+    async legacyOrderReference(id) {
+        if (!shopwareId.test(id ?? '')) throw new Error('invalid_shopware_order_id');
+        const path = '/api/hashtagesplentyconnector/check/' + id;
+        const result = await this.#request(path, { allowNotFound: true });
+        if (result === null) return null;
+        if (result.shopwareOrderId !== id || ![result.plentyId, result.plentymarketsOrderId]
+            .every(value => Number.isSafeInteger(value) && value > 0)) throw new Error('order_legacy_receipt_invalid');
+        return { plentyId: result.plentyId, plentyOrderId: result.plentymarketsOrderId };
+    }
+
     async orderShipmentReference(id) {
         if (!shopwareId.test(id ?? '')) throw new Error('invalid_shopware_order_id');
         const path = '/api/_action/webwikinger-plenty/v1/orders/' + id;

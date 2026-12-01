@@ -684,6 +684,24 @@ source and Shopware only receive read operations. Applying the review saves
 an inactive draft with the selected changes. Review the catalogue, order
 rules and schedules separately before releasing.
 
+## Review historical Shopware orders
+
+Run `node relay/legacy-orders-review.mjs <connection-key> <sales-channel-id> <shopware-order-id> [...]`
+or use the read-only MCP tool `legacy_orders_preview`. Supply up to 100 order
+UUIDs for one sales channel. Keep the legacy Shopware companion active for
+the review so its original order receipts are available.
+
+A verified match requires the original Shopware receipt, the same
+PlentyONE client and referrer, a unique legacy external order number and
+the same currency and gross total. An existing reference for the new
+connector that points at a different order blocks the review. The report
+contains identifiers and issues only. It makes no writes.
+
+During a normal order import, an original receipt for the Shopware UUID or
+a matching legacy order number for that client and referrer stops automatic
+creation. Pause the old connector's order import before enabling the new
+import, since the two workers cannot coordinate a concurrent first write.
+
 ## Migrate a legacy Shopware catalogue
 
 Open **Alten Katalog übernehmen** in the PlentyONE Shopware setup, load the

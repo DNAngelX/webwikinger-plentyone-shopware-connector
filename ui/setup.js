@@ -88,6 +88,8 @@ const catalogueIssueLabels = {
     parent_export_excluded: 'Die Hauptvariante wurde vom Export ausgeschlossen.',
 };
 const orderFailureLabels = {
+    order_legacy_reference_requires_review: 'Für diese Bestellung gibt es bereits eine Referenz aus dem Altconnector. Prüfe die Zuordnung vor der Übernahme.',
+    order_legacy_reference_unavailable: 'Die Bestellnummer konnte nicht sicher mit vorhandenen PlentyONE-Aufträgen abgeglichen werden.',
     payment_mapping_missing_or_ambiguous: 'Die Shopware-Zahlungsart ist keiner eindeutigen PlentyONE-Zahlungsart zugeordnet.',
     shipping_mapping_missing_or_ambiguous: 'Die Shopware-Versandart ist keinem eindeutigen PlentyONE-Versandprofil zugeordnet.',
     order_variation_missing_or_ambiguous: 'Zu einer Shopware-Position wurde keine eindeutige PlentyONE-Variante gefunden.',

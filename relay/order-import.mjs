@@ -3,6 +3,7 @@
 import { OrderJournal } from './order-journal.mjs';
 import { planOrder, shopwareOrderId } from './order-plan.mjs';
 import { writeOrder } from './order-write.mjs';
+import { assertNoLegacyOrder } from './legacy-orders.mjs';
 import { syncLateOrderPayment, syncOrderCaptures } from './order-payment.mjs';
 import { prepareOrderRefunds } from './order-refund.mjs';
 import { applyOrderShipment } from './order-shipment.mjs';
@@ -98,6 +99,13 @@ try {
                 try {
                     if (apply) await beforeWrite();
                     const source = await shop.orderTransferMetadata(orderId, true);
+                    const checkLegacy = async () => {
+                        const [legacy] = await Promise.all([
+                            shop.legacyOrderReference(orderId), assertNoLegacyOrder(source, assignment, config.plentyClientId, request),
+                        ]);
+                        if (legacy !== null) throw new Error('order_legacy_reference_requires_review');
+                    };
+                    await checkLegacy();
                     const plan = await planOrder(source, assignment, config, request);
                     if (!apply) {
                         entries.push({ orderId, status: 'ready', itemCount: plan.order.orderItems.length,
@@ -116,7 +124,7 @@ try {
                             || transaction?.amount?.totalPrice !== source.transactions[0].amount?.totalPrice
                             || transaction?.stateMachineState?.technicalName !== 'paid') throw new Error('order_payment_source_changed');
                     };
-                    const plentyOrderId = await writeOrder(plan, origin.origin, journal, request, beforeWrite, beforePaymentWrite);
+                    const plentyOrderId = await writeOrder(plan, origin.origin, journal, request, beforeWrite, beforePaymentWrite, checkLegacy);
                     await (plan.payment ? beforePaymentWrite : beforeWrite)();
                     await shop.confirmTransferredOrder(orderId, plentyOrderId);
                     entries.push({ orderId, status: 'confirmed', plentyOrderId });

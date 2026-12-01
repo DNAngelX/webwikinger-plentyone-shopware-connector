@@ -10,6 +10,7 @@ import { inspectPaymentCaptures } from "../relay/order-plan.mjs";
 import { orderStatusActions } from "../relay/order-status.mjs";
 import { orderDocumentTypes } from "../relay/order-document.mjs";
 import { reviewLegacyProducts } from "../relay/legacy-product-preflight.mjs";
+import { reviewLegacyOrders } from "../relay/legacy-orders.mjs";
 import { captureLegacyCatalogueFilters, listLegacyCatalogues, migrateLegacyCatalogue, previewLegacyCatalogue } from "../ui/legacy-catalogue.js";
 
 const endpoint = new URL(process.env.PLENTY_CONNECTOR_URL ?? "");
@@ -506,6 +507,12 @@ server.registerTool("legacy_catalogue_apply_review", {
 }, ({ sourceId, reviewId, ...options }) => legacyTool(() => migrateLegacyCatalogue(readLegacy, sourceId, options, reviewId)));
 
 if (process.env.SHOPWARE_CONNECTOR_URL) {
+    server.registerTool("legacy_orders_preview", {
+        description: "Verify selected historical Shopware orders against their legacy receipts and existing PlentyONE orders. Creates no orders or payments.",
+        inputSchema: { connectionKey: key, salesChannelId: shopwareId, orderIds: z.array(shopwareId).min(1).max(100) },
+        annotations: { readOnlyHint: true },
+    }, ({ connectionKey, salesChannelId, orderIds }) => legacyTool(() =>
+        reviewLegacyOrders(connectionKey, salesChannelId, orderIds, readLegacy, process.env)));
     const selection = { revision: issueId, legacyConnectionId: z.number().int().positive() };
     server.registerTool("legacy_settings_preview", {
         description: "Review legacy assistant mappings, price contexts and complete advanced price rules using verified PlentyONE and Shopware references.",

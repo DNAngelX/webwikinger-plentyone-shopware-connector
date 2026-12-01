@@ -33,7 +33,7 @@ function orderPropertiesMatch(order, expected) {
         && row.value === wanted.value));
 }
 
-export async function writeOrder(plan, instance, journal, request, beforeWrite, beforePaymentWrite = beforeWrite) {
+export async function writeOrder(plan, instance, journal, request, beforeWrite, beforePaymentWrite = beforeWrite, checkLegacy) {
     const { plentyId } = plan.order;
     const scope = instance + '/' + plentyId;
     const orderScope = scope + '/' + plan.externalId;
@@ -105,7 +105,10 @@ export async function writeOrder(plan, instance, journal, request, beforeWrite, 
         ...plan.order,
         addressRelations: [{ typeId: 1, addressId: billingId }, { typeId: 2, addressId: shippingId }],
         relations: [...plan.order.relations, { referenceType: 'contact', referenceId: contactId, relation: 'receiver' }],
-    }), beforeWrite);
+    }), async () => {
+        await checkLegacy?.();
+        await beforeWrite();
+    });
 
     return complete(orderId);
 }
