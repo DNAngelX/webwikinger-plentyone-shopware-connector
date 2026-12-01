@@ -54,6 +54,7 @@ const configuration = z.strictObject({
     catalogueId: key.nullable().optional(),
     priceCurrencyId: z.string().regex(/^[a-f0-9]{32}$/).nullable().optional(),
     purchasePriceCurrencyId: shopwareId.nullable().optional(),
+    shopwareCategoryRootId: shopwareId.nullable().optional(),
     priceContexts: z.array(z.strictObject({
         shopwareSalesChannelId: shopwareId,
         countryCode: z.string().regex(/^[A-Z]{2}$/),

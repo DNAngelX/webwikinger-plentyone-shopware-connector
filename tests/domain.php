@@ -113,17 +113,22 @@ $purchaseCurrency = str_repeat('b', 32);
 same($purchaseCurrency, SetupConfiguration::normalize($draft + ['purchasePriceCurrencyId' => $purchaseCurrency])['purchasePriceCurrencyId'],
     'Accept an explicit purchase currency');
 rejected(fn () => SetupConfiguration::normalize($draft + ['purchasePriceCurrencyId' => 'EUR']), 'purchasePriceCurrencyId');
+same($purchaseCurrency, SetupConfiguration::normalize($draft + ['shopwareCategoryRootId' => $purchaseCurrency])['shopwareCategoryRootId'],
+    'Accept an existing Shopware category as configuration target');
+rejected(fn () => SetupConfiguration::normalize($draft + ['shopwareCategoryRootId' => '5']), 'shopwareCategoryRootId');
 $costRow = ['variationId' => 91, 'productNumber' => 'COST-91', 'name' => 'Fixture cost', 'plentyTaxId' => 1,
     'priceGross' => '14.00', 'priceNet' => '12.00', 'purchasePriceGross' => '4.20', 'purchasePriceNet' => '3.50', 'stock' => 0];
 $costTaxes = [1 => str_repeat('a', 32)];
 $costReferences = ['purchasePriceCurrencyId' => $purchaseCurrency];
 $referenceRows = [
-    $costRow + ['plentyUnitId' => 3, 'plentyManufacturerId' => 8, 'plentyAvailabilityId' => 1, 'plentyTagIds' => '[4, 17]'],
+    $costRow + ['plentyUnitId' => 3, 'plentyManufacturerId' => 8, 'plentyAvailabilityId' => 1, 'plentyTagIds' => '[4, 17]',
+        'plentyCategoryIds' => '[19, 20]'],
     ['variationId' => 92, 'plentyManufacturerId' => 77],
     ['variationId' => 93, 'parentVariationId' => 92, 'plentyManufacturerId' => 99],
 ];
-same(['manufacturer' => [], 'unit' => [3], 'deliveryTime' => [1], 'tag' => [4]],
-    ProductReferenceSource::used($referenceRows, ['manufacturer' => [8 => str_repeat('a', 32)], 'tag' => [17 => str_repeat('b', 32)]], [92 => null], null),
+same(['manufacturer' => [], 'unit' => [3], 'deliveryTime' => [1], 'tag' => [4], 'category' => [19]],
+    ProductReferenceSource::used($referenceRows, ['manufacturer' => [8 => str_repeat('a', 32)], 'tag' => [17 => str_repeat('b', 32)],
+        'category' => [20 => str_repeat('b', 32)]], [92 => null], null),
     'Use only unmapped references from eligible catalogue rows');
 same(['name' => 'Stück', 'translations' => [['language' => 'de', 'name' => 'Stück'], ['language' => 'en', 'name' => 'Pieces']],
     'fields' => ['shortCode' => 'PCE']], ProductReferenceSource::fields('unit', ['unitOfMeasurement' => 'PCE', 'names' => [

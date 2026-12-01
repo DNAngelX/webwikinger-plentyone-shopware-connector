@@ -18,7 +18,7 @@ final class SetupConfiguration
         $allowed = ['connectionKey', 'label', 'shopwareUrl', 'transport', 'plentyClientId', 'catalogueId',
             'channelAssignments', 'mappings', 'jobs', 'productOverrides', 'orderImport', 'orderStatusExports', 'orderDocumentExports', 'priceCurrencyId',
             'dynamicProperties', 'exportCrossSelling', 'exportProductVisibility', 'exportShipments', 'priceContexts', 'advancedPrices',
-            'purchasePriceCurrencyId', 'variantAttributeGroups'];
+            'purchasePriceCurrencyId', 'shopwareCategoryRootId', 'variantAttributeGroups'];
         self::assertKeys($input, $allowed);
         $transport = $input['transport'] ?? 'direct';
         if (!in_array($transport, ['direct', 'lanRelay'], true)) {
@@ -80,7 +80,7 @@ final class SetupConfiguration
         if ($documentTypes !== []) {
             $configuration['orderDocumentExports'] = array_values(array_intersect(ShipmentOrder::DOCUMENT_TYPES, $documentTypes));
         }
-        foreach (['priceCurrencyId', 'purchasePriceCurrencyId'] as $field) {
+        foreach (['priceCurrencyId', 'purchasePriceCurrencyId', 'shopwareCategoryRootId'] as $field) {
             if (isset($input[$field])) {
                 if (!self::isShopwareId($input[$field])) {
                     throw new InvalidArgumentException($field);

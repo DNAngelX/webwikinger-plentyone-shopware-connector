@@ -159,7 +159,7 @@ final class RunReport
             $kind = $failure['kind'] ?? null;
             $id = $failure['plentyId'] ?? null;
             $code = $failure['code'] ?? null;
-            if (!in_array($kind, ['manufacturer', 'deliveryTime', 'unit', 'tag'], true) || !is_int($id) || $id < 1
+            if (!in_array($kind, ['manufacturer', 'deliveryTime', 'unit', 'tag', 'category'], true) || !is_int($id) || $id < 1
                 || !is_string($code) || preg_match('/\A[a-zA-Z0-9_:.]{1,140}\z/', $code) !== 1
                 || isset($failures[$kind . ':' . $id])) {
                 throw new InvalidArgumentException('run_reference_failures_invalid');

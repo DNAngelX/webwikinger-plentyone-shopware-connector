@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-const kinds = ['manufacturer', 'unit', 'deliveryTime', 'tag'];
+const kinds = ['manufacturer', 'unit', 'deliveryTime', 'tag', 'category'];
 const shopwareId = /^[a-f0-9]{32}$/;
 const text = (value, limit) => typeof value === 'string' && value === value.trim() && value.length > 0
     && Buffer.byteLength(value) <= limit;
@@ -17,6 +17,7 @@ export function referenceDataPlans(preview, configuration) {
         const source = kind + ':' + plentyId;
         if (!kinds.includes(kind) || !Number.isInteger(plentyId) || plentyId < 1 || plentyId > 2147483647
             || !shopwareId.test(target ?? '') || result.has(target) || identities.has(source)
+            || (kind === 'category' && !shopwareId.test(configuration.shopwareCategoryRootId ?? ''))
             || configuration.mappings[kind]?.some(row => row.plentyId === String(plentyId))
             || (issue !== undefined ? issue !== 'reference_source_unavailable' : !validPlan(plan))) {
             throw new Error('catalogue_reference_plan_invalid');
@@ -24,7 +25,32 @@ export function referenceDataPlans(preview, configuration) {
         identities.add(source);
         result.set(target, plan);
     }
-    return result;
+    const categoryAnchors = new Set([configuration.shopwareCategoryRootId,
+        ...(configuration.mappings.category ?? []).map(row => row.shopwareId)]);
+    const ordered = new Map();
+    for (const [id, plan] of result) {
+        if (plan.kind !== 'category' || plan.issue || ordered.has(id)) {
+            ordered.set(id, plan);
+            continue;
+        }
+        const branch = new Map();
+        let current = plan;
+        while (current && !ordered.has(current.shopwareId)) {
+            if (current.kind !== 'category' || current.issue || categoryAnchors.has(current.shopwareId)
+                || branch.has(current.shopwareId) || branch.size >= 32) {
+                throw new Error('catalogue_reference_plan_invalid');
+            }
+            branch.set(current.shopwareId, current);
+            const parent = current.fields.parentId;
+            if (categoryAnchors.has(parent)) break;
+            current = result.get(parent);
+            if (!current || current.kind !== 'category' || current.issue) {
+                throw new Error('catalogue_reference_plan_invalid');
+            }
+        }
+        for (const [target, entry] of [...branch].reverse()) ordered.set(target, entry);
+    }
+    return ordered;
 }
 
 function validPlan(plan) {
@@ -36,6 +62,7 @@ function validPlan(plan) {
     if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return false;
     const keys = Object.keys(fields);
     if (kind === 'unit') return keys.length === 1 && text(fields.shortCode, 255);
+    if (kind === 'category') return keys.length === 1 && shopwareId.test(fields.parentId ?? '');
     if (kind === 'deliveryTime') return keys.length === 3 && Number.isInteger(fields.min) && fields.min >= 0
         && fields.max === fields.min && fields.unit === 'day';
     return keys.length === 2 && translations.length === 0 && (fields.description === null || text(fields.description, 16000))
@@ -43,6 +70,16 @@ function validPlan(plan) {
 }
 
 export function referencesForProduct(product, plans) {
-    return [...new Set([product.manufacturerId, product.unitId, product.deliveryTimeId, ...(product.catalogueAssociations?.tag ?? [])])]
-        .filter(id => plans.has(id));
+    const ids = new Set([product.manufacturerId, product.unitId, product.deliveryTimeId, ...(product.catalogueAssociations?.tag ?? [])]
+        .filter(id => plans.has(id)));
+    for (const id of product.catalogueAssociations?.category ?? []) {
+        let plan = plans.get(id);
+        const branch = [];
+        while (plan && !ids.has(plan.shopwareId)) {
+            branch.push(plan.shopwareId);
+            plan = plans.get(plan.fields?.parentId);
+        }
+        for (const target of branch.reverse()) ids.add(target);
+    }
+    return [...ids];
 }

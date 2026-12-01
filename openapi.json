@@ -2156,7 +2156,7 @@
             "description": "First blocked records in a reference data run. Compare with counts.failed for the total.",
             "type": "array", "maxItems": 25,
             "items": {"type": "object", "required": ["kind", "plentyId", "code"], "properties": {
-              "kind": {"enum": ["manufacturer", "deliveryTime", "unit", "tag"]},
+              "kind": {"enum": ["manufacturer", "deliveryTime", "unit", "tag", "category"]},
               "plentyId": {"type": "integer", "minimum": 1},
               "code": {"type": "string", "pattern": "^[a-zA-Z0-9_:.]{1,140}$"}
             }}
@@ -2270,6 +2270,7 @@
           },
           "priceCurrencyId": { "type": ["string", "null"], "pattern": "^[a-f0-9]{32}$" },
           "purchasePriceCurrencyId": { "type": ["string", "null"], "pattern": "^[a-f0-9]{32}$" },
+          "shopwareCategoryRootId": { "type": ["string", "null"], "pattern": "^[a-f0-9]{32}$", "description": "Existing Shopware parent category for catalogue categories when jobs.referenceData is enabled. Explicit category mappings take precedence." },
           "advancedPrices": {
             "type": "array", "maxItems": 100,
             "description": "Manage Shopware rule prices by PlentyONE price ID. An explicit empty list clears rows owned by this connection.",
@@ -2504,14 +2505,14 @@
       "CatalogueReferencePlan": {
         "type": "object", "required": ["kind", "plentyId", "shopwareId"],
         "properties": {
-          "kind": {"enum": ["manufacturer", "deliveryTime", "unit", "tag"]},
+          "kind": {"enum": ["manufacturer", "deliveryTime", "unit", "tag", "category"]},
           "plentyId": {"type": "integer", "minimum": 1},
           "shopwareId": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
           "issue": {"const": "reference_source_unavailable"},
           "name": {"type": "string"},
           "translations": {"type": "array", "items": {"type": "object", "required": ["language", "name"],
             "properties": {"language": {"type": "string", "pattern": "^[a-z]{2}$"}, "name": {"type": "string"}}}},
-          "fields": {"type": "object"}
+          "fields": {"type": "object", "description": "Category entries carry the destination parentId. The parent is an existing configured or mapped category, or another category in this plan."}
         },
         "oneOf": [{"required": ["issue"]}, {"required": ["name", "translations"]}]
       },

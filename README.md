@@ -89,7 +89,16 @@ Automation tab or `node relay/run-reference-data.mjs --apply`. The job keeps
 stable IDs and protects existing manual Shopware entities from overwrite.
 Preview its entries with `catalogue_reference_data_preview` via MCP or
 `GET /setup/drafts/{revision}/reference-data-preview` via REST.
-This requires PlentyONE 0.2.44 and companion 0.1.22.
+
+To include the item categories in `plentyCategoryIds`, enter an existing
+Shopware category ID in **Shopware-Oberkategorie für Katalogkategorien** or set
+`shopwareCategoryRootId` via REST or MCP. The relay creates the required
+PlentyONE ancestors and translates their names from the configured client.
+A mapped category is reused as it is. Unmapped descendants of a mapped
+category are created beneath that target. The configured root is used for
+branches without a mapped ancestor. The relay syncs category names and parent
+relationships. Shopware keeps the local category ordering and CMS settings.
+Category provisioning requires PlentyONE 0.2.45 and companion 0.1.23.
 
 Enable **Sichtbarkeit in Shopware** in the connection or set
 `exportProductVisibility` through REST or MCP to publish products in mapped

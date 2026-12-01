@@ -741,7 +741,7 @@ export class ShopwareAdmin {
 
     async syncCatalogueReference(plan, scope, beforeWrite) {
         const { kind, shopwareId: id } = plan;
-        if (!['manufacturer', 'deliveryTime', 'unit', 'tag'].includes(kind) || !shopwareId.test(id ?? '')
+        if (!['manufacturer', 'deliveryTime', 'unit', 'tag', 'category'].includes(kind) || !shopwareId.test(id ?? '')
             || !/^[a-f0-9]{64}$/.test(scope ?? '')) throw new Error('catalogue_reference_input_invalid');
         const labels = await this.#referenceLabels(plan);
         const fields = { name: labels.name, ...plan.fields,

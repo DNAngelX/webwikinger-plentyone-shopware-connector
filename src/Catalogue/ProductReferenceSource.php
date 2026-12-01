@@ -14,20 +14,30 @@ use WebwikingerShopware\Setup\CoreAccountApi;
 class ProductReferenceSource
 {
     private const FIELDS = ['manufacturer' => 'plentyManufacturerId', 'unit' => 'plentyUnitId',
-        'deliveryTime' => 'plentyAvailabilityId', 'tag' => 'plentyTagIds'];
+        'deliveryTime' => 'plentyAvailabilityId', 'tag' => 'plentyTagIds', 'category' => 'plentyCategoryIds'];
 
     public function __construct(
         private CoreAccountApi $api,
         private AvailabilityRepositoryContract $availabilities,
         private ManufacturerRepositoryContract $manufacturers,
-        private UnitRepositoryContract $units
+        private UnitRepositoryContract $units,
+        private CategoryReferenceSource $categories
     ) {
     }
 
-    public function plan(Request $request, array $rows, string $sourceKey, array $references, array $overrides, ?array $targets = null): array
+    public function plan(Request $request, array $rows, string $sourceKey, array $references, array $overrides,
+        array $configuration, ?array $targets = null): array
     {
         $used = self::used($rows, $references, $overrides, $targets);
         $entries = [];
+        $root = $configuration['shopwareCategoryRootId'] ?? null;
+        if ($root !== null && $used['category'] !== []) {
+            $categories = $this->categories->plan($used['category'], $references['category'] ?? [],
+                $root, $configuration['plentyClientId'], $sourceKey);
+            $entries = $categories['entries'];
+            $references['category'] = $categories['references'];
+        }
+        unset($used['category']);
         $availability = [];
         if ($used['deliveryTime'] !== []) {
             foreach ($this->availabilities->all() as $row) {
@@ -82,7 +92,7 @@ class ProductReferenceSource
             }
             foreach (self::FIELDS as $kind => $field) {
                 $raw = $row[$field] ?? null;
-                $ids = $kind === 'tag' ? ProductLinks::ids($raw) : ProductLinks::ids([$raw]);
+                $ids = in_array($kind, ['category', 'tag'], true) ? ProductLinks::ids($raw) : ProductLinks::ids([$raw]);
                 foreach ($ids ?? [] as $reference) {
                     if (!isset($references[$kind][$reference])) {
                         $used[$kind][$reference] = true;

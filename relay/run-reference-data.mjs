@@ -29,7 +29,7 @@ async function runReferences(request, origin, key, state, config, draftPath) {
     const scope = catalogueOwnershipScope(origin.origin, key);
     const counts = { scanned: 0, valid: 0, confirmed: 0, failed: 0, imagesWaiting: 0, imagesConfirmed: 0, imagesFailed: 0 };
     const referenceFailures = [];
-    const seen = new Set();
+    const seen = new Map();
     const startedAt = Math.floor(Date.now() / 1000);
     let interruption = null;
     let page = 1;
@@ -44,8 +44,10 @@ async function runReferences(request, origin, key, state, config, draftPath) {
             const plans = referenceDataPlans(preview, config);
             for (const [id, plan] of plans) {
                 if (seen.has(id)) continue;
-                seen.add(id);
                 let issue = plan.issue;
+                if (!issue && plan.kind === 'category' && seen.get(plan.fields.parentId)) {
+                    issue = 'catalogue_category_parent_failed';
+                }
                 if (!issue) {
                     if (!client) {
                         client = new ShopwareAdmin(target, await shopwareAccessToken(target, process.env, options), options);
@@ -60,6 +62,7 @@ async function runReferences(request, origin, key, state, config, draftPath) {
                 }
                 counts.scanned++;
                 counts.valid++;
+                seen.set(id, issue ?? null);
                 if (issue) {
                     counts.failed++;
                     if (referenceFailures.length < failureLimit) referenceFailures.push({ kind: plan.kind, plentyId: plan.plentyId, code: issue });

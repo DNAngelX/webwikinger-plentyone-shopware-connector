@@ -16,8 +16,9 @@ export async function inspectDomain(source, target, configuration) {
         const dynamicProperties = configuration.dynamicProperties ?? [];
         const groups = [
             ['salesChannel', configuration.channelAssignments.map(row => row.shopwareSalesChannelId)],
-            ...['payment', 'shipping', 'tax', 'mediaFolder', 'customerGroup', 'manufacturer', 'deliveryTime', 'unit', 'category', 'tag'].map(kind =>
+            ...['payment', 'shipping', 'tax', 'mediaFolder', 'customerGroup', 'manufacturer', 'deliveryTime', 'unit', 'tag'].map(kind =>
                 [kind, (configuration.mappings[kind] ?? []).map(row => row.shopwareId)]),
+            ['category', [configuration.shopwareCategoryRootId, ...(configuration.mappings.category ?? []).map(row => row.shopwareId)].filter(Boolean)],
             ['propertyOption', [...(configuration.mappings.propertyOption ?? []), ...(configuration.mappings.variantOption ?? []),
                 ...dynamicProperties.flatMap(rule => rule.values)].map(row => row.shopwareId)],
             ['propertyGroup', [...dynamicProperties, ...(configuration.variantAttributeGroups ?? [])].map(rule => rule.shopwareGroupId).filter(Boolean)],

@@ -8,6 +8,7 @@ namespace Webwikinger\Plenty\Catalogue;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
 use RuntimeException;
+use Shopware\Core\Defaults;
 use Shopware\Core\Framework\Context;
 use Shopware\Core\Framework\DataAbstractionLayer\DefinitionInstanceRegistry;
 use Shopware\Core\Framework\DataAbstractionLayer\Entity;
@@ -16,7 +17,8 @@ use Shopware\Core\Framework\Uuid\Uuid;
 
 final class CatalogueReferences
 {
-    private const ENTITIES = ['manufacturer' => 'product_manufacturer', 'unit' => 'unit', 'deliveryTime' => 'delivery_time', 'tag' => 'tag'];
+    private const ENTITIES = ['manufacturer' => 'product_manufacturer', 'unit' => 'unit', 'deliveryTime' => 'delivery_time',
+        'tag' => 'tag', 'category' => 'category'];
 
     public function __construct(private readonly Connection $database, private readonly DefinitionInstanceRegistry $definitions)
     {
@@ -39,9 +41,17 @@ final class CatalogueReferences
             if ($owner === false && $current !== null) {
                 return ['error' => 'catalogue_reference_manual_conflict'];
             }
+            if ($kind === 'category') {
+                $parentId = $fields['parentId'];
+                $parent = $repository->search(new Criteria([$parentId]), $context)->first();
+                if ($parent === null || $parentId === $id || str_contains($parent->get('path') ?? '', '|' . $id . '|')) {
+                    return ['error' => 'catalogue_category_parent_invalid'];
+                }
+            }
             $changed = $current === null || !$this->matches($kind, $binaryId, $current, $fields);
             if ($changed) {
-                $repository->upsert([['id' => $id] + $fields], $context);
+                $defaults = $kind === 'category' && $current === null ? ['active' => true, 'type' => 'page'] : [];
+                $repository->upsert([['id' => $id] + $fields + $defaults], $context);
                 $confirmed = $repository->search($criteria, $context)->first();
                 if ($confirmed === null || !$this->matches($kind, $binaryId, $confirmed, $fields)) {
                     throw new RuntimeException('catalogue_reference_unconfirmed');
@@ -71,9 +81,12 @@ final class CatalogueReferences
         }
         // Shopware's hydration context can omit translation rows outside its current language chain.
         $table = self::ENTITIES[$kind];
+        $versioned = $kind === 'category';
         $stored = $this->database->fetchAllKeyValue(
-            'SELECT LOWER(HEX(language_id)), name FROM ' . $table . '_translation WHERE ' . $table . '_id = ?',
-            [$binaryId], [ParameterType::BINARY]
+            'SELECT LOWER(HEX(language_id)), name FROM ' . $table . '_translation WHERE ' . $table . '_id = ?'
+                . ($versioned ? ' AND category_version_id = ?' : ''),
+            $versioned ? [$binaryId, Uuid::fromHexToBytes(Defaults::LIVE_VERSION)] : [$binaryId],
+            $versioned ? [ParameterType::BINARY, ParameterType::BINARY] : [ParameterType::BINARY]
         );
         foreach ($translations as $language => $translation) {
             if (($stored[$language] ?? null) !== $translation['name']) {

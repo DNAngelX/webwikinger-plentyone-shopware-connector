@@ -20,6 +20,24 @@ test('reference plans protect manual mappings and match each product only to rel
     assert.equal(referenceDataPlans(preview([{ ...tag, issue: 'reference_source_unavailable' }]), config).size, 1);
 });
 
+test('category plans order ancestors, preserve explicit anchors and reject malformed trees', () => {
+    const root = 'b'.repeat(32);
+    const manual = 'c'.repeat(32);
+    const parent = { kind: 'category', plentyId: 23, shopwareId: 'd'.repeat(32), name: 'Root branch',
+        translations: [], fields: { parentId: root } };
+    const child = { ...parent, plentyId: 24, shopwareId: 'e'.repeat(32), fields: { parentId: parent.shopwareId } };
+    const mappedBranch = { ...parent, plentyId: 25, shopwareId: 'f'.repeat(32), fields: { parentId: manual } };
+    const mapping = { ...config, shopwareCategoryRootId: root, mappings: { category: [{ plentyId: '7', shopwareId: manual }] } };
+    const plans = referenceDataPlans(preview([child, mappedBranch, parent]), mapping);
+    assert.deepEqual([...plans.keys()], [parent.shopwareId, child.shopwareId, mappedBranch.shopwareId]);
+    assert.deepEqual(referencesForProduct({ catalogueAssociations: { category: [manual, child.shopwareId] } }, plans),
+        [parent.shopwareId, child.shopwareId]);
+    assert.throws(() => referenceDataPlans(preview([child]), mapping), /catalogue_reference_plan_invalid/);
+    assert.throws(() => referenceDataPlans(preview([parent]), config), /catalogue_reference_plan_invalid/);
+    assert.throws(() => referenceDataPlans(preview([child, { ...parent, fields: { parentId: child.shopwareId } }]), mapping),
+        /catalogue_reference_plan_invalid/);
+});
+
 test('Shopware reference writes obey the final guard and require a scoped confirmation', async () => {
     const origin = 'https://shop.invalid';
     const scope = 'd'.repeat(64);

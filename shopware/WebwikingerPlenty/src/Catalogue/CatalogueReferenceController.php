@@ -31,6 +31,8 @@ final class CatalogueReferenceController
         requirements: ['id' => self::ID], defaults: ['kind' => 'deliveryTime', '_acl' => ['delivery_time:read', 'delivery_time:create', 'delivery_time:update']])]
     #[Route(path: '/tag/{id}', name: 'api.action.webwikinger_plenty.managed_tag', methods: ['PUT'],
         requirements: ['id' => self::ID], defaults: ['kind' => 'tag', '_acl' => ['tag:read', 'tag:create', 'tag:update']])]
+    #[Route(path: '/category/{id}', name: 'api.action.webwikinger_plenty.managed_category', methods: ['PUT'],
+        requirements: ['id' => self::ID], defaults: ['kind' => 'category', '_acl' => ['category:read', 'category:create', 'category:update']])]
     public function update(string $id, string $kind, Request $request, Context $context): JsonResponse
     {
         if ($context->getVersionId() !== Defaults::LIVE_VERSION || $context->getLanguageId() !== Defaults::LANGUAGE_SYSTEM) {
@@ -64,6 +66,7 @@ final class CatalogueReferenceController
             'manufacturer' => ['description', 'link'],
             'unit' => ['shortCode', 'translations'],
             'deliveryTime' => ['min', 'max', 'unit', 'translations'],
+            'category' => ['parentId', 'translations'],
             default => [],
         };
         if (array_diff(array_keys($fields), ['name', ...$allowed]) !== []) {
@@ -85,6 +88,7 @@ final class CatalogueReferenceController
             'unit' => self::text($fields['shortCode'] ?? null, 255),
             'deliveryTime' => is_int($fields['min'] ?? null) && $fields['min'] >= 0
                 && ($fields['max'] ?? null) === $fields['min'] && ($fields['unit'] ?? null) === 'day',
+            'category' => is_string($fields['parentId'] ?? null) && preg_match('/\A' . self::ID . '\z/', $fields['parentId']) === 1,
             default => true,
         };
     }

@@ -66,7 +66,7 @@ class CatalogueService
         $references = $this->productReferences($configuration);
         $referencePlan = null;
         if (!$priceStock && !$imagesOnly && $sourceKey !== null && ($configuration['jobs']['referenceData'] ?? false)) {
-            $referencePlan = $this->referenceData->plan($request, $rows, $sourceKey, $references, $overrides);
+            $referencePlan = $this->referenceData->plan($request, $rows, $sourceKey, $references, $overrides, $configuration);
             $references = $referencePlan['references'];
         }
         $contextPrices = !$imagesOnly && ($selected === null || $selected['prices']) && !empty($configuration['priceContexts']);
@@ -179,7 +179,7 @@ class CatalogueService
 
             $pageReferences = $references;
             if ($manageReferences) {
-                $referencePlan = $this->referenceData->plan($request, $rows, $sourceKey, $references, $overrides, $targets);
+                $referencePlan = $this->referenceData->plan($request, $rows, $sourceKey, $references, $overrides, $configuration, $targets);
                 $pageReferences = $referencePlan['references'];
                 $referencePlans += array_column($referencePlan['entries'], null, 'shopwareId');
             }
@@ -288,7 +288,7 @@ class CatalogueService
         [$rows, $nextPage] = $this->pageRows($id, $page);
         $references = $this->productReferences($configuration);
         $overrides = array_column($configuration['productOverrides'] ?? [], 'shopwareId', 'variationId');
-        $plan = $this->referenceData->plan($request, $rows, $sourceKey, $references, $overrides);
+        $plan = $this->referenceData->plan($request, $rows, $sourceKey, $references, $overrides, $configuration);
 
         return ['catalogueId' => $id, 'page' => $page, 'nextPage' => $nextPage, 'referenceDataSource' => 'catalogue',
             'referenceData' => $plan['entries']];
