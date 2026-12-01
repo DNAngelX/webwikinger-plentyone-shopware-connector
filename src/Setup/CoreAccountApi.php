@@ -89,6 +89,11 @@ class CoreAccountApi
         return $this->get($request, 'pim/variations?itemsPerPage=25&with=attributeValues&ids=' . rawurlencode(implode(',', $variationIds)));
     }
 
+    public function variationsWithBaseAndAttributes(Request $request, array $ids): array
+    {
+        return $this->get($request, 'pim/variations?itemsPerPage=25&with=base,attributeValues&ids=' . rawurlencode(implode(',', $ids)));
+    }
+
     public function variantAttributeValues(Request $request, int $page, string $attributeId): array
     {
         return $this->get($request, 'items/attributes/' . rawurlencode($attributeId) . '/values?with=names&itemsPerPage=50&page=' . $page);

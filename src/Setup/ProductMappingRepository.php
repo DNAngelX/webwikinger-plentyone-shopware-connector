@@ -147,8 +147,39 @@ class ProductMappingRepository
         return $inline + array_column($entries, 'shopwareId', 'variationId');
     }
 
+    public function resolveCopies(array $configuration, array $variationIds): array
+    {
+        if (!isset($configuration['productCopyMappingSetId'])) {
+            return [];
+        }
+
+        return array_column($this->lookup($configuration['connectionKey'], $configuration['productCopyMappingSetId'],
+            'variationId', $variationIds), 'shopwareId', 'variationId');
+    }
+
     public function validateConfiguration(array $configuration): void
     {
+        if (isset($configuration['productCopyMappingSetId'])) {
+            $copies = $this->get($configuration['connectionKey'], $configuration['productCopyMappingSetId']);
+            $main = isset($configuration['productMappingSetId'])
+                ? $this->get($configuration['connectionKey'], $configuration['productMappingSetId']) : null;
+            $inline = array_column($configuration['productOverrides'] ?? [], 'shopwareId', 'variationId');
+            $inlineTargets = array_fill_keys(array_filter(array_values($inline)), true);
+            foreach (array_chunk(array_column($copies->variationBlocks, 'id'), 25) as $blockIds) {
+                foreach ($this->requireBlocks($copies->connectionKey, $blockIds) as $block) {
+                    $copyTargets = array_column($block->entries, 'shopwareId', 'variationId');
+                    $mainTargets = $main === null ? [] : array_column($this->entries($main, 'variationId', array_keys($copyTargets)), 'shopwareId', 'variationId');
+                    foreach ($copyTargets as $id => $target) {
+                        if ($target === null || isset($inlineTargets[$target]) || (!isset($inline[$id]) && !isset($mainTargets[$id]))) {
+                            throw new InvalidArgumentException('product_copy_mapping_conflict');
+                        }
+                    }
+                    if ($main !== null && $this->entries($main, 'shopwareId', array_values($copyTargets)) !== []) {
+                        throw new InvalidArgumentException('product_copy_mapping_conflict');
+                    }
+                }
+            }
+        }
         if (!isset($configuration['productMappingSetId'])) {
             return;
         }

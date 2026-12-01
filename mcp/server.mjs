@@ -76,6 +76,7 @@ const configuration = z.strictObject({
     incrementalProducts: z.boolean().optional(),
     exportProductVisibility: z.boolean().optional(),
     activateMainWithActiveVariants: z.boolean().optional(),
+    exportMainVariationCopies: z.boolean().optional(),
     exportCategoryImages: z.boolean().optional(),
     exportCategoryOrder: z.boolean().optional(),
     exportShipments: z.boolean().optional(),
@@ -90,6 +91,7 @@ const configuration = z.strictObject({
         shopwareId: z.string().regex(/^[a-f0-9]{32}$/).nullable(),
     })).max(250).optional(),
     productMappingSetId: issueId.optional(),
+    productCopyMappingSetId: issueId.optional(),
     dynamicProperties: z.array(z.strictObject({
         propertyId: z.number().int().min(1).max(2147483647),
         language: z.string().regex(/^[a-z]{2}$/).optional(),
@@ -670,6 +672,7 @@ if (process.env.SHOPWARE_CONNECTOR_URL) {
     server.registerTool("legacy_products_save_review", {
         description: "Recheck reviewed product, variant option and reference mappings and save selected proposals to an unpublished draft.",
         inputSchema: { ...productSelection, reviewId: issueId, variationIds: z.array(z.number().int().positive()).max(100).optional(),
+            copyVariationIds: z.array(z.number().int().positive()).max(100).optional(),
             attributeValueIds: z.array(z.number().int().positive()).max(250).optional(),
             referenceIds: z.array(z.string().regex(legacyReferenceId)).max(250).optional(),
             saveAsMappingSet: z.boolean().optional() },

@@ -180,7 +180,7 @@ export async function inspectLegacyProducts(draft, input, origin, plentyRead, sh
     }
     const variantOptions = plan.includeVariantOptions
         ? await inspectLegacyVariantOptions(plan.items, entries, config, plentyRead, shopware,
-            async (itemId, variationId) => distinctSkuIds(await loadLinks(itemId, variationId)))
+            async (itemId, variationId) => distinctSkuIds(await loadLinks(itemId, variationId)), mainCopies)
         : null;
     const productReferences = plan.includeProductReferences
         ? await inspectLegacyProductReferences(plan.items, entries, config, plentyRead, shopware) : null;
@@ -194,26 +194,31 @@ export async function inspectLegacyProducts(draft, input, origin, plentyRead, sh
 export function withReviewedOverrides(draft, report, review) {
     if (report.reviewId !== review?.reviewId || report.revision !== draft.revision) throw new Error('legacy_product_review_stale');
     const selected = review.variationIds ?? [];
+    const selectedCopies = review.copyVariationIds ?? [];
     const selectedValues = review.attributeValueIds ?? [];
     const selectedReferences = review.referenceIds ?? [];
     if ((review.saveAsMappingSet !== undefined && typeof review.saveAsMappingSet !== 'boolean')
-        || !validSelection(selected, 100) || !validSelection(selectedValues, 250) || !Array.isArray(selectedReferences)
+        || !validSelection(selected, 100) || !validSelection(selectedCopies, 100) || !validSelection(selectedValues, 250) || !Array.isArray(selectedReferences)
         || selectedReferences.length > 250 || new Set(selectedReferences).size !== selectedReferences.length
         || selectedReferences.some(id => typeof id !== 'string' || !legacyReferenceId.test(id))
-        || selected.length + selectedValues.length + selectedReferences.length === 0) {
+        || selected.length + selectedCopies.length + selectedValues.length + selectedReferences.length === 0) {
         throw new Error('invalid_legacy_product_review_selection');
     }
     const proposals = new Map(report.proposedOverrides.map(row => [row.variationId, row]));
+    const pairs = new Map((report.mainCopies ?? []).filter(row => row.status === 'verified_pair').map(row => [row.variationId, row]));
     const optionProposals = new Map((report.variantOptions?.proposedMappings ?? []).map(row => [Number(row.plentyId), row]));
     const referenceProposals = new Map((report.productReferences?.proposedMappings ?? []).map(row => [row.id, row]));
-    if (selected.some(id => !proposals.has(id)) || selectedValues.some(id => !optionProposals.has(id))
+    if (selected.some(id => !proposals.has(id)) || selectedCopies.some(id => !pairs.has(id)) || selectedValues.some(id => !optionProposals.has(id))
         || selectedReferences.some(id => !referenceProposals.has(id))) {
         throw new Error('legacy_product_review_selection_unverified');
     }
     const config = draft.configuration;
-    const productOverrides = [...(config.productOverrides ?? []), ...selected.map(id => proposals.get(id))];
+    const overrides = new Map([...(config.productOverrides ?? []), ...selected.map(id => proposals.get(id))]
+        .map(row => [row.variationId, row]));
+    for (const id of selectedCopies) overrides.set(id, { variationId: id, shopwareId: pairs.get(id).shopwareMainId });
+    const productOverrides = [...overrides.values()];
     const variantOption = [...(config.mappings?.variantOption ?? []), ...selectedValues.map(id => optionProposals.get(id))];
-    if ((productOverrides.length > 250 && !review.saveAsMappingSet) || variantOption.length > 250) {
+    if ((productOverrides.length > 250 && !review.saveAsMappingSet && !selectedCopies.length) || variantOption.length > 250) {
         throw new Error('legacy_product_review_limit');
     }
     const mappings = { ...config.mappings, ...(selectedValues.length ? { variantOption } : {}) };
@@ -247,7 +252,8 @@ export function withReviewedOverrides(draft, report, review) {
     }
     return {
         ...config,
-        ...(selected.length ? { productOverrides } : {}),
+        ...(selected.length || selectedCopies.length ? { productOverrides } : {}),
+        ...(selectedCopies.length ? { exportMainVariationCopies: true } : {}),
         ...(selectedValues.length || updatedReferences ? { mappings } : {}),
         ...(updatedRules ? { dynamicProperties: [...rules.values()] } : {}),
     };
@@ -284,7 +290,7 @@ export async function reviewLegacyProducts(revision, input, request, environment
     if (review === null) return report;
 
     const candidate = withReviewedOverrides(draft, report, review);
-    if (review.saveAsMappingSet && review.variationIds?.length) {
+    if ((review.saveAsMappingSet && review.variationIds?.length) || review.copyVariationIds?.length) {
         const rowMap = new Map();
         for await (const entries of mappingPages(request, config)) {
             for (const row of entries) rowMap.set(row.variationId, row);
@@ -293,6 +299,21 @@ export async function reviewLegacyProducts(revision, input, request, environment
         const set = await uploadProductMappings(revision, config.connectionKey, [...rowMap.values()], request);
         candidate.productMappingSetId = set.setId;
         delete candidate.productOverrides;
+    }
+    if (review.copyVariationIds?.length) {
+        const copies = new Map();
+        for await (const entries of mappingPages(request, { ...config, productMappingSetId: config.productCopyMappingSetId })) {
+            for (const row of entries) copies.set(row.variationId, row);
+        }
+        const selected = new Set(review.copyVariationIds);
+        for (const row of report.mainCopies) {
+            if (selected.has(row.variationId)) {
+                const current = copies.get(row.variationId);
+                if (current && current.shopwareId !== row.shopwareCopyId) throw new Error('legacy_main_copy_mapping_conflict');
+                copies.set(row.variationId, { variationId: row.variationId, shopwareId: row.shopwareCopyId });
+            }
+        }
+        candidate.productCopyMappingSetId = (await uploadProductMappings(revision, config.connectionKey, [...copies.values()], request)).setId;
     }
     const expected = await request(root + 'setup/preview', candidate);
     if (!revisionPattern.test(expected.revision ?? '') || expected.state !== 'draft'
@@ -304,6 +325,7 @@ export async function reviewLegacyProducts(revision, input, request, environment
     }
     return { connectionKey: config.connectionKey, baseRevision: revision, draftRevision: saved.revision,
         reviewId: report.reviewId, ...(review.variationIds ? { variationIds: review.variationIds } : {}),
+        ...(review.copyVariationIds ? { copyVariationIds: review.copyVariationIds } : {}),
         ...(review.attributeValueIds ? { attributeValueIds: review.attributeValueIds } : {}),
         ...(review.referenceIds ? { referenceIds: review.referenceIds } : {}), released: false };
 }

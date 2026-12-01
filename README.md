@@ -697,6 +697,13 @@ Include the main variation in the catalogue. The relay uses a full product
 run with this setting so a status change on a child is also reflected on its
 parent. The legacy settings review can carry over `variation_overwrite`.
 
+Enable `exportMainVariationCopies` to represent PlentyONE main variations that
+have attributes as a Shopware parent with the `_COPY` suffix and a child with
+the original SKU. Map the source attribute options as you would for other
+variants. The product, price, stock, image and translation jobs use the same
+pair. Canonical SEO paths remain on the parent. The relay checks both Shopware
+IDs, numbers and their relationship before applying a pair.
+
 ### Export product custom fields
 
 Map `productCustomFields` in the main catalogue to a JSON object with the target
@@ -1008,7 +1015,11 @@ Set `includeMainCopies` to `true` to inspect legacy main-variation copy pairs
 in the CLI or `legacy_products_preview` MCP tool. The report checks both
 Shopware IDs against the PlentyONE market and account, the `_COPY` suffix and
 the parent relation. It lists the source and target option IDs for review.
-Copy pairs stay in `mainCopies` until the pair migration is available.
+Choose verified pairs with `copyVariationIds` in the review. The relay seals
+the reviewed parents in the standard product mapping set and their children
+in `productCopyMappingSetId`, then saves both on an unpublished draft. Use
+`includeVariantOptions` to review the corresponding attribute options in the
+same pass. Source rows that claim other Shopware IDs require a new review.
 
 Set `includeVariantOptions` to `true` to recover attribute value mappings
 from verified variants. Include the main variations in the product selection

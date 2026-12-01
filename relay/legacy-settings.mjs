@@ -18,7 +18,8 @@ const mappings = {
     customerGroup: ['match_class', 'classId', 'swClassId'],
 };
 const controls = { products: 'catalog_controls', images: 'images_controls', stocks: 'stock_controls', prices: 'price_controls' };
-const options = { item_cross_selling: 'exportCrossSelling', variation_overwrite: 'activateMainWithActiveVariants' };
+const options = { item_cross_selling: 'exportCrossSelling', variation_overwrite: 'activateMainWithActiveVariants',
+    variation_copy: 'exportMainVariationCopies' };
 const mediaKeys = new Map([['product', 'default'], ['file_type_properties', 'productFiles']]);
 const bidirectional = new Set(['payment', 'shipping', 'channel']);
 

@@ -15,10 +15,12 @@ const codePattern = /^[a-zA-Z0-9_:.]{1,140}$/;
 const failureLimit = 25;
 const safeError = error => codePattern.test(error?.message ?? '') ? error.message : 'translation_job_failed';
 
-function checkPage(data, page, catalogue, runKey, fingerprint, mappingId) {
+function checkPage(data, page, catalogue, runKey, fingerprint, config) {
     if (data?.page !== page || data.catalogueId !== catalogue.catalogueId || data.shopwareLanguageId !== catalogue.shopwareLanguageId
         || (data.nextPage !== null && (data.nextPage !== page + 1 || page >= 10000)) || !Array.isArray(data.entries)
-        || (mappingId && mappingId !== data.productMappingSetId) || !validCatalogueRead(data.catalogueRead, runKey, fingerprint)
+        || (config.productMappingSetId && config.productMappingSetId !== data.productMappingSetId)
+        || (config.exportMainVariationCopies === true && data.mainVariationCopies !== true)
+        || !validCatalogueRead(data.catalogueRead, runKey, fingerprint)
         || data.entries.some(row => typeof row?.skipped !== 'boolean' || !Array.isArray(row.issues) || row.issues.some(code => !codePattern.test(code))
             || (row.variationId !== null && (!Number.isSafeInteger(row.variationId) || row.variationId < 1))
             || (!row.skipped && !row.issues.length && (!targetPattern.test(row.productId ?? '') || !Number.isSafeInteger(row.variationId)
@@ -73,7 +75,7 @@ async function runTranslations(request, key, state, config, draftPath, origin) {
                 catalogueReadQuery(query, runKey, fingerprint);
                 if (process.env.PLENTY_CATALOGUE_READ_AHEAD === '0') query.set('readAhead', '0');
                 const data = await request(draftPath + '/translation-preview?' + query);
-                checkPage(data, page, catalogue, runKey, fingerprint, config.productMappingSetId);
+                checkPage(data, page, catalogue, runKey, fingerprint, config);
                 fingerprint = data.catalogueRead.fingerprint;
                 paging.nativePagesRead += data.catalogueRead.nativePagesRead;
                 if (data.catalogueRead.cacheHit) paging.cachedPages++;
@@ -86,17 +88,23 @@ async function runTranslations(request, key, state, config, draftPath, origin) {
                         record(catalogue, row, row.issues[0]);
                     } else if (row.skipped) {
                         counts.skipped++;
-                    } else if (seenProducts.has(row.productId)) {
+                    } else if (seenProducts.has(row.productId) || (row.mainVariationCopy && seenProducts.has(row.mainVariationCopy.id))) {
                         record(catalogue, row, 'duplicate_translation_product');
                     } else {
                         seenProducts.add(row.productId);
+                        if (row.mainVariationCopy) seenProducts.add(row.mainVariationCopy.id);
                         counts.valid++;
                         try {
                             const target = { productId: row.productId, productNumber: row.productNumber, languageId: catalogue.shopwareLanguageId };
-                            const textChanged = Object.keys(row.fields).length > 0 && await shopware.syncProductTranslation({ ...target, fields: row.fields }, guard);
+                            const copy = row.mainVariationCopy;
+                            if (copy) await shopware.verifyMainVariationCopy({ id: row.productId, productNumber: row.productNumber }, copy);
+                            const hasText = Object.keys(row.fields).length > 0;
+                            const textChanged = hasText && await shopware.syncProductTranslation({ ...target, fields: row.fields }, guard);
+                            const copyChanged = copy && hasText && await shopware.syncProductTranslation({ ...target, productId: copy.id,
+                                productNumber: copy.productNumber, fields: row.fields }, guard);
                             const seoChanged = row.seoUrl !== undefined && await shopware.syncProductSeo({ ...target, scope }, row.seoUrl, assignedChannels, guard);
                             counts.confirmed++;
-                            if (!textChanged && !seoChanged) counts.unchanged++;
+                            if (!textChanged && !copyChanged && !seoChanged) counts.unchanged++;
                         } catch (error) {
                             counts.failed++;
                             const code = safeError(error);

@@ -160,13 +160,14 @@ function reconcile(rows, mappings, descriptors, attributes) {
     }
 }
 
-export async function inspectLegacyVariantOptions(items, entries, config, read, shopware, parentSkuIds) {
+export async function inspectLegacyVariantOptions(items, entries, config, read, shopware, parentSkuIds, mainCopies = []) {
     const accepted = new Map(entries.filter(row => ['matched', 'already_assigned'].includes(row.status))
         .map(row => [row.variationId, row]));
     const matched = items.filter(item => accepted.has(item.variationId));
     const sources = await sourceVariations(matched, read);
     const paired = await pairedVariants(matched, accepted, sources, parentSkuIds, shopware);
-    const confirmed = paired.filter(row => row.status === 'confirmed');
+    const confirmed = [...paired.filter(row => row.status === 'confirmed'), ...mainCopies.filter(row => row.status === 'verified_pair')
+        .map(row => ({ variationId: row.variationId, values: row.sourceOptions, optionIds: row.optionIds }))];
     const attributes = await readAttributes(confirmed, read);
     const mappings = config.mappings?.variantOption ?? [];
     const currentOptions = mappings.filter(row => attributes.has(Number(row.plentyId))).map(row => row.shopwareId);

@@ -110,6 +110,11 @@ const catalogueIssueLabels = {
     valid_price_required: 'Brutto- oder Nettopreis fehlt oder ist ungültig.',
     product_visibility_source_unavailable: 'Die Märkte der Variante konnten in PlentyONE nicht vollständig gelesen werden.',
     main_variation_activation_source_unavailable: 'PlentyONE hat den Status der Untervarianten nicht bestätigt. Wiederhole die Produktprüfung.',
+    main_copy_source_unavailable: 'PlentyONE hat die Attribute für die Variantenkopie nicht vollständig geliefert.',
+    main_copy_source_changed: 'Die zugeordnete Variantenkopie hat in PlentyONE keine passenden Hauptvariantenattribute mehr.',
+    main_copy_product_number_invalid: 'Die Artikelnummer ist zusammen mit dem Zusatz _COPY länger als 64 Zeichen oder fehlt.',
+    main_copy_target_missing: 'Der Hauptartikel oder seine Variantenkopie fehlt in Shopware. Starte zuerst den Produktlauf oder prüfe die Zuordnung.',
+    main_copy_target_conflict: 'Artikelnummer oder Elternbeziehung der Variantenkopie stimmt in Shopware nicht mit der Vorschau überein.',
     product_custom_fields_invalid: 'Gib Produktzusatzfelder als JSON-Objekt mit Text, Zahlen, Wahrheitswerten oder Listen dieser Werte an.',
     product_file_fields_invalid: 'Gib Produktdateien als JSON-Objekt mit Shopware-Feldnamen an. Ein Feld darf nur einmal zugeordnet sein.',
     product_file_source_invalid: 'Gib eine HTTPS-URL oder einen gültigen PlentyONE-Dateipfad an.',
@@ -1148,6 +1153,7 @@ function configuration() {
         ...(fields.has('exportCrossSelling') ? { exportCrossSelling: true } : {}),
         ...(fields.has('exportProductVisibility') ? { exportProductVisibility: true } : {}),
         ...(fields.has('activateMainWithActiveVariants') ? { activateMainWithActiveVariants: true } : {}),
+        ...(fields.has('exportMainVariationCopies') ? { exportMainVariationCopies: true } : {}),
         ...(fields.has('exportCategoryImages') ? { exportCategoryImages: true } : {}),
         ...(fields.has('exportCategoryOrder') ? { exportCategoryOrder: true } : {}),
         ...(fields.has('incrementalProducts') ? { incrementalProducts: true } : {}),
@@ -1161,6 +1167,7 @@ function configuration() {
         ...(translationCatalogues.length ? { translationCatalogues: normalizedTranslationCatalogues() } : {}),
         productOverrides: product.map(row => ({ variationId: Number(row.plentyId), shopwareId: row.shopwareId })),
         ...(fields.get('productMappingSetId') ? { productMappingSetId: fields.get('productMappingSetId') } : {}),
+        ...(fields.get('productCopyMappingSetId') ? { productCopyMappingSetId: fields.get('productCopyMappingSetId') } : {}),
         ...(hasOrderSettings ? { orderImport: {
             locationId: Number(orderFields.locationId), warehouseId: Number(orderFields.warehouseId),
             statusId: Number(orderFields.statusId), currency: orderFields.currency,
@@ -1296,7 +1303,7 @@ async function openDraft(revision) {
         const report = await api('/setup/drafts/' + encodeURIComponent(revision));
         const config = report.configuration;
         for (const key of ['label', 'connectionKey', 'shopwareUrl', 'transport', 'plentyClientId', 'catalogueId',
-            'priceCurrencyId', 'purchasePriceCurrencyId', 'shopwareCategoryRootId', 'shopwareCategoryCmsPageId', 'productMappingSetId']) {
+            'priceCurrencyId', 'purchasePriceCurrencyId', 'shopwareCategoryRootId', 'shopwareCategoryCmsPageId', 'productMappingSetId', 'productCopyMappingSetId']) {
             form.elements.namedItem(key).value = config[key] ?? '';
         }
         productMappingSearch.value = '';
@@ -1305,6 +1312,7 @@ async function openDraft(revision) {
         form.elements.namedItem('exportCrossSelling').checked = config.exportCrossSelling === true;
         form.elements.namedItem('exportProductVisibility').checked = config.exportProductVisibility === true;
         form.elements.namedItem('activateMainWithActiveVariants').checked = config.activateMainWithActiveVariants === true;
+        form.elements.namedItem('exportMainVariationCopies').checked = config.exportMainVariationCopies === true;
         form.elements.namedItem('exportCategoryImages').checked = config.exportCategoryImages === true;
         form.elements.namedItem('exportCategoryOrder').checked = config.exportCategoryOrder === true;
         form.elements.namedItem('incrementalProducts').checked = config.incrementalProducts === true;

@@ -95,6 +95,7 @@ class CatalogueService
         }
         $variantMappings = array_column($configuration['mappings']['variantOption'] ?? [], 'shopwareId', 'plentyId');
         $attributeGroups = $configuration['variantAttributeGroups'] ?? [];
+        $rows = $this->mainCopies($request, $rows, $configuration, $overrides, !$priceStock && !$imagesOnly);
         $productVisibility = !$priceStock && !$imagesOnly && ($configuration['exportProductVisibility'] ?? false);
         if (!$priceStock && !$imagesOnly) {
             if ($configuration['activateMainWithActiveVariants'] ?? false) {
@@ -191,6 +192,7 @@ class CatalogueService
             $ids = $this->variationIds($rows, $targets);
             $overrides = $this->productMappings->resolve($configuration, array_keys($this->variationIds($rows)));
             $resolved += array_intersect_key($overrides, $ids);
+            $rows = $this->mainCopies($request, $rows, $configuration, $overrides, !$priceStock && !$imagesOnly, $targets);
             if ($contextPrices) {
                 $rows = $this->contextualPrices->enrich($rows, $configuration, $overrides, $targets);
             }
@@ -245,10 +247,12 @@ class CatalogueService
             if ($entry['excluded'] ?? false) {
                 continue;
             }
-            $number = strtolower($entry['productNumber']);
-            $destination = $entry['shopwareProductId'] ?? '';
-            $numbers[$number] = ($numbers[$number] ?? 0) + 1;
-            $destinations[$destination] = ($destinations[$destination] ?? 0) + 1;
+            foreach (ProductPreview::targetNumbers($entry) as $number) {
+                $numbers[$number] = ($numbers[$number] ?? 0) + 1;
+            }
+            foreach (ProductPreview::targetIds($entry) as $destination) {
+                $destinations[$destination] = ($destinations[$destination] ?? 0) + 1;
+            }
         }
         $result = ['catalogueId' => $id, 'targeted' => $variationIds, 'entries' => [], 'products' => [],
             'validCount' => 0, 'skippedCount' => 0, 'existingProductIds' => []];
@@ -257,9 +261,7 @@ class CatalogueService
             if ($entry['excluded'] ?? false) {
                 ++$result['skippedCount'];
             } else {
-                $number = strtolower($entry['productNumber']);
-                $destination = $entry['shopwareProductId'] ?? '';
-                if (($number !== '' && $numbers[$number] > 1) || ($destination !== '' && $destinations[$destination] > 1)) {
+                if (ProductPreview::duplicateTarget($entry, $numbers, $destinations)) {
                     $entry['issues'][] = 'duplicate_catalogue_entry';
                 }
                 $entry['issues'] = array_values(array_unique($entry['issues']));
@@ -342,11 +344,23 @@ class CatalogueService
         [$rows, $nextPage, $readReport] = $this->pageRows($id, $page, null, null, $read);
         $ids = $this->variationIds($rows);
         $overrides = $this->productMappings->resolve($configuration, array_keys($ids));
+        $rows = $this->mainCopies($request, $rows, $configuration, $overrides, false);
         $rows = $this->seoChannels($request, $rows, $configuration, $overrides);
 
         return ['catalogueId' => $id, 'shopwareLanguageId' => $languageId, 'page' => $page, 'nextPage' => $nextPage,
             'catalogueRead' => $readReport, 'entries' => ProductTranslationPlan::rows($rows, $overrides, $sourceKey)]
             + $this->mappingEvidence($configuration, array_intersect_key($overrides, $ids));
+    }
+
+    private function mainCopies(Request $request, array $rows, array $configuration, array $overrides, bool $withOptions, ?array $targets = null): array
+    {
+        if (!($configuration['exportMainVariationCopies'] ?? false)) {
+            return $rows;
+        }
+
+        $copies = $this->productMappings->resolveCopies($configuration, array_keys($this->variationIds($rows, $targets)));
+        return $this->variantOptions->mainCopies($request, $rows, array_column($configuration['mappings']['variantOption'] ?? [], 'shopwareId', 'plentyId'),
+            $configuration['variantAttributeGroups'] ?? [], $overrides, $copies, $withOptions, $targets);
     }
 
     private function seoChannels(Request $request, array $rows, array $configuration, array $overrides, ?array $targets = null): array
@@ -385,8 +399,9 @@ class CatalogueService
 
     private function mappingEvidence(array $configuration, array $overrides): array
     {
+        $copyEvidence = ($configuration['exportMainVariationCopies'] ?? false) ? ['mainVariationCopies' => true] : [];
         if (!isset($configuration['productMappingSetId'])) {
-            return [];
+            return $copyEvidence;
         }
         ksort($overrides, SORT_NUMERIC);
         $entries = [];
@@ -394,7 +409,7 @@ class CatalogueService
             $entries[] = ['variationId' => $variationId, 'shopwareId' => $shopwareId];
         }
 
-        return ['productMappingSetId' => $configuration['productMappingSetId'], 'resolvedProductOverrides' => $entries];
+        return ['productMappingSetId' => $configuration['productMappingSetId'], 'resolvedProductOverrides' => $entries] + $copyEvidence;
     }
 
     public function fingerprint(?string $catalogueId): string

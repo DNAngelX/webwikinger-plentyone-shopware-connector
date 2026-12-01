@@ -20,7 +20,7 @@ final class SetupConfiguration
             'channelAssignments', 'mappings', 'jobs', 'productOverrides', 'productMappingSetId', 'orderImport', 'orderStatusExports', 'orderDocumentExports', 'priceCurrencyId',
             'dynamicProperties', 'exportCrossSelling', 'exportProductVisibility', 'exportCategoryImages', 'exportCategoryOrder', 'exportShipments', 'priceContexts', 'advancedPrices',
             'purchasePriceCurrencyId', 'shopwareCategoryRootId', 'shopwareCategoryCmsPageId', 'variantAttributeGroups', 'incrementalProducts',
-            'translationCatalogues', 'activateMainWithActiveVariants'];
+            'translationCatalogues', 'activateMainWithActiveVariants', 'exportMainVariationCopies', 'productCopyMappingSetId'];
         self::assertKeys($input, $allowed);
         $transport = $input['transport'] ?? 'direct';
         if (!in_array($transport, ['direct', 'lanRelay'], true)) {
@@ -42,11 +42,13 @@ final class SetupConfiguration
         if ($overrides !== []) {
             $configuration['productOverrides'] = $overrides;
         }
-        if (array_key_exists('productMappingSetId', $input)) {
-            if (!is_string($input['productMappingSetId']) || !preg_match('/\A[0-9a-f]{64}\z/', $input['productMappingSetId'])) {
-                throw new InvalidArgumentException('productMappingSetId');
+        foreach (['productMappingSetId', 'productCopyMappingSetId'] as $field) {
+            if (array_key_exists($field, $input)) {
+                if (!is_string($input[$field]) || !preg_match('/\A[0-9a-f]{64}\z/', $input[$field])) {
+                    throw new InvalidArgumentException($field);
+                }
+                $configuration[$field] = $input[$field];
             }
-            $configuration['productMappingSetId'] = $input['productMappingSetId'];
         }
         $dynamic = self::dynamicProperties($input['dynamicProperties'] ?? []);
         if ($dynamic !== []) {
@@ -61,7 +63,7 @@ final class SetupConfiguration
             $configuration['translationCatalogues'] = $translations;
         }
         foreach (['exportCrossSelling', 'exportProductVisibility', 'exportCategoryImages', 'exportCategoryOrder', 'exportShipments',
-            'incrementalProducts', 'activateMainWithActiveVariants'] as $field) {
+            'incrementalProducts', 'activateMainWithActiveVariants', 'exportMainVariationCopies'] as $field) {
             $enabled = array_key_exists($field, $input) ? $input[$field] : false;
             if (!is_bool($enabled)) {
                 throw new InvalidArgumentException($field);
@@ -69,6 +71,9 @@ final class SetupConfiguration
             if ($enabled) {
                 $configuration[$field] = true;
             }
+        }
+        if (isset($configuration['productCopyMappingSetId']) && !($configuration['exportMainVariationCopies'] ?? false)) {
+            throw new InvalidArgumentException('product_copy_mapping_requires_export');
         }
         if ($configuration['exportProductVisibility'] ?? false) {
             foreach ($configuration['channelAssignments'] as $assignment) {

@@ -31,6 +31,16 @@ final class ProductPreview
         if ($parent === $id) {
             $parent = null;
         }
+        $copy = $row['_mainCopy'] ?? null;
+        if (isset($row['_mainCopyIssue'])) {
+            $issues[] = $row['_mainCopyIssue'];
+        }
+        if ($copy !== null) {
+            if ($number === '' || strlen($number . '_COPY') > 64) {
+                $issues[] = 'main_copy_product_number_invalid';
+            }
+            $issues = array_merge($issues, $copy['issues'] ?? []);
+        }
         $tax = self::nonNegativeIdentifier($row['plentyTaxId'] ?? null);
         if ($id === null) {
             $issues[] = 'variation_id_required';
@@ -109,7 +119,7 @@ final class ProductPreview
         return [[
             'variationId' => $id,
             'parentVariationId' => $parent,
-            'productNumber' => $number,
+            'productNumber' => $copy === null ? $number : $number . '_COPY',
             'issues' => array_merge($issues, $details['issues']),
         ] + ($details['unmapped'] === [] ? [] : ['unmappedDynamicProperties' => $details['unmapped']])
             + ($priceStock === null && $parent === null && ($row['_activateMainVariation'] ?? false) ? ['mainVariationActivated' => true] : [])
@@ -171,6 +181,14 @@ final class ProductPreview
             }
         }
 
+        $copy = self::mainCopy($row, $diagnostic['variationId'], $row['productNumber'] ?? null, $sourceKey);
+        if ($copy !== null) {
+            $copy['options'] = array_map(static fn (string $id): array => ['id' => $id], $row['_mainCopy']['options'] ?? []);
+            $copy['existingOnly'] = isset($row['_mainCopy']['override']);
+            $copy['optionProvisioning'] = $row['_mainCopy']['pending'] ?? [];
+            $product['mainVariationCopy'] = $copy;
+        }
+
         return $product + $details;
     }
 
@@ -194,7 +212,6 @@ final class ProductPreview
             [$entry, $details[$index]] = self::inspect($row, $taxMappings, $priceStock, $references);
             $id = $entry['variationId'];
             $parentId = $entry['parentVariationId'];
-            $number = strtolower($entry['productNumber']);
             if ($id !== null && array_key_exists($id, $overrides) && $overrides[$id] === null) {
                 $entry['excluded'] = true;
                 $entry['issues'] = [];
@@ -211,11 +228,17 @@ final class ProductPreview
                 $target = $overrides[$id] ?? ($sourceKey === null ? null : self::shopwareId($sourceKey, $id));
                 if ($target !== null) {
                     $entry['shopwareProductId'] = $target;
-                    $shopwareIdCounts[$target] = ($shopwareIdCounts[$target] ?? 0) + 1;
+                    $copy = self::mainCopy($row, $id, $row['productNumber'] ?? null, $sourceKey);
+                    if ($copy !== null) {
+                        $entry['mainVariationCopy'] = $copy;
+                    }
                 }
             }
-            if ($number !== '') {
+            foreach (self::targetNumbers($entry) as $number) {
                 $numbers[$number] = ($numbers[$number] ?? 0) + 1;
+            }
+            foreach (self::targetIds($entry) as $targetId) {
+                $shopwareIdCounts[$targetId] = ($shopwareIdCounts[$targetId] ?? 0) + 1;
             }
             $entries[$index] = $entry;
         }
@@ -231,9 +254,7 @@ final class ProductPreview
                 continue;
             }
             $id = $entry['variationId'];
-            $number = strtolower($entry['productNumber']);
-            if (($identifiers[$id] ?? 0) > 1 || ($numbers[$number] ?? 0) > 1
-                || ($shopwareIdCounts[$entry['shopwareProductId'] ?? ''] ?? 0) > 1) {
+            if (($identifiers[$id] ?? 0) > 1 || self::duplicateTarget($entry, $numbers, $shopwareIdCounts)) {
                 $entries[$index]['issues'][] = 'duplicate_catalogue_entry';
             }
             if ($entries[$index]['issues'] !== []) {
@@ -248,6 +269,9 @@ final class ProductPreview
             }
             if ($priceStock !== null) {
                 $product = ['id' => $entry['shopwareProductId'], 'productNumber' => $entry['productNumber']];
+                if (isset($entry['mainVariationCopy'])) {
+                    $product['mainVariationCopy'] = $entry['mainVariationCopy'];
+                }
                 if ($priceStock['stocks']) {
                     $product['stock'] = self::stockValue($row['stock'], true);
                 }
@@ -304,6 +328,56 @@ final class ProductPreview
     public static function shopwareId(string $connectionKey, int $variationId): string
     {
         return substr(hash('sha256', 'webwikinger-shopware-product:' . $connectionKey . ':' . $variationId), 0, 32);
+    }
+
+    public static function mainCopy(array $row, int $variationId, $number, ?string $sourceKey): ?array
+    {
+        if (!isset($row['_mainCopy']) || !is_string($number) || $sourceKey === null) {
+            return null;
+        }
+
+        return ['id' => $row['_mainCopy']['override'] ?? substr(hash('sha256', 'webwikinger-shopware-main-copy:' . $sourceKey . ':' . $variationId), 0, 32),
+            'productNumber' => trim($number)];
+    }
+
+    public static function targetNumbers(array $entry): array
+    {
+        $targets = [];
+        foreach ([$entry['productNumber'], $entry['mainVariationCopy']['productNumber'] ?? ''] as $number) {
+            if ($number !== '') {
+                $targets[] = strtolower($number);
+            }
+        }
+
+        return $targets;
+    }
+
+    public static function targetIds(array $entry): array
+    {
+        $targets = [];
+        foreach ([$entry['shopwareProductId'] ?? null, $entry['mainVariationCopy']['id'] ?? null] as $id) {
+            if ($id !== null) {
+                $targets[] = $id;
+            }
+        }
+
+        return $targets;
+    }
+
+    public static function duplicateTarget(array $entry, array $numbers, array $ids): bool
+    {
+        foreach (self::targetNumbers($entry) as $number) {
+            if (($numbers[$number] ?? 0) > 1) {
+                return true;
+            }
+        }
+        foreach (self::targetIds($entry) as $id) {
+            if (($ids[$id] ?? 0) > 1) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static function identifier($value): ?int

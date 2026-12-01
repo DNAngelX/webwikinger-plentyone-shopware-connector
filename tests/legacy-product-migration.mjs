@@ -62,6 +62,10 @@ const brokenCopy = await inspectLegacyProducts(draft, copySelection, origin, cop
     ? { parentId: id(126), productNumber: 'LEGACY-MAIN', optionIds: [id(6)] } : await copyShop.productVariantById(productId) });
 assert.equal(brokenCopy.mainCopies[0].status, 'legacy_main_copy_variant_unverified');
 assert.throws(() => withReviewedOverrides(draft, copyReport, { reviewId: copyReport.reviewId, variationIds: [25] }), /selection_unverified/);
+const adoptedMain = withReviewedOverrides(draft, copyReport, { reviewId: copyReport.reviewId, copyVariationIds: [25] });
+assert.equal(adoptedMain.exportMainVariationCopies, true);
+assert.deepEqual(adoptedMain.productOverrides.at(-1), { variationId: 25, shopwareId: id(125) });
+assert.throws(() => withReviewedOverrides(draft, brokenCopy, { reviewId: brokenCopy.reviewId, copyVariationIds: [25] }), /selection_unverified/);
 
 const products = [
     { itemId: 10, variationId: 21, productNumber: 'MAIN' },

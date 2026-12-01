@@ -53,6 +53,7 @@ export function planImages(images, configuration) {
 const identityIssues = new Set([
     'variation_id_required', 'product_number_invalid', 'parent_variation_id_invalid',
     'parent_export_excluded', 'duplicate_catalogue_entry',
+    'main_copy_source_changed', 'main_copy_source_unavailable', 'main_copy_product_number_invalid',
 ]);
 
 function completeImages(response) {
@@ -86,7 +87,7 @@ export async function collectImagePlans(entries, configuration, read) {
 
     for (const entry of candidates) {
         const { variationId, shopwareProductId: id, productNumber, parentVariationId } = entry;
-        const target = { id, productNumber, variationId };
+        const target = { id, productNumber, variationId, ...(entry.mainVariationCopy ? { mainVariationCopy: entry.mainVariationCopy } : {}) };
         try {
             const itemId = items.get(variationId);
             if (!Number.isSafeInteger(itemId) || itemId < 1) throw new Error('variation_image_source_missing');

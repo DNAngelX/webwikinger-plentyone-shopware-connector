@@ -446,6 +446,19 @@ $overridePlan = ProductPreview::batch([$child, $variant], $taxes, $currency, '1:
 same($overrideId, $overridePlan['products'][0]['id'], 'A manually mapped existing product replaces the generated target');
 same($overrideId, $overridePlan['products'][1]['parentId'], 'Variants reference the manually mapped parent');
 same([$overrideId], $overridePlan['existingProductIds'], 'The relay must confirm the explicitly mapped product already exists');
+$copyRow = $variant + ['_mainCopy' => ['override' => str_repeat('9', 32), 'options' => [str_repeat('c', 32)]]];
+$copyPlan = ProductPreview::batch([$child, $copyRow], $taxes, $currency, '1:demo', [90 => $overrideId]);
+same('WW-90_COPY', $copyPlan['products'][0]['productNumber'], 'Keep the legacy suffix on the main Shopware record');
+same(['id' => str_repeat('9', 32), 'productNumber' => 'WW-90', 'options' => [['id' => str_repeat('c', 32)]],
+    'existingOnly' => true, 'optionProvisioning' => []], $copyPlan['products'][0]['mainVariationCopy'], 'Keep the selected copy identity and source option');
+same($overrideId, $copyPlan['products'][1]['parentId'], 'Other variants still reference the parent');
+same(2, $copyPlan['validCount'], 'A copy and its parent share one source-variation result');
+$copyPrices = ProductPreview::batch([$copyRow], [], null, '1:demo', [90 => $overrideId], ['stocks' => true, 'prices' => false]);
+same(['id' => str_repeat('9', 32), 'productNumber' => 'WW-90'], $copyPrices['products'][0]['mainVariationCopy'], 'Stock has the same copy identity');
+$collidingCopy = ProductPreview::batch([$copyRow, $duplicate], $taxes, $currency, '1:demo');
+same([], $collidingCopy['products'], 'A copy number cannot collide with another catalogue row');
+$longCopyNumber = ProductPreview::check(array_replace($copyRow, ['productNumber' => str_repeat('a', 60)]), $taxes);
+same(['main_copy_product_number_invalid'], $longCopyNumber['issues'], 'Count the parent suffix towards the SKU length');
 $excludedPlan = ProductPreview::batch([$variant, $child], $taxes, $currency, '1:demo', [90 => null]);
 same(1, $excludedPlan['skippedCount'], 'A manually excluded product is counted separately');
 same([], $excludedPlan['products'], 'An excluded parent and its dependent variant are withheld');

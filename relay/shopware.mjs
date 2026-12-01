@@ -621,6 +621,30 @@ export class ShopwareAdmin {
         return { parentId, productNumber: fields.productNumber, optionIds: [...new Set(optionIds)].sort() };
     }
 
+    async verifyMainVariationCopy(main, copy, { requireMain = true, requireCopy = true } = {}) {
+        if (!shopwareId.test(main?.id ?? '') || !shopwareId.test(copy?.id ?? '') || main.id === copy.id
+            || typeof copy.productNumber !== 'string' || !copy.productNumber || main.productNumber !== copy.productNumber + '_COPY'
+            || Buffer.byteLength(main.productNumber) > 64) throw new Error('main_copy_plan_invalid');
+        const [parent, variant] = await Promise.all([this.productVariantById(main.id), this.productVariantById(copy.id)]);
+        if ((!parent && requireMain) || (!variant && requireCopy)) throw new Error('main_copy_target_missing');
+        if ((parent && (parent.parentId !== null || parent.productNumber !== main.productNumber))
+            || (variant && (variant.parentId !== main.id || variant.productNumber !== copy.productNumber))) {
+            throw new Error('main_copy_target_conflict');
+        }
+        if (!parent || !variant) {
+            const identities = new Map([[main.productNumber.toLowerCase(), main.id], [copy.productNumber.toLowerCase(), copy.id]]);
+            const result = await this.#request('/api/search/product', { method: 'POST', data: {
+                limit: 3, filter: [{ type: 'equalsAny', field: 'productNumber', value: [main.productNumber, copy.productNumber] }],
+                includes: { product: ['id', 'productNumber'] },
+            } });
+            if (!Array.isArray(result?.data) || result.data.some(product => {
+                const number = (product.attributes ?? product).productNumber;
+                return typeof number !== 'string' || identities.get(number.toLowerCase()) !== product.id;
+            })) throw new Error('main_copy_target_conflict');
+        }
+        return variant;
+    }
+
     async productReferenceIdsById(id) {
         if (!shopwareId.test(id ?? '')) throw new Error('invalid_shopware_product_id');
         const result = await this.#request('/api/product/' + id, { allowNotFound: true });

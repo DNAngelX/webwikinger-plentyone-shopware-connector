@@ -28,10 +28,21 @@ final class ProductTranslationPlan
             $entry = ['variationId' => $id, 'productNumber' => $number, 'productId' => null, 'fields' => [], 'issues' => [], 'skipped' => false];
             if (self::excluded($id, $overrides) || self::excluded($parent, $overrides)) {
                 $entry['skipped'] = true;
+            } elseif (isset($row['_mainCopyIssue'])) {
+                $entry['issues'][] = $row['_mainCopyIssue'];
             } elseif ($id === null || $number === '' || strlen($number) > 64) {
                 $entry['issues'][] = 'translation_product_identity_invalid';
             } else {
                 $entry['productId'] = $overrides[$id] ?? ProductPreview::shopwareId($sourceKey, $id);
+                $copy = ProductPreview::mainCopy($row, $id, $number, $sourceKey);
+                if ($copy !== null) {
+                    $entry['productNumber'] .= '_COPY';
+                    $entry['mainVariationCopy'] = $copy;
+                    if (strlen($entry['productNumber']) > 64) {
+                        $entry['issues'][] = 'main_copy_product_number_invalid';
+                    }
+                    $targets[$copy['id']][] = count($entries);
+                }
                 self::inspect($row, $entry);
                 $targets[$entry['productId']][] = count($entries);
             }
@@ -39,7 +50,7 @@ final class ProductTranslationPlan
         }
         foreach ($targets as $indices) {
             if (count($indices) > 1) {
-                foreach ($indices as $index) {
+                foreach (array_unique($indices) as $index) {
                     $entries[$index]['issues'][] = 'duplicate_translation_product';
                     $entries[$index]['skipped'] = false;
                 }
