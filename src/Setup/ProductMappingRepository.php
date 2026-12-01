@@ -327,14 +327,9 @@ class ProductMappingRepository
             return [$this->indexBlock($key, $sort, [$row], $owner)];
         }
         $modified = [];
-        $rowsAt = function (int $position) use ($key, $index, &$modified): array {
-            $id = $index[$position]['id'];
-
-            return $modified[$position] ?? $this->requireBlocks($key, [$id])[$id]->entries;
-        };
         if ($previous !== null) {
             $position = self::insertionBlock($index, $previous);
-            $rows = $rowsAt($position);
+            $rows = $this->indexRows($key, $index[$position]['id']);
             $modified[$position] = array_values(array_filter($rows,
                 static fn (array $entry): bool => $entry[$sort] !== $previous));
             if (count($modified[$position]) !== count($rows) - 1) {
@@ -342,11 +337,12 @@ class ProductMappingRepository
             }
         }
         $target = self::insertionBlock($index, $row[$sort]);
-        $rows = [...$rowsAt($target), $row];
+        $rows = $modified[$target] ?? $this->indexRows($key, $index[$target]['id']);
+        $rows[] = $row;
         usort($rows, static fn (array $a, array $b): int => self::compare($a[$sort], $b[$sort]));
         $modified[$target] = $rows;
         if (count($rows) > self::BLOCK_SIZE && count($index) === self::SET_BLOCK_LIMIT) {
-            $this->shiftIndexOverflow($index, $target, $rowsAt, $modified);
+            $this->shiftIndexOverflow($key, $index, $target, $modified);
         }
         $result = [];
         foreach ($index as $position => $block) {
@@ -355,13 +351,19 @@ class ProductMappingRepository
                 continue;
             }
             $entries = $modified[$position];
-            $size = count($entries) > self::BLOCK_SIZE ? intdiv(count($entries) + 1, 2) : self::BLOCK_SIZE;
+            $count = count($entries);
+            $size = $count > self::BLOCK_SIZE ? ($count + 1) >> 1 : self::BLOCK_SIZE;
             foreach (array_chunk($entries, $size) as $chunk) {
                 $result[] = $this->indexBlock($key, $sort, $chunk, $owner);
             }
         }
 
         return $result;
+    }
+
+    private function indexRows(string $key, string $blockId): array
+    {
+        return $this->requireBlocks($key, [$blockId])[$blockId]->entries;
     }
 
     private static function insertionBlock(array $index, $value): int
@@ -380,7 +382,7 @@ class ProductMappingRepository
         return $first;
     }
 
-    private function shiftIndexOverflow(array $index, int $target, callable $rowsAt, array &$modified): void
+    private function shiftIndexOverflow(string $key, array $index, int $target, array &$modified): void
     {
         // At the block limit, move the extra row through adjacent blocks to the nearest vacant slot.
         $blocks = count($index);
@@ -389,7 +391,7 @@ class ProductMappingRepository
         for ($distance = 1; $distance < $blocks && $vacancy === null; $distance++) {
             foreach ([$target - $distance, $target + $distance] as $position) {
                 if ($position >= 0 && $position < $blocks) {
-                    $cached[$position] = $rowsAt($position);
+                    $cached[$position] = $modified[$position] ?? $this->indexRows($key, $index[$position]['id']);
                     if (count($cached[$position]) < self::BLOCK_SIZE) {
                         $vacancy = $position;
                         break;
