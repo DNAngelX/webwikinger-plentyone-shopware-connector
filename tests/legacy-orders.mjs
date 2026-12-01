@@ -27,7 +27,8 @@ function nativeRequest({ order = native, historical = [order], current = [] } = 
             return order;
         }
         assert.equal(url.pathname, '/orders');
-        assert.equal(url.searchParams.get('clientId'), String(clientId));
+        assert.equal(url.searchParams.has('clientId'), false);
+        assert.equal(url.searchParams.get('referrerId'), String(assignment.plentyReferrerId));
         assert.deepEqual(url.searchParams.getAll('with[]'), ['properties']);
         if (url.searchParams.get('externalOrderId') === source.orderNumber) return { entries: historical, isLastPage: true };
         assert.equal(url.searchParams.get('externalOrderId'), 'ww-sw-' + id);

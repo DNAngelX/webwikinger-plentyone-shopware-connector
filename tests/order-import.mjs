@@ -162,7 +162,12 @@ let acceptedButHidden = true;
 let journal;
 async function request(path, body) {
     if (body === undefined) {
-        if (path.startsWith('orders?')) return { entries: remoteOrder && !acceptedButHidden ? [remoteOrder] : [], isLastPage: true };
+        if (path.startsWith('orders?')) {
+            const query = new URL(path, 'https://plenty.example.invalid/').searchParams;
+            assert.equal(query.has('clientId'), false);
+            assert.equal(query.get('externalOrderId'), plan.externalId);
+            return { entries: remoteOrder && !acceptedButHidden ? [remoteOrder] : [], isLastPage: true };
+        }
         if (path.startsWith('orders/21?')) return remoteOrder;
         if (path.startsWith('accounts/')) return [];
         if (path.startsWith('payments/orders/21?')) return paymentLinked ? [remotePayment] : [];

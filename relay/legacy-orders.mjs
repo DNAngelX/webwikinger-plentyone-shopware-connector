@@ -18,7 +18,7 @@ function exactExternalReference(order, value) {
 }
 
 async function scopedOrders(reference, assignment, clientId, request) {
-    const query = new URLSearchParams({ externalOrderId: reference, clientId: String(clientId),
+    const query = new URLSearchParams({ externalOrderId: reference, referrerId: String(assignment.plentyReferrerId),
         itemsPerPage: '50', addOrderItems: 'false', 'with[]': 'properties' });
     const orders = restRows(await request('orders?' + query));
     const scoped = orders.filter(row => row.plentyId === clientId && row.typeId === 1 && row.referrerId === assignment.plentyReferrerId);

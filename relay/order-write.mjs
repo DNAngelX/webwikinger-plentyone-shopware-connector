@@ -38,7 +38,7 @@ export async function writeOrder(plan, instance, journal, request, beforeWrite, 
     const scope = instance + '/' + plentyId;
     const orderScope = scope + '/' + plan.externalId;
     const orders = async () => {
-        const query = new URLSearchParams({ externalOrderId: plan.externalId, clientId: String(plentyId),
+        const query = new URLSearchParams({ externalOrderId: plan.externalId, addOrderItems: 'false',
             itemsPerPage: '2', 'with[]': 'properties' });
         const rows = restRows(await request('orders?' + query));
         if (rows.some(row => !Array.isArray(row.properties))) throw new Error('plenty_order_reference_unavailable');
