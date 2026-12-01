@@ -161,7 +161,7 @@ namespace {
                 }
                 $this->contents[$id] = ['mappings' => $fields, 'filters' => [], 'nativeSettings' => ['keep' => true]];
             }
-            return $this->contents[$id];
+            return array_replace($this->contents[$id], ['nativeMetadata' => (object) []]);
         }
         public function update(string $id, array $contents): void
         {

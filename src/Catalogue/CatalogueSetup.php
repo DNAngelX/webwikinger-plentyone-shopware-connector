@@ -57,7 +57,8 @@ class CatalogueSetup
             $desired = self::content($current, $plan);
             $changed = $current !== $desired;
             if ($changed) {
-                if ($this->contents->get($id) !== $current || !$this->lifecycle->holds($key, [$area], $owner)) {
+                if (json_encode($this->contents->get($id), JSON_THROW_ON_ERROR) !== json_encode($current, JSON_THROW_ON_ERROR)
+                    || !$this->lifecycle->holds($key, [$area], $owner)) {
                     throw new RuntimeException('catalogue_setup_target_changed');
                 }
                 $this->verify($this->catalogues->get($id), $plan, $id);
