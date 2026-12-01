@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import { ShopwareAdmin } from './shopware.mjs';
+import { collectImagePlans, downloadImage, mediaOrigins } from './plenty-media.mjs';
 
 const revisionPattern = /^[a-f0-9]{64}$/;
 const shopwareId = /^[a-f0-9]{32}$/;
 const [revision, ...options] = process.argv.slice(2);
-const apply = options.length === 1 && options[0] === '--apply';
-if (!revisionPattern.test(revision ?? '') || (options.length && !apply)) {
-    process.stderr.write('Usage: node relay/run-plan.mjs <draft-revision> [--apply]\n');
+const flags = new Set(options);
+const apply = flags.has('--apply');
+const images = flags.has('--images');
+if (!revisionPattern.test(revision ?? '') || flags.size !== options.length
+    || options.some(option => !['--apply', '--images'].includes(option))) {
+    process.stderr.write('Usage: node relay/run-plan.mjs <draft-revision> [--apply] [--images]\n');
     process.exit(2);
 }
 
@@ -27,7 +31,7 @@ function origin(name, { allowHttp = false } = {}) {
 }
 
 async function plenty(base, token, path) {
-    const r = await fetch(base + '/rest/webwikinger-shopware/v1/' + path, {
+    const r = await fetch(base + '/rest/' + path, {
         headers: { Accept: 'application/json', Authorization: 'Bearer ' + token },
         redirect: 'error',
         signal: AbortSignal.timeout(20000),
@@ -58,7 +62,9 @@ async function shopwareToken(base) {
 try {
     const plentyBase = origin('PLENTY_CONNECTOR_URL');
     const plentyAccess = required('PLENTY_CONNECTOR_TOKEN');
-    const draft = await plenty(plentyBase, plentyAccess, 'setup/drafts/' + revision);
+    const read = path => plenty(plentyBase, plentyAccess, path);
+    const api = 'webwikinger-shopware/v1/';
+    const draft = await read(api + 'setup/drafts/' + revision);
     const allowPrivateHttp = draft.configuration?.transport === 'lanRelay';
     const shopwareBase = origin('SHOPWARE_CONNECTOR_URL', { allowHttp: allowPrivateHttp });
     if (allowPrivateHttp && draft.configuration.shopwareUrl === null) {
@@ -70,10 +76,17 @@ try {
     }
     const currency = required('SHOPWARE_CURRENCY_ID');
     if (!shopwareId.test(currency)) throw new Error('invalid_SHOPWARE_CURRENCY_ID');
-    const preview = await plenty(plentyBase, plentyAccess,
-        'setup/drafts/' + revision + '/catalogue-preview?currencyId=' + currency);
+    const preview = await read(api + 'setup/drafts/' + revision + '/catalogue-preview?currencyId=' + currency);
 
     const summary = { scanned: preview.entries.length, valid: preview.validCount, confirmed: [], failed: [] };
+    let origins;
+    let plans;
+    if (images) {
+        if (!draft.configuration.jobs.images) throw new Error('image_job_disabled');
+        origins = mediaOrigins(required('PLENTY_MEDIA_ORIGINS'));
+        plans = await collectImagePlans(preview.products, preview.entries, draft.configuration, read);
+        summary.images = { waitingForProduct: [...plans.values()].flat().length, confirmed: 0, failed: [] };
+    }
     if (apply && preview.products.length > 0) {
         const shopware = new ShopwareAdmin(shopwareBase, await shopwareToken(shopwareBase), { allowPrivateHttp });
         for (const product of preview.products) {
@@ -83,9 +96,23 @@ try {
                 const code = error instanceof Error && /^[a-zA-Z0-9_:.]{1,140}$/.test(error.message)
                     ? error.message : 'shopware_request_failed';
                 summary.failed.push({ productNumber: product.productNumber, code });
+                continue;
+            }
+            for (const image of plans?.get(product.id) ?? []) {
+                summary.images.waitingForProduct--;
+                try {
+                    const file = await downloadImage(image.source, origins);
+                    await shopware.attachImage({ ...file, productId: product.id, sourceKey: String(image.id),
+                        position: image.position, cover: image.cover, title: image.title, alt: image.alt });
+                    summary.images.confirmed++;
+                } catch (error) {
+                    const code = error instanceof Error && /^[a-zA-Z0-9_:.]{1,140}$/.test(error.message)
+                        ? error.message : 'image_transfer_failed';
+                    summary.images.failed.push({ productNumber: product.productNumber, imageId: image.id, code });
+                }
             }
         }
-        if (summary.failed.length > 0) process.exitCode = 1;
+        if (summary.failed.length > 0 || summary.images?.failed.length) process.exitCode = 1;
     }
     console.log(JSON.stringify({ mode: apply ? 'apply' : 'preview', ...summary }));
 } catch (error) {

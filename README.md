@@ -102,3 +102,9 @@ must match a saved draft that specifies a URL. For a LAN relay draft with no
 URL, set `SHOPWARE_CONNECTOR_CONNECTION_KEY` to its connection key and set the
 private target in `SHOPWARE_CONNECTOR_URL` on the relay host. A direct
 connection uses HTTPS.
+
+Pass `--images` to include eligible image metadata in the plan. Enable the
+image job in the draft and set `PLENTY_MEDIA_ORIGINS` to a comma-separated
+list of trusted HTTPS media origins. When `--apply` is also present, the
+relay downloads and attaches each image after confirming the product in
+Shopware. Failed product writes leave those images waiting in the run report.
