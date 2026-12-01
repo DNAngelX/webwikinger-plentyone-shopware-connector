@@ -356,14 +356,14 @@ export class ShopwareAdmin {
         }
     }
 
-    async upsertProduct(payload, { existingOnly = false, changeParentOptions = true, contextualPrices = false } = {}) {
+    async upsertProduct(payload, { existingOnly = false, changeParentOptions = true, contextualPrices = false, attributeOptions = false } = {}) {
         this.#validateProduct(payload);
         const matches = await this.#request('/api/search/product', {
             method: 'POST',
             data: {
                 limit: 2,
                 filter: [{ type: 'equals', field: 'productNumber', value: payload.productNumber }],
-                includes: { product: ['id', 'productNumber', 'price'] },
+                includes: { product: ['id', 'productNumber', 'price', ...(attributeOptions ? ['parentId', 'optionIds'] : [])] },
             },
         });
         const found = matches?.data ?? [];
@@ -374,11 +374,31 @@ export class ShopwareAdmin {
             throw new Error('mapped_product_number_mismatch');
         }
         const existing = found.find(product => product.id === payload.id);
-        const currentPrices = (existing?.attributes ?? existing)?.price;
+        const current = existing?.attributes ?? existing;
+        const currentPrices = current?.price;
         if (contextualPrices || (Array.isArray(currentPrices) && payload.price?.length === 1)) {
             payload = { ...payload, price: mergePrices(currentPrices ?? [], desiredPrices(payload.price)) };
         }
 
+        let variantOptions = null;
+        let obsoleteOptions = [];
+        if (attributeOptions) {
+            if (!payload.parentId || !Array.isArray(payload.options) || payload.options.length === 0) {
+                throw new Error('invalid_variant_options');
+            }
+            variantOptions = payload.options.map(option => option.id).sort();
+            await this.#verifyVariantOptionGroups(variantOptions);
+            if (existing) {
+                if (current.parentId !== payload.parentId || !Array.isArray(current.optionIds)
+                    || current.optionIds.some(id => !shopwareId.test(id ?? ''))) {
+                    throw new Error('variant_option_current_state_invalid');
+                }
+                if (existingOnly && JSON.stringify([...current.optionIds].sort()) !== JSON.stringify(variantOptions)) {
+                    throw new Error('mapped_variant_option_conflict');
+                }
+                obsoleteOptions = current.optionIds.filter(id => !variantOptions.includes(id));
+            }
+        }
         if (payload.parentId) {
             const parent = await this.#request('/api/product/' + payload.parentId);
             if (parent?.data?.id !== payload.parentId) {
@@ -387,7 +407,18 @@ export class ShopwareAdmin {
             await this.#confirmVariantOptions(payload.parentId, payload.options ?? [], changeParentOptions);
         }
 
-        await this.#upsert('product', payload);
+        if (obsoleteOptions.length) {
+            await this.#request('/api/_action/sync', {
+                method: 'POST',
+                data: {
+                    webwikinger: { entity: 'product', action: 'upsert', payload: [payload] },
+                    obsoleteOptions: { entity: 'product_option', action: 'delete',
+                        payload: obsoleteOptions.map(optionId => ({ productId: payload.id, optionId })) },
+                },
+            });
+        } else {
+            await this.#upsert('product', payload);
+        }
         const saved = await this.#request('/api/product/' + payload.id);
         const product = entityFields(saved);
         if (saved?.data?.id !== payload.id || product?.productNumber !== payload.productNumber) {
@@ -396,12 +427,32 @@ export class ShopwareAdmin {
         if (contextualPrices && !priceListsMatch(product.price, payload.price)) {
             throw new Error('product_price_write_mismatch');
         }
+        if (variantOptions !== null && (product.parentId !== payload.parentId || !Array.isArray(product.optionIds)
+            || JSON.stringify([...product.optionIds].sort()) !== JSON.stringify(variantOptions))) {
+            throw new Error('variant_option_write_mismatch');
+        }
         for (const field of productDetailFields) {
             if (Object.hasOwn(payload, field) && !detailMatches(field, product[field], payload[field])) {
                 throw new Error('product_detail_write_mismatch:' + field);
             }
         }
         return { id: payload.id, productNumber: payload.productNumber };
+    }
+
+    async #verifyVariantOptionGroups(ids) {
+        if (ids.length > 100 || ids.some(id => !shopwareId.test(id ?? '')) || new Set(ids).size !== ids.length) {
+            throw new Error('invalid_variant_options');
+        }
+        const result = await this.#request('/api/search/property-group-option', {
+            method: 'POST',
+            data: {
+                limit: ids.length, filter: [{ type: 'equalsAny', field: 'id', value: ids }],
+                includes: { property_group_option: ['id', 'groupId'] },
+            },
+        });
+        const groups = new Map((result?.data ?? []).map(row => [row.id, (row.attributes ?? row).groupId]));
+        if (ids.some(id => !shopwareId.test(groups.get(id) ?? ''))) throw new Error('variant_option_shopware_target_missing');
+        if (new Set(ids.map(id => groups.get(id))).size !== ids.length) throw new Error('variant_option_shopware_group_conflict');
     }
 
     async syncCatalogueAssociations({ id, productNumber }, scope, groups) {

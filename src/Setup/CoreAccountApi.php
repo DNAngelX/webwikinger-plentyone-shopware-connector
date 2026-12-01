@@ -73,6 +73,16 @@ class CoreAccountApi
         return $this->get($request, 'pim/variations?itemsPerPage=25&with=base.crossSelling&ids=' . rawurlencode(implode(',', $variationIds)));
     }
 
+    public function variationAttributeValues(Request $request, array $variationIds): array
+    {
+        return $this->get($request, 'pim/variations?itemsPerPage=25&with=attributeValues&ids=' . rawurlencode(implode(',', $variationIds)));
+    }
+
+    public function variantAttributeValues(Request $request, int $page, string $attributeId): array
+    {
+        return $this->get($request, 'items/attributes/' . rawurlencode($attributeId) . '/values?with=names&itemsPerPage=50&page=' . $page);
+    }
+
     public function mainVariationsForItems(Request $request, array $itemIds): array
     {
         return $this->get($request, 'items/variations?itemsPerPage=100&isMain=true&itemId=' . rawurlencode(implode(',', $itemIds)));

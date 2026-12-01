@@ -85,7 +85,7 @@ const productDetailLabels = {
     plentyCategoryIds: 'Kategorie-IDs', plentyPropertySelectionIds: 'Eigenschaftsauswahl-IDs', plentyTagIds: 'Tag-IDs',
 };
 const productReferenceLabels = { manufacturer: 'Hersteller', deliveryTime: 'Lieferzeit', unit: 'Maßeinheit',
-    category: 'Kategorie', propertyOption: 'Eigenschaftsauswahl', tag: 'Tag' };
+    category: 'Kategorie', propertyOption: 'Eigenschaftsauswahl', variantOption: 'Variantenattributwert', tag: 'Tag' };
 
 function productDetailIssue(code) {
     if (code === 'product_purchase_range_invalid') return 'Die Höchstbestellmenge liegt unter der Mindestbestellmenge.';
@@ -96,6 +96,11 @@ function productDetailIssue(code) {
     const [reason, field] = code.split(':');
     if (reason === 'sales_price_missing') return 'PlentyONE hat für ' + field + ' keinen passenden Verkaufspreis. Prüfe die Preisregel und die Preisfreigabe der Variante.';
     if (reason === 'sales_price_lookup_failed') return 'PlentyONE konnte den Verkaufspreis für ' + field + ' nicht ermitteln. Prüfe die Preisregel und wiederhole den Lauf.';
+    if (reason === 'variant_option_unmapped') return 'Dem PlentyONE-Attributwert ' + field + ' fehlt eine Shopware-Variantenoption.';
+    if (reason === 'variant_option_mapping_conflict') return 'Mehrere Werte dieser Variante teilen sich dieselbe Shopware-Option. Prüfe die Zuordnung für Attributwert ' + field + '.';
+    if (code === 'variant_option_source_missing' || code === 'variant_option_source_invalid') {
+        return 'Die Variantenattribute in PlentyONE konnten nicht eindeutig gelesen werden. Prüfe die Variante und wiederhole den Lauf.';
+    }
     if (reason === 'product_dynamic_property_unmapped') return 'Für die PlentyONE-Eigenschaft ' + field + ' fehlt eine Wertzuordnung.';
     if (reason === 'product_dynamic_property_value_invalid') return 'Für die PlentyONE-Eigenschaft ' + field + ' fehlt ein gültiger Wert in der gewählten Sprache.';
     if (reason === 'product_field_invalid' && Object.hasOwn(productDetailLabels, field)) {
@@ -127,6 +132,7 @@ const catalogueErrors = {
     catalogue_preview_failed: 'PlentyONE konnte den Katalog nicht auslesen. Prüfe die Filter und Feldzuordnungen im Katalog.',
     sales_price_context_unknown: 'PlentyONE kennt ein Land oder eine Währung der Preisregeln nicht.',
     price_context_currency_override: 'Die Währungen für diesen Lauf sind im Entwurf festgelegt.',
+    variant_option_source_unavailable: 'PlentyONE konnte die Variantenattribute nicht vollständig lesen. Wiederhole die Prüfung.',
 };
 const runLabels = {
     completed: 'Abgeschlossen', no_work: 'Keine Katalogtreffer',
@@ -148,6 +154,7 @@ const mappingTitles = {
     unit: ['PlentyONE-Maßeinheiten-ID', 'Shopware-Maßeinheiten-ID'],
     category: ['PlentyONE-Kategorie-ID', 'Shopware-Kategorie-ID'],
     propertyOption: ['PlentyONE-Eigenschaftsauswahl-ID', 'Shopware-Eigenschaftsoption-ID'],
+    variantOption: ['PlentyONE-Attributwert-ID', 'Shopware-Variantenoption-ID'],
     tag: ['PlentyONE-Tag-ID', 'Shopware-Tag-ID'],
     product: ['PlentyONE-Varianten-ID', 'Shopware-Produkt-ID'],
 };
@@ -807,6 +814,11 @@ runsButton.addEventListener('click', () => loadRunHistory());
 
 async function loadReference(page, search = referenceSearch.value.trim()) {
     const kind = referenceKind.value;
+    if (kind === 'variantOption' && !/^[1-9][0-9]{0,9}$/.test(search)) {
+        referenceStatus.textContent = 'Gib die PlentyONE-Attribut-ID ein, um ihre Werte zu sehen.';
+        referenceResults.hidden = referencePrev.hidden = referenceNext.hidden = true;
+        return;
+    }
     if (kind === 'propertyOption' && search && !/^[1-9][0-9]{0,9}$/.test(search)) {
         referenceStatus.textContent = 'Gib für die Suche die numerische PlentyONE-Eigenschafts-ID ein.';
         return;
@@ -847,7 +859,10 @@ reference.addEventListener('toggle', () => {
 referenceKind.addEventListener('change', () => {
     referenceSearch.value = '';
     referenceSearchLabel.hidden = ['price', 'unit'].includes(referenceKind.value);
-    referenceSearchTitle.textContent = referenceKind.value === 'propertyOption' ? 'PlentyONE-Eigenschafts-ID' : 'Name oder ID';
+    referenceSearchTitle.textContent = {
+        propertyOption: 'PlentyONE-Eigenschafts-ID',
+        variantOption: 'PlentyONE-Attribut-ID',
+    }[referenceKind.value] ?? 'Name oder ID';
     loadReference(1);
 });
 referenceSearch.addEventListener('keydown', event => {

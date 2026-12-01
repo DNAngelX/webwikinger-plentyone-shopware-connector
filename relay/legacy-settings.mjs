@@ -147,7 +147,7 @@ async function priceContextRecords(source, channels, current, shopware) {
     if (!ordered.length) return [];
     const eligible = new Set(ordered.filter(row => ['matched', 'already_assigned'].includes(row.status)));
     const defaults = await shopware.salesChannelPriceDefaults([...eligible].map(row => row.shopwareId)).catch(error => {
-        if (error?.message === 'shopware_http_403') return new Map();
+        if (/^shopware_http_403(?::|$)/.test(error?.message ?? '')) return new Map();
         throw error;
     });
     const existing = current.priceContexts ?? [];

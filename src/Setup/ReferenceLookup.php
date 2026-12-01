@@ -39,6 +39,9 @@ class ReferenceLookup
         if ($kind === 'propertyOption') {
             return $this->productReferences($this->api->propertySelections($request, $page, $search), $kind, $page);
         }
+        if ($kind === 'variantOption') {
+            return $this->productReferences($this->api->variantAttributeValues($request, $page, $search), $kind, $page);
+        }
         if ($kind === 'dynamicProperty') {
             return $this->productReferences($this->api->dynamicProperties($request, $page, $search), $kind, $page);
         }
@@ -138,6 +141,7 @@ class ReferenceLookup
                 'category' => $this->localizedName($row['details'] ?? []),
                 'propertyOption' => $this->localizedName($row['names'] ?? [])
                     ?: 'Eigenschaft / Property ' . ($row['propertyId'] ?? '—') . ' · Auswahl / Selection ' . $id,
+                'variantOption' => $this->localizedName($row['valueNames'] ?? []) ?: ($row['backendName'] ?? ''),
                 'dynamicProperty' => $this->localizedName($row['names'] ?? []),
                 'tag' => $row['tagName'] ?? '',
                 default => $row['name'] ?? '',

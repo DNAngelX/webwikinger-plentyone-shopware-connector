@@ -19,6 +19,7 @@ class CatalogueService
     private DynamicPropertySource $dynamicProperties;
     private CrossSellingSource $crossSelling;
     private ContextualPrices $contextualPrices;
+    private VariantOptionSource $variantOptions;
 
     public function __construct(
         CatalogRepositoryContract $catalogues,
@@ -26,7 +27,8 @@ class CatalogueService
         TemplateContainerContract $templates,
         DynamicPropertySource $dynamicProperties,
         CrossSellingSource $crossSelling,
-        ContextualPrices $contextualPrices
+        ContextualPrices $contextualPrices,
+        VariantOptionSource $variantOptions
     ) {
         $this->catalogues = $catalogues;
         $this->exports = $exports;
@@ -34,6 +36,7 @@ class CatalogueService
         $this->dynamicProperties = $dynamicProperties;
         $this->crossSelling = $crossSelling;
         $this->contextualPrices = $contextualPrices;
+        $this->variantOptions = $variantOptions;
     }
 
     public function preview(
@@ -79,7 +82,9 @@ class CatalogueService
         if ($contextPrices) {
             $rows = $this->contextualPrices->enrich($rows, $configuration, $overrides);
         }
+        $variantMappings = array_column($configuration['mappings']['variantOption'] ?? [], 'shopwareId', 'plentyId');
         if (!$priceStock && !$imagesOnly) {
+            $rows = $this->variantOptions->enrich($request, $rows, $variantMappings, $overrides);
             $rows = $this->dynamicProperties->enrich($request, $rows, array_keys($references['dynamicPropertyRules']));
             if (($configuration['exportCrossSelling'] ?? false) && $sourceKey !== null) {
                 $rows = $this->crossSelling->enrich($request, $rows, $sourceKey, $overrides);
@@ -88,6 +93,9 @@ class CatalogueService
         $result = ['catalogueId' => $id] + ProductPreview::batch($rows, $taxes, $currencyId, $sourceKey, $overrides, $selected, $references);
         if ($contextPrices) {
             $result['priceSource'] = 'contextual';
+        }
+        if (!$priceStock && !$imagesOnly && $variantMappings !== []) {
+            $result['variantOptionSource'] = 'attributes';
         }
         if (!$priceStock && !$imagesOnly && ($configuration['exportCrossSelling'] ?? false) && $sourceKey !== null) {
             $result['exportCrossSelling'] = true;
@@ -115,6 +123,7 @@ class CatalogueService
         $references = $this->productReferences($configuration);
         $targets = array_fill_keys($variationIds, true);
         $contextPrices = !$imagesOnly && ($selected === null || $selected['prices']) && !empty($configuration['priceContexts']);
+        $variantMappings = array_column($configuration['mappings']['variantOption'] ?? [], 'shopwareId', 'plentyId');
         $entries = [];
         $products = [];
         foreach ($export->getResult() as $page) {
@@ -134,6 +143,7 @@ class CatalogueService
                 $rows = $this->contextualPrices->enrich($rows, $configuration, $overrides, $targets);
             }
             if (!$priceStock && !$imagesOnly) {
+                $rows = $this->variantOptions->enrich($request, $rows, $variantMappings, $overrides, $targets);
                 $rows = $this->dynamicProperties->enrich($request, $rows, array_keys($references['dynamicPropertyRules']), $targets);
                 if ($configuration['exportCrossSelling'] ?? false) {
                     $rows = $this->crossSelling->enrich($request, $rows, $sourceKey, $overrides, $targets);
@@ -204,6 +214,9 @@ class CatalogueService
         $result['products'] = array_merge($result['products'], $variants);
         if ($contextPrices) {
             $result['priceSource'] = 'contextual';
+        }
+        if (!$priceStock && !$imagesOnly && $variantMappings !== []) {
+            $result['variantOptionSource'] = 'attributes';
         }
         if (!$priceStock && !$imagesOnly && ($configuration['exportCrossSelling'] ?? false)) {
             $result['exportCrossSelling'] = true;

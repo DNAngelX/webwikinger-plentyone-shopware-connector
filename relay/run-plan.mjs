@@ -174,12 +174,18 @@ try {
     }
     if (priceStock) query.set('job', 'price-stock');
     const exportCrossSelling = draft.configuration.exportCrossSelling === true;
-    if (imagesOnly && (draft.configuration.dynamicProperties?.length || exportCrossSelling || priceContexts.length)) query.set('job', 'images');
+    const nativeOptions = draft.configuration.mappings?.variantOption?.length > 0;
+    if (imagesOnly && (draft.configuration.dynamicProperties?.length || exportCrossSelling || priceContexts.length || nativeOptions)) {
+        query.set('job', 'images');
+    }
     if (targeted) query.set('variationIds', variationIds.join(','));
     if (page !== null) query.set('page', String(page));
     const preview = await request(api + 'setup/drafts/' + revision + '/catalogue-preview?' + query);
     if (!priceStock && !imagesOnly && exportCrossSelling && preview.exportCrossSelling !== true) {
         throw new Error('cross_selling_source_unavailable');
+    }
+    if (!priceStock && !imagesOnly && nativeOptions && preview.variantOptionSource !== 'attributes') {
+        throw new Error('variant_option_source_unavailable');
     }
     if (contextual) {
         const currencyIds = new Set(priceContexts.map(context => context.shopwareCurrencyId));
@@ -300,7 +306,8 @@ try {
                     await shopware.confirmImageProduct(id, productNumber);
                     summary.confirmed.push({ id, productNumber });
                 } else {
-                    const { catalogueAssociations, dynamicPropertyOptions, crossSelling, ...shopwareProduct } = product;
+                    const { catalogueAssociations, dynamicPropertyOptions, crossSelling, attributeOptions, ...shopwareProduct } = product;
+                    if (nativeOptions && mappedIds.has(product.id)) delete shopwareProduct.configuratorSettings;
                     if (dynamicPropertyOptions !== undefined && (!Array.isArray(dynamicPropertyOptions)
                         || dynamicPropertyOptions.length > 100 || !Array.isArray(catalogueAssociations?.propertyOption))) {
                         throw new Error('dynamic_property_plan_invalid');
@@ -308,6 +315,7 @@ try {
                     const saved = await shopware.upsertProduct(shopwareProduct, {
                         existingOnly: mappedIds.has(product.id), changeParentOptions: !mappedIds.has(product.parentId),
                         contextualPrices: contextual,
+                        attributeOptions: nativeOptions && attributeOptions === true,
                     });
                     if (catalogueAssociations !== undefined) {
                         if (dynamicPropertyOptions?.length) {

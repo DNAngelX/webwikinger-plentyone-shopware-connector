@@ -9,7 +9,7 @@ use InvalidArgumentException;
 final class SetupConfiguration
 {
     private const MAP_TYPES = ['payment', 'shipping', 'tax', 'mediaFolder', 'customerGroup', 'price'];
-    private const PRODUCT_MAP_TYPES = ['manufacturer', 'deliveryTime', 'unit', 'category', 'propertyOption', 'tag'];
+    private const PRODUCT_MAP_TYPES = ['manufacturer', 'deliveryTime', 'unit', 'category', 'propertyOption', 'variantOption', 'tag'];
     private const JOBS = ['products', 'images', 'orders', 'stocks', 'prices', 'referenceData'];
 
     public static function normalize(array $input): array

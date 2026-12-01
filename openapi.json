@@ -1051,7 +1051,7 @@
         "operationId": "listReferenceData",
         "summary": "List PlentyONE reference data used during setup",
         "parameters": [
-          { "name": "kind", "in": "path", "required": true, "schema": { "enum": ["client", "referrer", "payment", "shipping", "customerGroup", "price", "manufacturer", "deliveryTime", "unit", "category", "propertyOption", "dynamicProperty", "tag"] } },
+          { "name": "kind", "in": "path", "required": true, "schema": { "enum": ["client", "referrer", "payment", "shipping", "customerGroup", "price", "manufacturer", "deliveryTime", "unit", "category", "propertyOption", "variantOption", "dynamicProperty", "tag"] } },
           { "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 10000, "default": 1 } },
           { "name": "search", "in": "query", "description": "Filter by ID or label. Sales prices use pagination.", "schema": { "type": "string", "maxLength": 100 } }
         ],
@@ -1433,6 +1433,7 @@
                     "nextPage": { "type": ["integer", "null"], "minimum": 1 },
                     "targeted": { "type": "array", "items": { "type": "integer", "minimum": 1 } },
                     "priceSource": { "const": "contextual", "description": "PlentyONE resolved base and list prices using the configured contexts." },
+                    "variantOptionSource": { "const": "attributes", "description": "Variant options can be resolved from native PlentyONE attribute value mappings." },
                     "exportCrossSelling": { "const": true, "description": "This plan includes Cross-Selling for main variations." },
                     "job": { "const": "price-stock" },
                     "selected": { "type": "object", "properties": {
@@ -1488,6 +1489,7 @@
                       "items": {
                         "type": "object",
                         "properties": {
+                          "attributeOptions": { "const": true, "description": "Options on this variant came from PlentyONE attribute value mappings." },
                           "price": {
                             "description": "Shopware price rows for a full product, or the single mapped price for a price-stock plan.",
                             "oneOf": [
@@ -2016,6 +2018,7 @@
               "unit": {"type": "array", "maxItems": 250, "items": {"$ref": "#/components/schemas/ProductReferenceMapping"}},
               "category": {"type": "array", "maxItems": 250, "items": {"$ref": "#/components/schemas/ProductReferenceMapping"}},
               "propertyOption": {"type": "array", "maxItems": 250, "items": {"$ref": "#/components/schemas/ProductReferenceMapping"}},
+              "variantOption": {"type": "array", "maxItems": 250, "items": {"$ref": "#/components/schemas/ProductReferenceMapping"}},
               "tag": {"type": "array", "maxItems": 250, "items": {"$ref": "#/components/schemas/ProductReferenceMapping"}}
             },
             "additionalProperties": false

@@ -183,6 +183,7 @@ Run `php tests/domain.php` for normalization, revision and image work tests.
 Run `node tests/order-import.mjs` for order planning and write recovery.
 Run `node tests/price-stock.mjs` for targeted product updates and no-change runs.
 Run `php tests/contextual-prices.php` for PlentyONE sale-price selection and fallback.
+Run `php tests/variant-options.php` for native variation attribute mappings.
 Run `node tests/image-sync.mjs` for durable image work and ownership checks.
 Use `node --check ui/setup.js` and `node --check mcp/server.mjs` to check the
 browser-side code and MCP adapter respectively. PlentyONE's full plugin build
@@ -548,7 +549,16 @@ PlentyONE item IDs. The preview copies compatible field sources in their
 original order, includes native variation and VAT identifiers, and reports
 any filters and fields that need manual attention. Review the sale prices
 before the first run. The old catalogue price fields are purchase prices.
-Variants still require Shopware option mappings.
+For variants, use **Verkaufskanäle und Zuordnungen → Variantenattribute**
+to map each PlentyONE attribute value ID to a Shopware property-option ID.
+In REST and MCP these are `mappings.variantOption` entries. The reference
+lookup `variantOption` takes the PlentyONE attribute ID as its search term
+and lists the IDs of its values. Set the catalogue's parent variation field.
+Explicit Shopware option IDs supplied by the catalogue take precedence.
+An unmapped attribute value blocks the affected variant and identifies the
+missing value. The relay checks that the Shopware options belong to distinct
+groups. For an existing variant linked by a manual product mapping, it
+requires the stored options to match before updating its product fields.
 
 Apply the review to create a new inactive catalogue. The optional draft link
 saves a new unpublished connection revision. Reapplying the same review

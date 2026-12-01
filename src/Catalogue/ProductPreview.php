@@ -56,8 +56,12 @@ final class ProductPreview
         if (($priceStock === null || $priceStock['stocks']) && self::stockValue($stock, $priceStock !== null) === null) {
             $issues[] = 'stock_invalid';
         }
-        if ($priceStock === null && $parent !== null && self::options($row['optionIds'] ?? null) === []) {
-            $issues[] = 'variant_options_required';
+        if ($priceStock === null && $parent !== null) {
+            if (!empty($row['_variantOptions']['issues'])) {
+                $issues = array_merge($issues, $row['_variantOptions']['issues']);
+            } elseif (self::rowOptions($row) === []) {
+                $issues[] = 'variant_options_required';
+            }
         }
 
         $details = $priceStock === null ? ProductDetails::inspect($row, $references) : ['fields' => [], 'issues' => [], 'unmapped' => []];
@@ -114,7 +118,10 @@ final class ProductPreview
             $product['ean'] = trim($row['ean']);
         }
         if ($product['parentId'] !== null) {
-            $product['options'] = array_map(static fn (string $id): array => ['id' => $id], self::options($row['optionIds']));
+            $product['options'] = array_map(static fn (string $id): array => ['id' => $id], self::rowOptions($row));
+            if (isset($row['_variantOptions'])) {
+                $product['attributeOptions'] = true;
+            }
         }
 
         return $product + $details;
@@ -291,6 +298,11 @@ final class ProductPreview
         }
 
         return max(0, $stock);
+    }
+
+    private static function rowOptions(array $row): array
+    {
+        return self::options($row['_variantOptions']['options'] ?? $row['optionIds'] ?? null);
     }
 
     private static function options($value): array

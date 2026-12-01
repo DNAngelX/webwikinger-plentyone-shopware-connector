@@ -76,7 +76,7 @@ const configuration = z.strictObject({
         payment: mappingList, shipping: mappingList, tax: mappingList,
         mediaFolder: mappingList, customerGroup: mappingList, price: mappingList,
         manufacturer: mappingList, deliveryTime: mappingList, unit: mappingList,
-        category: mappingList, propertyOption: mappingList, tag: mappingList,
+        category: mappingList, propertyOption: mappingList, variantOption: mappingList, tag: mappingList,
     }).optional(),
     jobs: z.strictObject({
         products: z.boolean().optional(), images: z.boolean().optional(), orders: z.boolean().optional(),
@@ -221,7 +221,7 @@ server.registerTool("automation_start", {
 server.registerTool("setup_reference_data", {
     description: "Load PlentyONE reference data used during setup, including selections and free-value product properties.",
     inputSchema: {
-        kind: z.enum(['client', 'referrer', 'payment', 'shipping', 'customerGroup', 'price', 'manufacturer', 'deliveryTime', 'unit', 'category', 'propertyOption', 'dynamicProperty', 'tag']),
+        kind: z.enum(['client', 'referrer', 'payment', 'shipping', 'customerGroup', 'price', 'manufacturer', 'deliveryTime', 'unit', 'category', 'propertyOption', 'variantOption', 'dynamicProperty', 'tag']),
         page: z.number().int().min(1).max(10000).optional(),
         search: z.string().max(100).optional(),
     },

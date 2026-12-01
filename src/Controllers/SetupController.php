@@ -81,7 +81,9 @@ class SetupController extends Controller
         $search = $request->get('search', '');
         if ($page === false || $page < 1 || $page > 10000 || !is_string($search) || strlen($search) > 100
             || (in_array($kind, ['price', 'unit'], true) && $search !== '')
-            || ($kind === 'propertyOption' && $search !== '' && preg_match('/\A[1-9][0-9]{0,9}\z/', $search) !== 1)) {
+            || ($kind === 'variantOption' && $search === '')
+            || (in_array($kind, ['propertyOption', 'variantOption'], true) && $search !== ''
+                && preg_match('/\A[1-9][0-9]{0,9}\z/', $search) !== 1)) {
             return $response->json(['error' => 'invalid_query'], 422);
         }
         try {
