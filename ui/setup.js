@@ -425,6 +425,9 @@ async function api(path, body) {
         if (typeof data.error === 'string' && Object.hasOwn(window.legacySettingsErrors ?? {}, data.error)) {
             throw new Error(window.legacySettingsErrors[data.error]);
         }
+        if (typeof data.error === 'string' && Object.hasOwn(window.legacyProductErrors ?? {}, data.error)) {
+            throw new Error(window.legacyProductErrors[data.error]);
+        }
         if (data.error === 'product_mapping_set_missing' || data.field === 'product_mapping_set_missing') {
             throw new Error('Diese Produktzuordnungsliste wurde für die Verbindung nicht gefunden.');
         }
@@ -1535,6 +1538,7 @@ function showReport(report, message, saved = false) {
     showAutomationConnection(runConnection);
     showDomainConnection(runConnection);
     showLegacySettingsConnection(runConnection, saved ? report.revision : null);
+    showLegacyProductConnection(runConnection, saved ? report.revision : null);
     suggestMaintenanceConnection(runConnection);
     runsStatus.textContent = '';
     runsPanel.hidden = runConnection === null;
@@ -1589,6 +1593,7 @@ function refreshMaintenanceConnection(key, status) {
     showIssuesConnection(null);
     showImageQueueConnection(null);
     showLegacySettingsConnection(null, null);
+    showLegacyProductConnection(null, null);
     form.reset();
     productMappingSearch.value = '';
     resetProductMappingList();

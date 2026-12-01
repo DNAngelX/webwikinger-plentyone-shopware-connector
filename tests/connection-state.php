@@ -204,6 +204,7 @@ namespace {
     use WebwikingerShopware\Jobs\LegacyOrderRepository;
     use WebwikingerShopware\Jobs\RunRepository;
     use WebwikingerShopware\Models\LegacyOrderReference;
+    use WebwikingerShopware\Models\LegacyProductJob;
     use WebwikingerShopware\Models\LegacySettingsJob;
     use WebwikingerShopware\Models\ImageQueueProduct;
     use WebwikingerShopware\Media\ImageQueueInput;
@@ -211,13 +212,18 @@ namespace {
     use WebwikingerShopware\Catalogue\IssueRepository;
     use WebwikingerShopware\Catalogue\RetryRepository;
     use WebwikingerShopware\Setup\LegacySettingsJobRepository;
+    use WebwikingerShopware\Setup\LegacyProductJobRepository;
 
     require __DIR__ . '/../src/Models/ConnectionState.php';
     require __DIR__ . '/../src/Models/ConnectionCleanup.php';
     require __DIR__ . '/../src/Models/LegacyOrderReference.php';
     require __DIR__ . '/../src/Models/LegacySettingsJob.php';
+    require __DIR__ . '/../src/Models/LegacyProductJob.php';
+    require __DIR__ . '/../src/Catalogue/LegacyProductCandidates.php';
     require __DIR__ . '/../src/Setup/LegacySettingsInput.php';
     require __DIR__ . '/../src/Setup/LegacySettingsJobRepository.php';
+    require __DIR__ . '/../src/Setup/LegacyProductJobInput.php';
+    require __DIR__ . '/../src/Setup/LegacyProductJobRepository.php';
     require __DIR__ . '/../src/Jobs/ShipmentOrder.php';
     require __DIR__ . '/../src/Jobs/LegacyOrderRepository.php';
     require __DIR__ . '/../src/Jobs/RunRepository.php';
@@ -357,7 +363,7 @@ namespace {
     $plan = $cleanup->execute('domain-test', 'plan', [
         'groups' => ['runHistory', 'configuration'], 'expectedStateVersion' => $detached['stateVersion'],
     ])['plan'];
-    expect(['drafts' => 1, 'automation' => 0, 'legacyOrderReferences' => 1, 'legacySettingsJob' => 0, 'productMappingSets' => 1,
+    expect(['drafts' => 1, 'automation' => 0, 'legacyOrderReferences' => 1, 'legacySettingsJob' => 0, 'legacyProductJob' => 0, 'productMappingSets' => 1,
         'productMappingBlocks' => 5, 'runs' => 1], $plan['counts'], 'Preview counts records for the selected connection and groups');
     $incorrect = $cleanup->execute('domain-test', 'purge', ['planId' => $plan['id'], 'confirmConnectionKey' => 'other-connection']);
     expect('cleanup_confirmation_required', $incorrect['error'], 'Confirmation is checked against the actual scope');
@@ -658,5 +664,51 @@ namespace {
     expect(1, $migrationPurge['plan']['counts']['legacySettingsJob'], 'Cleanup counts the reviewed settings job');
     $cleanup->execute($migrationKey, 'purge', ['planId' => $migrationPurge['plan']['id'], 'confirmConnectionKey' => $migrationKey]);
     expect(null, $migration->show($migrationKey)['job'], 'Cleanup removes the migration review');
+
+    $productKey = 'legacy-product-test';
+    $productDraft = $drafts->save(SetupConfiguration::normalize(['connectionKey' => $productKey, 'label' => 'Product migration',
+        'plentyClientId' => 123, 'transport' => 'lanRelay']));
+    $products = new LegacyProductJobRepository($database, $drafts, $lifecycle);
+    $productPreview = ['requestKey' => str_repeat('2', 32), 'expectedJobId' => null, 'revision' => $productDraft->revision,
+        'selection' => ['legacyMarketId' => 102.01, 'legacyAccountId' => 0, 'includeEncodedProductIds' => true,
+            'items' => [['variationId' => 12, 'itemId' => 13, 'productNumber' => 'ALT-12']]]];
+    expect('draft_not_found', $products->execute('other-connection', 'preview', $productPreview)['error'],
+        'A product review cannot select another connection’s draft');
+    $productJob = $products->execute($productKey, 'preview', $productPreview)['job'];
+    expect($productJob, $products->execute($productKey, 'preview', $productPreview)['job'], 'Product preview retries retain the original selection');
+    $products->execute($productKey, 'claim', ['workerKey' => $firstWorker]);
+    $productLease = ['jobId' => $productJob['id'], 'workerKey' => $firstWorker];
+    expect('running', $products->execute($productKey, 'renew', $productLease)['job']['status'], 'A product worker can renew its live lease');
+    expect('cleanup_work_still_running', $cleanup->execute($productKey, 'detach', ['expectedStateVersion' => null])['error'],
+        'Cleanup cannot detach the connection during product review');
+    $database->rows(LegacyProductJob::class)[$productKey]->leaseUntil = time() - 1;
+    expect('legacy_product_lease_changed', $products->execute($productKey, 'renew', $productLease)['error'], 'An expired worker cannot resume writes');
+    $products->execute($productKey, 'claim', ['workerKey' => $secondWorker]);
+    $productReport = ['reviewId' => str_repeat('e', 64), 'connectionKey' => $productKey, 'revision' => $productDraft->revision, 'rows' => [
+        ['kind' => 'variationIds', 'id' => 12, 'status' => 'matched', 'shopwareId' => str_repeat('b', 32), 'source' => 'ALT-12'],
+        ['kind' => 'copyVariationIds', 'id' => 12, 'status' => 'no_legacy_main_copy'],
+    ]];
+    expect('reviewed', $products->execute($productKey, 'finish', ['jobId' => $productJob['id'], 'workerKey' => $secondWorker,
+        'report' => $productReport])['job']['status'], 'The replacement worker stores the review against its base draft');
+    $productApply = ['requestKey' => str_repeat('3', 32), 'expectedJobId' => $productJob['id'], 'reviewId' => $productReport['reviewId']];
+    expect('legacy_product_review_selection_unverified', $products->execute($productKey, 'apply', $productApply + ['copyVariationIds' => [12]])['error'],
+        'Rows blocked for this kind cannot be applied');
+    $productApply += ['variationIds' => [12]];
+    $applyProductJob = $products->execute($productKey, 'apply', $productApply)['job'];
+    expect(true, $applyProductJob['review']['saveAsMappingSet'], 'Queued product migration defaults to a sealed mapping list');
+    expect($applyProductJob, $products->execute($productKey, 'apply', $productApply)['job'], 'Applying the same reviewed selection is idempotent');
+    $products->execute($productKey, 'claim', ['workerKey' => $firstWorker]);
+    $productResult = ['jobId' => $applyProductJob['id'], 'workerKey' => $firstWorker, 'reviewId' => $productReport['reviewId']];
+    expect('legacy_product_draft_not_confirmed', $products->execute($productKey, 'finish', $productResult + ['draftRevision' => $targetDraft->revision])['error'],
+        'The result cannot open a draft in a different connection');
+    $newProductDraft = $drafts->save(array_replace($productDraft->configuration, ['productOverrides' => [['variationId' => 12, 'shopwareId' => str_repeat('b', 32)]]]));
+    expect($newProductDraft->revision, $products->execute($productKey, 'finish', $productResult + ['draftRevision' => $newProductDraft->revision])['job']['draftRevision'],
+        'Only the confirmed new product draft is opened');
+    expect('unconfigured', $repo->status($productKey)['status'], 'Product review does not release a draft');
+    $retiredProduct = $cleanup->execute($productKey, 'detach', ['expectedStateVersion' => null]);
+    $purgeProduct = $cleanup->execute($productKey, 'plan', ['groups' => ['configuration'], 'expectedStateVersion' => $retiredProduct['stateVersion']]);
+    expect(1, $purgeProduct['plan']['counts']['legacyProductJob'], 'Cleanup includes the product review');
+    $cleanup->execute($productKey, 'purge', ['planId' => $purgeProduct['plan']['id'], 'confirmConnectionKey' => $productKey]);
+    expect(null, $products->show($productKey)['job'], 'Cleanup removes the product review');
     echo "Connection cleanup preview, isolation and recovery passed.\n";
 }

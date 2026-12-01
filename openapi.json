@@ -1847,6 +1847,39 @@
         }
       }
     },
+    "/connections/{connectionKey}/legacy-products": {
+      "get": {
+        "operationId": "getLegacyProductJob",
+        "summary": "Read the current product migration review and saved draft",
+        "parameters": [{"name": "connectionKey", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "Current job, or null when no job was requested", "content": {"application/json": {
+            "schema": {"$ref": "#/components/schemas/LegacyProductJobResult"}
+          }}},
+          "403": {"description": "Administrator required"}
+        }
+      }
+    },
+    "/connections/{connectionKey}/legacy-products/{action}": {
+      "post": {
+        "operationId": "updateLegacyProductJob",
+        "summary": "Queue a product migration preview or apply confirmed selections to a new draft",
+        "parameters": [
+          {"name": "connectionKey", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "action", "in": "path", "required": true, "schema": {"enum": ["preview", "apply", "claim", "renew", "finish"]}}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object",
+          "description": "Preview requires requestKey, expectedJobId (null for the first job), revision and selection. Selection carries legacyMarketId and legacyAccountId and either items (itemId, variationId, productNumber) or cataloguePage. Optional flags are includeMainCopies, includeEncodedProductIds, includeVariantOptions and includeProductReferences. Apply requires requestKey, expectedJobId, reviewId and at least one of variationIds, copyVariationIds, attributeValueIds, referenceIds. saveAsMappingSet defaults to true. The relay uses claim with workerKey, or renew and finish with workerKey and jobId. Finish passes report, error, or draftRevision and reviewId."
+        }}}},
+        "responses": {
+          "200": {"description": "Current job state", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LegacyProductJobResult"}}}},
+          "403": {"description": "Administrator required"},
+          "409": {"description": "Job, lease, selection or review conflict"},
+          "422": {"description": "Invalid request"}
+        }
+      }
+    },
     "/legacy-settings/sources": {
       "get": {
         "operationId": "listLegacySettingsSources",
@@ -3116,6 +3149,47 @@
         "type": "object", "required": ["kind"], "additionalProperties": false,
         "properties": {"kind": {"enum": ["category", "manufacturer", "deliveryTime", "unit"]},
           "after": {"type": "string", "pattern": "^[0-9]0{21}[0-9]{10}$"}}
+      },
+      "LegacyProductJobResult": {
+        "type": "object",
+        "required": ["job"],
+        "properties": {"job": {"oneOf": [
+          {"type": "null"},
+          {"type": "object", "required": ["id", "connectionKey", "baseRevision", "action", "status", "selection", "report", "review", "draftRevision", "error"],
+            "properties": {
+              "id": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+              "connectionKey": {"type": "string"},
+              "baseRevision": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+              "action": {"enum": ["preview", "apply"]},
+              "status": {"enum": ["queued", "running", "reviewed", "saved", "failed"]},
+              "selection": {"type": "object"},
+              "report": {"oneOf": [
+                {"type": "null"},
+                {"type": "object", "required": ["reviewId", "connectionKey", "revision", "rows"],
+                  "properties": {
+                    "reviewId": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+                    "connectionKey": {"type": "string"},
+                    "revision": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+                    "rows": {"type": "array", "maxItems": 3500, "items": {"type": "object", "required": ["kind", "id", "status"],
+                      "properties": {
+                        "kind": {"enum": ["variationIds", "copyVariationIds", "attributeValueIds", "referenceIds"]},
+                        "id": {"type": ["integer", "string"]},
+                        "status": {"type": "string"},
+                        "shopwareId": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+                        "copyId": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+                        "source": {"type": "string"},
+                        "evidence": {"const": "encoded_product_id"}
+                      }
+                    }}
+                  }
+                }
+              ]},
+              "review": {"type": ["object", "null"]},
+              "draftRevision": {"type": ["string", "null"]},
+              "error": {"type": ["string", "null"]}
+            }
+          }
+        ]}}
       },
       "LegacySettingsJobResult": {
         "type": "object", "required": ["job"], "properties": {"job": {"type": ["object", "null"],

@@ -15,6 +15,7 @@
   <script src="catalogue-setup-ui.js" defer></script>
   <script src="legacy-catalogue-ui.js" type="module"></script>
   <script src="legacy-product-candidates.js" defer></script>
+  <script src="legacy-product-review.js" defer></script>
   <script src="legacy-settings.js" defer></script>
 </head>
 <body>
@@ -356,19 +357,22 @@
       </section>
       <section id="legacy-product-candidates" class="panel catalogue" aria-labelledby="legacy-product-heading" hidden>
         <h2 id="legacy-product-heading">Alte Produktzuordnungen prüfen</h2>
-        <p>Wähle Varianten aus dem Katalog dieses Entwurfs. Lade die Auswahl für die Prüfung der bestehenden Shopware-Zuordnungen am Relay herunter.</p>
+        <p>Wähle Varianten aus dem Katalog dieses Entwurfs. Der Relay prüft ihre bestehenden Shopware-Zuordnungen. Bestätigte Treffer kannst du in einem neuen Entwurf speichern.</p>
         <form id="legacy-product-selection">
           <div class="fields">
             <label>Alte PlentyONE-Markt-ID<input name="market" type="number" min="0.000001" step="any" required></label>
             <label>Alte PlentyONE-Konto-ID<input name="account" type="number" min="0" step="1" required></label>
             <label><input name="mainCopies" type="checkbox"> Variantenkopien mitprüfen</label>
             <label><input name="encodedProductIds" type="checkbox"> Alte Shopware-Produkt-IDs ohne SKU mitprüfen</label>
+            <label><input name="variantOptions" type="checkbox"> Variantenoptionen mitprüfen</label>
+            <label><input name="productReferences" type="checkbox"> Stammdaten-Zuordnungen mitprüfen</label>
           </div>
           <div class="actions reference-actions">
             <button type="button" id="load-legacy-product-candidates">Varianten laden</button>
             <button type="button" id="prev-legacy-product-candidates" disabled>Zurück</button>
             <button type="button" id="next-legacy-product-candidates" disabled>Weiter</button>
-            <button id="download-legacy-product-candidates" type="submit" disabled>Auswahl herunterladen</button>
+            <button id="check-legacy-products" type="submit" disabled>Auswahl in Shopware prüfen</button>
+            <button id="download-legacy-product-candidates" type="button" disabled>Auswahl herunterladen</button>
           </div>
         </form>
         <p id="legacy-product-candidate-status" role="status"></p>
@@ -376,6 +380,18 @@
           <table aria-label="Varianten für die Altprüfung">
             <thead><tr><th scope="col">Auswahl</th><th scope="col">Artikel-ID</th><th scope="col">Varianten-ID</th><th scope="col">Shopware-Artikelnummer</th><th scope="col">Prüfstatus</th></tr></thead>
             <tbody id="legacy-product-candidate-rows"></tbody>
+          </table>
+        </div>
+        <div class="actions reference-actions">
+          <button type="button" id="refresh-legacy-products">Prüfstatus laden</button>
+          <button type="button" id="apply-legacy-products" disabled>Auswahl in neuem Entwurf speichern</button>
+          <button type="button" id="open-legacy-products" hidden>Neuen Entwurf öffnen</button>
+        </div>
+        <p id="legacy-product-review-status" role="status"></p>
+        <div class="table-scroll" id="legacy-product-review-results" hidden>
+          <table aria-label="Altzuordnungen in Shopware">
+            <thead><tr><th scope="col">Auswahl</th><th scope="col">Zuordnung</th><th scope="col">PlentyONE</th><th scope="col">Shopware</th><th scope="col">Prüfergebnis</th></tr></thead>
+            <tbody id="legacy-product-review-rows"></tbody>
           </table>
         </div>
       </section>

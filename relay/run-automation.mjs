@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import { plentyAccessToken, plentyApi } from './plenty-session.mjs';
 import { automationGuard } from './automation-guard.mjs';
 import { workLegacySettings } from './legacy-settings-job.mjs';
+import { workLegacyProducts } from './legacy-product-job.mjs';
 
 const execute = promisify(execFile);
 const hash = /^[a-f0-9]{64}$/;
@@ -138,11 +139,14 @@ try {
         }
     };
     const health = await request(prefix + 'health');
-    const legacy = health.operations?.includes('legacy.settings-jobs')
-        ? await workLegacySettings(key, request, plentyApi(origin, token), process.env) : null;
-    if (legacy !== null) {
-        console.log(JSON.stringify({ connectionKey: key, legacySettings: legacy }));
-        if (legacy.status === 'failed') process.exitCode = 1;
+    const read = plentyApi(origin, token);
+    const legacySettings = health.operations?.includes('legacy.settings-jobs')
+        ? await workLegacySettings(key, request, read, process.env) : null;
+    const legacyProducts = legacySettings === null && health.operations?.includes('legacy.product-jobs')
+        ? await workLegacyProducts(key, request, read, process.env) : null;
+    if (legacySettings !== null || legacyProducts !== null) {
+        console.log(JSON.stringify({ connectionKey: key, ...(legacySettings === null ? { legacyProducts } : { legacySettings }) }));
+        if ((legacySettings ?? legacyProducts).status === 'failed') process.exitCode = 1;
     } else {
         const automation = prefix + 'connections/' + encodeURIComponent(key) + '/automation/';
         const workerKey = randomUUID().replaceAll('-', '');

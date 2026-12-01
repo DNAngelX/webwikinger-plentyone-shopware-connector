@@ -7,6 +7,7 @@
     const previous = document.getElementById('prev-legacy-product-candidates');
     const next = document.getElementById('next-legacy-product-candidates');
     const download = document.getElementById('download-legacy-product-candidates');
+    const preview = document.getElementById('check-legacy-products');
     const status = document.getElementById('legacy-product-candidate-status');
     const results = document.getElementById('legacy-product-candidate-results');
     const rows = document.getElementById('legacy-product-candidate-rows');
@@ -26,6 +27,7 @@
         previous.disabled = busy || !view || view.page === 1;
         next.disabled = busy || !view?.nextPage;
         download.disabled = busy || selected.size === 0;
+        preview.disabled = download.disabled || !window.canQueueLegacyProductReview?.(revision);
     }
 
     function showSelection() {
@@ -107,18 +109,34 @@
         controls();
     });
 
-    form.addEventListener('submit', event => {
-        event.preventDefault();
-        if (selected.size === 0) return;
+    window.addEventListener('webwikinger:legacy-product-job-updated', controls);
+
+    function selection() {
+        if (selected.size === 0 || !form.reportValidity()) return null;
         const fields = new FormData(form);
         const options = { legacyMarketId: Number(fields.get('market')), legacyAccountId: Number(fields.get('account')),
             includeMainCopies: fields.has('mainCopies'),
             ...(fields.has('encodedProductIds') ? { includeEncodedProductIds: true } : {}),
+            ...(fields.has('variantOptions') ? { includeVariantOptions: true } : {}),
+            ...(fields.has('productReferences') ? { includeProductReferences: true } : {}),
             items: [...selected.values()].map(({ itemId, variationId, productNumber }) => ({ itemId, variationId, productNumber })) };
-        if (!Number.isFinite(options.legacyMarketId) || options.legacyMarketId <= 0 || !Number.isSafeInteger(options.legacyAccountId)) {
+        if (!Number.isFinite(options.legacyMarketId) || options.legacyMarketId <= 0
+            || !Number.isSafeInteger(options.legacyAccountId) || options.legacyAccountId < 0) {
             status.textContent = 'Prüfe die Markt-ID und Konto-ID des Altconnectors.';
-            return;
+            return null;
         }
+        return options;
+    }
+
+    form.addEventListener('submit', event => {
+        event.preventDefault();
+        const options = selection();
+        if (options && !preview.disabled) window.queueLegacyProductReview(revision, options);
+    });
+
+    download.addEventListener('click', () => {
+        const options = selection();
+        if (!options) return;
         const url = URL.createObjectURL(new Blob([JSON.stringify(options, null, 2) + '\n'], { type: 'application/json' }));
         const link = document.createElement('a');
         link.href = url;

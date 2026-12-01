@@ -32,6 +32,8 @@ const maintenanceLabels = {
     orderDocuments: 'Belegübertragungen',
     imageQueue: 'Bilderwarteschlange',
     legacyOrderReferences: 'Migrierte Bestellreferenzen',
+    legacySettingsJob: 'Prüfauftrag für alte Verbindungseinstellungen',
+    legacyProductJob: 'Prüfauftrag für alte Produktzuordnungen',
     productMappingSets: 'Produktzuordnungslisten',
     productMappingBlocks: 'Blöcke in Produktzuordnungslisten',
 };

@@ -777,6 +777,49 @@ server.registerTool("legacy_product_candidates", {
     annotations: { readOnlyHint: true },
 }, ({ revision, page }) => legacyTool(() => catalogueLegacyProductCandidates(revision, page, readLegacy)));
 
+const legacyMarket = {
+    legacyMarketId: z.number().positive(),
+    legacyAccountId: z.number().int().nonnegative(),
+};
+const legacyProductSource = {
+    ...legacyMarket,
+    items: z.array(z.strictObject({
+        itemId: z.number().int().positive(), variationId: z.number().int().positive(),
+        productNumber: z.string().min(1).max(64),
+    })).min(1).max(100),
+};
+const productReviewFlags = {
+    includeVariantOptions: z.boolean().optional(),
+    includeProductReferences: z.boolean().optional(),
+    includeMainCopies: z.boolean().optional(),
+    includeEncodedProductIds: z.boolean().optional(),
+};
+const productSelection = { revision: issueId, selection: z.union([
+    z.strictObject({ ...legacyProductSource, ...productReviewFlags }),
+    z.strictObject({ ...legacyMarket, ...productReviewFlags, cataloguePage: z.number().int().min(1).max(10000) }),
+]) };
+const productReview = { reviewId: issueId, variationIds: z.array(z.number().int().positive()).max(100).optional(),
+    copyVariationIds: z.array(z.number().int().positive()).max(100).optional(),
+    attributeValueIds: z.array(z.number().int().positive()).max(250).optional(),
+    referenceIds: z.array(z.string().regex(legacyReferenceId)).max(250).optional(), saveAsMappingSet: z.boolean().optional() };
+
+server.registerTool("legacy_product_job_status", {
+    description: "Read a connection's current product migration review or saved draft.",
+    inputSchema: { connectionKey: key }, annotations: { readOnlyHint: true },
+}, ({ connectionKey }) => call('connections/' + encodeURIComponent(connectionKey) + '/legacy-products'));
+
+server.registerTool("legacy_product_job_preview", {
+    description: "Queue a product migration review for the configured relay. Read the report with legacy_product_job_status.",
+    inputSchema: { connectionKey: key, ...productSelection, requestKey: legacyJobKey, expectedJobId: issueId.nullable() },
+    annotations: { destructiveHint: false, idempotentHint: true },
+}, ({ connectionKey, ...body }) => call('connections/' + encodeURIComponent(connectionKey) + '/legacy-products/preview', body));
+
+server.registerTool("legacy_product_job_apply", {
+    description: "Queue a recheck and save selected product migration proposals in an unpublished draft.",
+    inputSchema: { connectionKey: key, ...productReview, requestKey: legacyJobKey, expectedJobId: issueId },
+    annotations: { destructiveHint: false, idempotentHint: true },
+}, ({ connectionKey, ...body }) => call('connections/' + encodeURIComponent(connectionKey) + '/legacy-products/apply', body));
+
 if (process.env.SHOPWARE_CONNECTOR_URL) {
     const legacyOrderSelection = { connectionKey: key, salesChannelId: shopwareId, orderIds: z.array(shopwareId).min(1).max(100) };
     server.registerTool("legacy_orders_preview", {
@@ -804,27 +847,6 @@ if (process.env.SHOPWARE_CONNECTOR_URL) {
         annotations: { destructiveHint: false, idempotentHint: true },
     }, ({ revision, legacyConnectionId, scan, ...review }) => legacyTool(() =>
         reviewLegacySettings(revision, legacyConnectionId, readLegacy, process.env, review, scan)));
-    const legacyMarket = {
-        legacyMarketId: z.number().positive(),
-        legacyAccountId: z.number().int().nonnegative(),
-    };
-    const legacyProductSource = {
-        ...legacyMarket,
-        items: z.array(z.strictObject({
-            itemId: z.number().int().positive(), variationId: z.number().int().positive(),
-            productNumber: z.string().min(1).max(64),
-        })).min(1).max(100),
-    };
-    const productReviewFlags = {
-        includeVariantOptions: z.boolean().optional(),
-        includeProductReferences: z.boolean().optional(),
-        includeMainCopies: z.boolean().optional(),
-        includeEncodedProductIds: z.boolean().optional(),
-    };
-    const productSelection = { revision: issueId, selection: z.union([
-        z.strictObject({ ...legacyProductSource, ...productReviewFlags }),
-        z.strictObject({ ...legacyMarket, ...productReviewFlags, cataloguePage: z.number().int().min(1).max(10000) }),
-    ]) };
     server.registerTool("legacy_products_preview", {
         description: "Verify legacy product links and optionally inspect encoded product IDs, main-variation copies, variant options and references.",
         inputSchema: productSelection,
@@ -832,11 +854,7 @@ if (process.env.SHOPWARE_CONNECTOR_URL) {
     }, ({ revision, selection }) => legacyTool(() => reviewLegacyProducts(revision, selection, readLegacy, process.env)));
     server.registerTool("legacy_products_save_review", {
         description: "Recheck reviewed product, variant option and reference mappings and save selected proposals to an unpublished draft.",
-        inputSchema: { ...productSelection, reviewId: issueId, variationIds: z.array(z.number().int().positive()).max(100).optional(),
-            copyVariationIds: z.array(z.number().int().positive()).max(100).optional(),
-            attributeValueIds: z.array(z.number().int().positive()).max(250).optional(),
-            referenceIds: z.array(z.string().regex(legacyReferenceId)).max(250).optional(),
-            saveAsMappingSet: z.boolean().optional() },
+        inputSchema: { ...productSelection, ...productReview },
         annotations: { destructiveHint: false, idempotentHint: true },
     }, ({ revision, selection, ...review }) => legacyTool(() => reviewLegacyProducts(revision, selection, readLegacy, process.env, review)));
     const legacyVisibilitySelection = { revision: issueId, selection: z.strictObject(legacyProductSource) };

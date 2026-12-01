@@ -51,7 +51,7 @@ class SetupController extends Controller
             'plentySystemId' => $system > 0 ? $system : null,
             'operations' => ['setup.preview', 'setup.draft.list', 'setup.draft.get', 'setup.draft.save',
                 'catalogue.template', 'catalogue.preview', 'catalogue.legacy-product-candidates', 'catalogue.image-queue', 'run.report', 'run.list', 'reference.list',
-                'legacy.settings-jobs',
+                'legacy.settings-jobs', 'legacy.product-jobs',
                 'connection.state', 'connection.change', 'catalogue.issues', 'catalogue.retry', 'automation.schedule',
                 'connection.domain', 'connection.cleanup', 'catalogue.product-details', 'catalogue.product-associations',
                 'catalogue.dynamic-properties', 'catalogue.cross-selling', 'catalogue.contextual-prices', 'catalogue.advanced-prices',

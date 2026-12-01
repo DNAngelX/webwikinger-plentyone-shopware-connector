@@ -11,6 +11,7 @@ use WebwikingerShopware\Models\CatalogueIssueReceipt;
 use WebwikingerShopware\Models\CatalogueRetry;
 use WebwikingerShopware\Models\ImageQueueProduct;
 use WebwikingerShopware\Models\LegacyOrderReference;
+use WebwikingerShopware\Models\LegacyProductJob;
 use WebwikingerShopware\Models\LegacySettingsJob;
 use WebwikingerShopware\Models\OrderDocumentExport;
 use WebwikingerShopware\Models\OrderStatusExport;
@@ -26,6 +27,7 @@ final class CleanupSelection
         'catalogueErrors' => ['catalogueIssues' => CatalogueIssue::class, 'catalogueReceipts' => CatalogueIssueReceipt::class],
         'configuration' => ['drafts' => SetupDraft::class, 'automation' => AutomationState::class,
             'legacyOrderReferences' => LegacyOrderReference::class, 'legacySettingsJob' => LegacySettingsJob::class,
+            'legacyProductJob' => LegacyProductJob::class,
             'productMappingSets' => ProductMappingSet::class, 'productMappingBlocks' => ProductMappingBlock::class],
         'retryQueue' => ['retries' => CatalogueRetry::class, 'shipments' => ShipmentExport::class,
             'orderStatuses' => OrderStatusExport::class, 'orderDocuments' => OrderDocumentExport::class],

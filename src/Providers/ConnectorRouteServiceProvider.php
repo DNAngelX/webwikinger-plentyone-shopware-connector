@@ -23,6 +23,10 @@ class ConnectorRouteServiceProvider extends RouteServiceProvider
                     ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}');
                 $router->post($base . '/connections/{connectionKey}/legacy-settings/{action}', 'LegacySettingsJobController@update')
                     ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}')->where('action', 'preview|apply|claim|finish');
+                $router->get($base . '/connections/{connectionKey}/legacy-products', 'LegacyProductJobController@show')
+                    ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}');
+                $router->post($base . '/connections/{connectionKey}/legacy-products/{action}', 'LegacyProductJobController@update')
+                    ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}')->where('action', 'preview|apply|claim|renew|finish');
                 $router->get($base . '/reference/{kind}', 'SetupController@referenceData')
                     ->where('kind', 'client|referrer|payment|shipping|customerGroup|price|manufacturer|deliveryTime|unit|category|propertyOption|variantOption|dynamicProperty|tag|orderStatus');
                 $router->post($base . '/setup/preview', 'SetupController@preview');

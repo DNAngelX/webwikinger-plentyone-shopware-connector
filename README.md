@@ -1219,6 +1219,24 @@ conflicts with the draft, ambiguous SKUs, missing target products and product
 number differences. Product and copy targets already assigned to an
 incompatible role are reported before saving the review.
 
+In Terra, open a saved draft and use **Alte Produktzuordnungen prüfen**.
+Choose variants, the legacy market and account, and any additional checks.
+**Auswahl in Shopware prüfen** queues a review for the configured
+`relay/run-automation.mjs --apply` process. The table shows both eligible
+and blocked results. Select confirmed rows and use **Auswahl in neuem
+Entwurf speichern** to have the relay recompute the review and save a new
+unpublished draft. Product assignments are appended to a sealed mapping list
+by default. The completed job links to its new draft.
+
+The same queue is available at `GET /connections/{connectionKey}/legacy-products`
+and `POST /connections/{connectionKey}/legacy-products/{preview|apply}`
+under the connector REST prefix. Use the job ID as `expectedJobId` when
+submitting a command for the next operation and a fresh 32-character
+hexadecimal `requestKey` for that command. Retry the same command with the
+same key. MCP exposes `legacy_product_job_preview`, `legacy_product_job_status`
+and `legacy_product_job_apply` without requiring Shopware credentials in the
+MCP process. The configured relay supplies them.
+
 Set `includeEncodedProductIds` to `true` to look for an old numeric Shopware
 product ID when the selected PlentyONE market and account have no SKU record
 for that variation. The Terra download can include this option. Recovery
