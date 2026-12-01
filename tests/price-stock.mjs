@@ -13,7 +13,11 @@ const product = { id, productNumber, stock: 5, name: 'Existing fixture', active:
 ] };
 const requests = [];
 const shop = new ShopwareAdmin('https://shop.example.invalid', 'test-token');
-const read = () => Response.json({ data: product });
+const read = () => Response.json({ data: {
+    ...product,
+    ...(product.purchasePrices ? { purchasePrices: [...product.purchasePrices].reverse()
+        .map(row => ({ listPrice: null, regulationPrice: null, ...row })) } : {}),
+} });
 globalThis.fetch = async (target, options) => {
     const path = new URL(target).pathname;
     requests.push({ path, method: options.method, body: options.body ? JSON.parse(options.body) : null });

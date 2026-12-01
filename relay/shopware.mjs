@@ -104,7 +104,7 @@ function pricesMatch(current, desired) {
 
 function priceListsMatch(current, expected) {
     if (!Array.isArray(current) || current.length !== expected.length) return false;
-    const normalize = rows => rows.map(priceRow).sort((a, b) => a.currencyId.localeCompare(b.currencyId));
+    const normalize = rows => rows.map(row => priceRow(row)).sort((a, b) => a.currencyId.localeCompare(b.currencyId));
     return JSON.stringify(normalize(current)) === JSON.stringify(normalize(expected));
 }
 
