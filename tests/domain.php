@@ -409,6 +409,12 @@ $stockOnly = ProductPreview::batch([['variationId' => '90', 'productNumber' => '
     [], null, '1:demo', [], ['stocks' => true, 'prices' => false]);
 same([['id' => $firstProduct['id'], 'productNumber' => 'WW-90', 'stock' => 0]], $stockOnly['products'],
     'A stock-only job sends sellable stock without requiring price, name or tax');
+foreach ([0.0, '0.0000'] as $zeroStock) {
+    $builtInStock = ProductPreview::batch([array_replace($variant, ['stock' => $zeroStock])], $taxes, $currency, '1:demo');
+    same(0, $builtInStock['products'][0]['stock'], 'A whole native warehouse result is a valid Shopware quantity');
+}
+same(['stock_invalid'], ProductPreview::check(array_replace($variant, ['stock' => 1.5]), $taxes)['issues'],
+    'Fractional stock may not be silently sent as a smaller Shopware quantity');
 $priceOnlyRow = ['variationId' => '90', 'productNumber' => 'WW-90', 'priceGross' => '11.50', 'priceNet' => '9.66'];
 $priceOnly = ProductPreview::batch([$priceOnlyRow], [], $currency, '1:demo', [90 => $overrideId],
     ['stocks' => false, 'prices' => true]);
