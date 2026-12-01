@@ -548,20 +548,22 @@ if (process.env.SHOPWARE_CONNECTOR_URL) {
         legacyMarketId: z.number().positive(),
         legacyAccountId: z.number().int().nonnegative(),
         includeVariantOptions: z.boolean().optional(),
+        includeProductReferences: z.boolean().optional(),
         items: z.array(z.strictObject({
             itemId: z.number().int().positive(), variationId: z.number().int().positive(),
             productNumber: z.string().min(1).max(64),
         })).min(1).max(100),
     }) };
     server.registerTool("legacy_products_preview", {
-        description: "Verify legacy product links and optionally reconstruct variant option mappings from confirmed variants.",
+        description: "Verify legacy product links and optionally recover variant options and product reference mappings.",
         inputSchema: productSelection,
         annotations: { readOnlyHint: true },
     }, ({ revision, selection }) => legacyTool(() => reviewLegacyProducts(revision, selection, readLegacy, process.env)));
     server.registerTool("legacy_products_save_review", {
-        description: "Recheck the reviewed product and variant option mappings and save the selected proposals to an unpublished draft.",
+        description: "Recheck reviewed product, variant option and reference mappings and save selected proposals to an unpublished draft.",
         inputSchema: { ...productSelection, reviewId: issueId, variationIds: z.array(z.number().int().positive()).max(100).optional(),
-            attributeValueIds: z.array(z.number().int().positive()).max(250).optional() },
+            attributeValueIds: z.array(z.number().int().positive()).max(250).optional(),
+            referenceIds: z.array(z.string().regex(/^(?:category|manufacturer|deliveryTime|unit):[1-9][0-9]{0,9}$/)).max(250).optional() },
         annotations: { destructiveHint: false, idempotentHint: true },
     }, ({ revision, selection, ...review }) => legacyTool(() => reviewLegacyProducts(revision, selection, readLegacy, process.env, review)));
 }

@@ -849,10 +849,20 @@ the same verified variants as the PlentyONE value. Review the
 existing mappings. The proposals use the regular `mappings.variantOption`
 configuration.
 
+Set `includeProductReferences` to `true` to review existing category,
+manufacturer, delivery-time and unit mappings. A proposal requires a
+matching reference name and the same assignments across the verified product
+pairs. Category names are read for the PlentyONE client configured in the
+draft. Check `productReferences.products` for incomplete product evidence
+and `productReferences.entries` for ambiguous matches and mapping conflicts.
+Inherited Shopware references without a direct assignment are left for
+separate review.
+
 To save a reviewed subset, create `review.json` with the report's `reviewId`
-and the selected `variationIds` and/or `attributeValueIds`. Run the same
-command with `--apply-review review.json`
-after the selection file. The relay repeats the verification and stops if the
+and the selected `variationIds`, `attributeValueIds` or `referenceIds`.
+Use values such as `category:947` from `productReferences.proposedMappings`.
+Run the same command with `--apply-review review.json` after the selection
+file. The relay repeats the verification and stops if the
 report has changed. A successful response gives the new draft revision. The
 draft retains existing mappings and can be opened in PlentyONE for review.
 Releasing it is a separate operation. Existing PlentyONE SKUs and Shopware

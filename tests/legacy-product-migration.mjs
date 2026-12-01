@@ -132,4 +132,70 @@ const incompleteOptions = await inspectLegacyProducts(configurations, variantSel
 assert.deepEqual(incompleteOptions.variantOptions.entries.map(row => row.status),
     ['matched', 'target_option_data_incomplete', 'target_option_data_incomplete']);
 
+const referenceDraft = { ...configurations, configuration: {
+    ...configurations.configuration, plentyClientId: 123,
+    mappings: { ...configurations.configuration.mappings, category: [{ plentyId: '51', shopwareId: id(51) }] },
+} };
+const referenceSelection = { ...selection, items: products.slice(0, 2), includeProductReferences: true };
+const referenceTargets = new Map([
+    [id(121), { productNumber: 'MAIN', references: { category: [id(51), id(52)], manufacturer: [id(7)], unit: [id(81)], deliveryTime: [id(12)] } }],
+    [id(122), { productNumber: 'RED', references: { category: [id(51), id(53)], manufacturer: [id(7)], unit: [id(81)], deliveryTime: [id(12)] } }],
+]);
+const referenceNames = new Map([
+    [id(51), ['Kopfhörer']], [id(52), ['Kabellos']], [id(53), ['Kabellos']], [id(54), ['Kabellos']],
+    [id(7), ['TEST BRAND']], [id(81), ['piece']], [id(12), ['ab Lager']],
+]);
+const referenceRead = async path => {
+    const url = new URL(path, 'https://plenty.example.invalid');
+    const tail = url.pathname.split('/').at(-1);
+    if (tail === 'variation_skus') {
+        const variation = Number(url.pathname.split('/')[4]);
+        return [sku(variation, id(100 + variation))];
+    }
+    if (url.pathname === '/pim/variations') {
+        return { isLastPage: true, entries: [21, 22].map(variationId => ({
+            id: variationId, base: { itemId: 10, availabilityId: 5 }, unit: { unitId: 1 },
+            categories: [51, variationId === 21 ? 52 : 53].map(categoryId => ({ categoryId })),
+        })) };
+    }
+    if (url.pathname.startsWith('/categories/')) {
+        return { entries: [{ id: Number(tail), type: 'item', details: [
+            { plentyId: 444, name: 'Other client' }, { plentyId: 123, name: tail === '51' ? 'Kopfhörer' : 'Kabellos' },
+        ] }] };
+    }
+    if (path === 'items/10') return { id: 10, manufacturerId: 7 };
+    if (path === 'items/manufacturers/7') return { id: 7, name: ' Test Brand ' };
+    if (path === 'items/units/1') return { id: 1, names: [{ name: 'Stück' }, { name: 'piece' }] };
+    assert.equal(url.pathname, '/webwikinger-shopware/v1/reference/deliveryTime');
+    return { kind: 'deliveryTime', page: 1, entries: [{ id: '5', label: 'ab Lager' }], hasNextPage: false };
+};
+const referenceShopware = {
+    productNumberById: async id => referenceTargets.get(id)?.productNumber ?? null,
+    productReferenceIdsById: async id => referenceTargets.get(id) ?? null,
+    productReferenceNames: async (kind, ids) => new Map(ids.filter(id => referenceNames.has(id)).map(id => [id, referenceNames.get(id)])),
+};
+const productReferences = await inspectLegacyProducts(referenceDraft, referenceSelection, origin, referenceRead, referenceShopware);
+assert.deepEqual(productReferences.productReferences.products.map(row => row.status), ['confirmed', 'confirmed']);
+assert.deepEqual(productReferences.productReferences.proposedMappings.map(row => [row.id, row.shopwareId]), [
+    ['category:52', id(52)], ['category:53', id(53)], ['manufacturer:7', id(7)], ['deliveryTime:5', id(12)], ['unit:1', id(81)],
+]);
+assert.equal(productReferences.productReferences.entries.find(row => row.id === 'category:51').status, 'already_assigned');
+const referenceReview = { reviewId: productReferences.reviewId, referenceIds: ['category:52', 'deliveryTime:5'] };
+const withReferences = withReviewedOverrides(referenceDraft, productReferences, referenceReview);
+assert.deepEqual(withReferences.mappings, { ...referenceDraft.configuration.mappings,
+    category: [{ plentyId: '51', shopwareId: id(51) }, { plentyId: '52', shopwareId: id(52) }],
+    deliveryTime: [{ plentyId: '5', shopwareId: id(12) }],
+});
+assert.deepEqual(withReferences.productOverrides, referenceDraft.configuration.productOverrides);
+assert.throws(() => withReviewedOverrides(referenceDraft, productReferences, { ...referenceReview, referenceIds: ['unit:99'] }),
+    /legacy_product_review_selection_unverified/);
+referenceTargets.get(id(121)).references.category.push(id(54));
+const ambiguousReferences = await inspectLegacyProducts(referenceDraft, referenceSelection, origin, referenceRead, referenceShopware);
+assert.equal(ambiguousReferences.productReferences.entries.find(row => row.id === 'category:52').status, 'reference_ambiguous');
+assert.throws(() => withReviewedOverrides(referenceDraft, ambiguousReferences, referenceReview), /legacy_product_review_stale/);
+const reservedReferences = { ...referenceDraft, configuration: { ...referenceDraft.configuration,
+    mappings: { ...referenceDraft.configuration.mappings, unit: [{ plentyId: '3', shopwareId: id(81) }] } } };
+const reservedReview = await inspectLegacyProducts(reservedReferences, referenceSelection, origin, referenceRead, referenceShopware);
+assert.equal(reservedReview.productReferences.entries.find(row => row.id === 'unit:1').status, 'existing_mapping_conflict');
+
 console.log('Legacy review copies only verified selections and preserves existing settings and exclusions.');

@@ -594,6 +594,47 @@ export class ShopwareAdmin {
         return { parentId, productNumber: fields.productNumber, optionIds: [...new Set(optionIds)].sort() };
     }
 
+    async productReferenceIdsById(id) {
+        if (!shopwareId.test(id ?? '')) throw new Error('invalid_shopware_product_id');
+        const result = await this.#request('/api/product/' + id, { allowNotFound: true });
+        if (!result) return null;
+        const fields = entityFields(result);
+        if (result.data?.id !== id || typeof fields?.productNumber !== 'string') throw new Error('unexpected_shopware_product');
+        const scalar = value => value === null ? [] : shopwareId.test(value ?? '') ? [value] : null;
+        const categories = fields.categoryIds === null ? [] : fields.categoryIds;
+        return { productNumber: fields.productNumber, references: {
+            manufacturer: scalar(fields.manufacturerId),
+            deliveryTime: scalar(fields.deliveryTimeId),
+            unit: scalar(fields.unitId),
+            category: Array.isArray(categories) && categories.length <= 100 && categories.every(value => shopwareId.test(value ?? ''))
+                ? [...new Set(categories)] : null,
+        } };
+    }
+
+    async productReferenceNames(kind, ids) {
+        if (!['category', 'manufacturer', 'deliveryTime', 'unit'].includes(kind) || !Array.isArray(ids)
+            || ids.some(id => !shopwareId.test(id ?? ''))) throw new Error('shopware_reference_ids_invalid');
+        const result = new Map();
+        const endpoint = referenceEntities.get(kind);
+        const entity = endpoint.replaceAll('-', '_');
+        for (let offset = 0; offset < ids.length; offset += 100) {
+            const batch = ids.slice(offset, offset + 100);
+            const response = await this.#request('/api/search/' + endpoint, { method: 'POST', data: {
+                limit: batch.length, filter: [{ type: 'equalsAny', field: 'id', value: batch }],
+                associations: { translations: {} },
+                includes: { [entity]: ['id', 'name', 'translated', 'translations'], [entity + '_translation']: ['name'] },
+            } });
+            if (!Array.isArray(response?.data)) throw new Error('shopware_reference_names_unavailable');
+            for (const row of response.data) {
+                if (!batch.includes(row.id) || result.has(row.id)) throw new Error('shopware_reference_names_unavailable');
+                const { name, translated, translations } = row.attributes ?? row;
+                result.set(row.id, [name, translated?.name, ...(Array.isArray(translations) ? translations.map(item => item.name) : [])]
+                    .filter(value => typeof value === 'string' && value.trim()));
+            }
+        }
+        return result;
+    }
+
     async variantOptionDescriptors(ids) {
         if (!Array.isArray(ids) || ids.some(id => !shopwareId.test(id ?? ''))) throw new Error('domain_reference_id_invalid');
         const result = new Map();
