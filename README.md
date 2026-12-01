@@ -1056,6 +1056,20 @@ rules and schedules separately before releasing.
 
 ## Migrate historical Shopware orders
 
+In Shopware companion 0.1.41 and later, open **Bestellungen → PlentyONE-Übertragungen**,
+select a sales channel and choose **Alte Bestellreferenzen**. The list shows
+the preserved legacy receipts, conflicts and references already recorded in Shopware.
+Select orders on a page and download their Shopware IDs for the review.
+This list uses only Shopware data. The review below independently verifies
+the matching order in PlentyONE before adoption.
+
+The same listing is available via the MCP tool `shopware_legacy_order_candidates`
+and the Shopware Admin API
+`GET /api/_action/webwikinger-plenty/v1/channels/{salesChannelId}/legacy-order-candidates`.
+Pass `nextCursor` as `before` to continue and `limit` to request up to 100 rows.
+An empty result indicates a missing legacy receipt table only when
+`sourceAvailable` is false. The endpoint requires the Shopware `order:read` ACL.
+
 Run `node relay/legacy-orders-review.mjs <connection-key> <sales-channel-id> <shopware-order-id> [...]`
 or use the read-only MCP tool `legacy_orders_preview`. Supply up to 100 order
 UUIDs for one sales channel. Use PlentyONE plugin 0.2.42 and Shopware companion

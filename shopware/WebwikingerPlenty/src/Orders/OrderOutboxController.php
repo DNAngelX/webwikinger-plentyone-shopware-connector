@@ -227,6 +227,27 @@ final class OrderOutboxController
         ] + $this->outbox->overview($salesChannelId, $status, $limit, $before));
     }
 
+    #[Route(path: '/channels/{salesChannelId}/legacy-order-candidates', name: 'api.action.webwikinger_plenty.legacy_order_candidates',
+        defaults: ['_acl' => ['order:read']], requirements: ['salesChannelId' => self::ID_PATTERN], methods: ['GET'])]
+    public function legacyCandidates(string $salesChannelId, Request $request, Context $context): JsonResponse
+    {
+        if ($context->getVersionId() !== Defaults::LIVE_VERSION) {
+            return new JsonResponse(['error' => 'live_order_required'], 409);
+        }
+        $limit = filter_var($request->query->get('limit', '25'), FILTER_VALIDATE_INT, [
+            'options' => ['min_range' => 1, 'max_range' => 100],
+        ]);
+        if ($limit === false) {
+            return new JsonResponse(['error' => 'invalid_limit'], 400);
+        }
+        $before = $request->query->get('before');
+        if ($before !== null && (!is_string($before) || preg_match('/\A' . self::ID_PATTERN . '\z/', $before) !== 1)) {
+            return new JsonResponse(['error' => 'invalid_order_cursor'], 400);
+        }
+
+        return new JsonResponse(['salesChannelId' => $salesChannelId] + $this->outbox->legacyCandidates($salesChannelId, $limit, $before));
+    }
+
     #[Route(path: '/orders/{orderId}', name: 'api.action.webwikinger_plenty.order_reference',
         defaults: ['_acl' => ['order:read']], requirements: ['orderId' => self::ID_PATTERN], methods: ['GET'])]
     public function reference(string $orderId): JsonResponse

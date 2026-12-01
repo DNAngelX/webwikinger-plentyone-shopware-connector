@@ -581,6 +581,12 @@ if (process.env.SHOPWARE_CONNECTOR_URL) {
         annotations: { readOnlyHint: true },
     }, ({ salesChannelId, ...filters }) => shopwareCall(shop => shop.orderOverview(salesChannelId, filters)));
 
+    server.registerTool("shopware_legacy_order_candidates", {
+        description: "Find old Shopware order receipts scoped to one sales channel. Use the candidate order IDs for legacy_orders_preview. No records are changed.",
+        inputSchema: { salesChannelId: shopwareId, limit: z.number().int().min(1).max(100).optional(), before: shopwareId.optional() },
+        annotations: { readOnlyHint: true },
+    }, ({ salesChannelId, ...filters }) => shopwareCall(shop => shop.legacyOrderCandidates(salesChannelId, filters)));
+
     const orderChangeInput = { connectionKey: key, salesChannelId: shopwareId, orderId: shopwareId };
     const orderChange = (operation, fallback) => async ({ connectionKey, salesChannelId, orderId }, apply) => {
         try {

@@ -13,6 +13,12 @@ class WebwikingerPlentyService extends ApiService {
     }
 
     overview(channel, status, before) {
+        if (status === 'legacy') {
+            return this.httpClient.get(`${this.getApiBasePath()}/channels/${channel}/legacy-order-candidates`, {
+                headers: this.getBasicHeaders(),
+                params: { before: before ?? undefined },
+            }).then(ApiService.handleResponse);
+        }
         return this.httpClient.get(`${this.getApiBasePath()}/channels/${channel}/order-overview`, {
             headers: this.getBasicHeaders(),
             params: { status, before: before ?? undefined },
@@ -49,6 +55,7 @@ Shopware.Component.register('webwikinger-plenty-orders', {
             loadError: false,
             queueMessage: '',
             queueError: false,
+            legacyOrderIds: [],
         };
     },
 
@@ -75,6 +82,7 @@ Shopware.Component.register('webwikinger-plenty-orders', {
         async load() {
             const request = ++this.requestNumber;
             this.report = null;
+            this.legacyOrderIds = [];
             this.loadError = false;
             this.isLoading = this.channel !== null;
             if (!this.isLoading) return;
@@ -97,6 +105,16 @@ Shopware.Component.register('webwikinger-plenty-orders', {
             if (this.cursors.length < 2) return;
             this.cursors.pop();
             return this.load();
+        },
+        downloadLegacyOrders() {
+            if (this.status !== 'legacy' || !this.channel || !this.legacyOrderIds.length) return;
+            const selection = { salesChannelId: this.channel, orderIds: this.legacyOrderIds };
+            const url = URL.createObjectURL(new Blob([JSON.stringify(selection, null, 2) + '\n'], { type: 'application/json' }));
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = 'plentyone-legacy-orders.json';
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
         },
         async queueOrder() {
             const channel = this.channel;

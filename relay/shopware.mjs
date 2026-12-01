@@ -688,6 +688,36 @@ export class ShopwareAdmin {
         return result;
     }
 
+    async legacyOrderCandidates(salesChannelId, { limit = 25, before } = {}) {
+        if (!shopwareId.test(salesChannelId ?? '') || !Number.isInteger(limit) || limit < 1 || limit > 100
+            || (before !== undefined && !shopwareId.test(before))) throw new Error('invalid_legacy_order_candidates');
+        const query = new URLSearchParams({ limit: String(limit), ...(before === undefined ? {} : { before }) });
+        const path = '/api/_action/webwikinger-plenty/v1/channels/' + salesChannelId + '/legacy-order-candidates?' + query;
+        const result = await this.#request(path);
+        if (result?.salesChannelId !== salesChannelId || typeof result.sourceAvailable !== 'boolean'
+            || !Array.isArray(result.entries) || result.entries.length > limit
+            || (!result.sourceAvailable && (result.entries.length !== 0 || result.nextCursor !== null))) {
+            throw new Error('invalid_legacy_order_candidates_response');
+        }
+        let previous = before;
+        for (const entry of result.entries) {
+            const ids = [entry?.plentyClientId, entry?.plentyOrderId];
+            const validReference = ids.every(value => Number.isInteger(value) && value >= 1 && value <= 2147483647)
+                || (entry?.status === 'conflict' && ids.every(value => value === null));
+            if (!shopwareId.test(entry?.orderId ?? '') || (previous !== undefined && entry.orderId >= previous)
+                || !['candidate', 'referenced', 'conflict'].includes(entry.status)
+                || typeof entry.orderNumber !== 'string' || typeof entry.orderedAt !== 'string'
+                || !validReference) {
+                throw new Error('invalid_legacy_order_candidates_response');
+            }
+            previous = entry.orderId;
+        }
+        if (result.nextCursor !== null && (result.entries.length !== limit || result.nextCursor !== previous)) {
+            throw new Error('invalid_legacy_order_candidates_response');
+        }
+        return result;
+    }
+
     async queueOrder(id, salesChannelId) {
         if (!shopwareId.test(id ?? '') || !shopwareId.test(salesChannelId ?? '')) {
             throw new Error('invalid_order_queue_scope');

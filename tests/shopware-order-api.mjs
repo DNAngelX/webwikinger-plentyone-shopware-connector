@@ -43,6 +43,33 @@ try {
     response = Response.json({ ...report, nextCursor: '' });
     await assert.rejects(admin.orderOverview(channel), /invalid_order_overview_response/);
 
+    const olderOrder = 'a'.repeat(32);
+    const candidate = { orderId: order, orderNumber: '10010', orderedAt: '2026-03-01 03:15:00.000',
+        plentyClientId: 123, plentyOrderId: 456, status: 'candidate' };
+    const conflict = { ...candidate, orderId: olderOrder, plentyClientId: null, plentyOrderId: null, status: 'conflict' };
+    const candidates = { salesChannelId: channel, sourceAvailable: true, entries: [candidate, conflict], nextCursor: olderOrder };
+    response = Response.json(candidates);
+    assert.deepEqual(await admin.legacyOrderCandidates(channel, { limit: 2, before: 'c'.repeat(32) }), candidates);
+    assert.deepEqual(requests.at(-1), {
+        path: '/api/_action/webwikinger-plenty/v1/channels/' + channel + '/legacy-order-candidates',
+        query: new URLSearchParams({ limit: '2', before: 'c'.repeat(32) }), method: 'GET',
+    });
+    for (const unexpected of [
+        { ...candidates, entries: [candidate, candidate] },
+        { ...candidates, entries: [conflict, candidate] },
+        { ...candidates, entries: [{ ...candidate, plentyOrderId: null }, conflict] },
+        { ...candidates, nextCursor: order },
+        { ...candidates, sourceAvailable: false },
+        { ...candidates, salesChannelId: 'd'.repeat(32) },
+    ]) {
+        response = Response.json(unexpected);
+        await assert.rejects(admin.legacyOrderCandidates(channel, { limit: 2 }), /invalid_legacy_order_candidates_response/);
+    }
+    const missing = { salesChannelId: channel, sourceAvailable: false, entries: [], nextCursor: null };
+    response = Response.json(missing);
+    assert.deepEqual(await admin.legacyOrderCandidates(channel), missing);
+    await assert.rejects(admin.legacyOrderCandidates(channel, { before: '50' }), /invalid_legacy_order_candidates/);
+
     const transactionId = 'c'.repeat(32);
     const method = 'd'.repeat(32);
     const paymentEntry = { orderId: order, transactionId, plentyOrderId: '501' };

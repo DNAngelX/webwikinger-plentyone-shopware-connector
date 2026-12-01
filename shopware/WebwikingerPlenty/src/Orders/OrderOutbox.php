@@ -401,6 +401,64 @@ final class OrderOutbox
             'plentymarketsOrderId' => (int) $matches[0]['plentymarketsOrderId']];
     }
 
+    public function legacyCandidates(string $channelId, int $limit, ?string $before): array
+    {
+        $parameters = ['channel' => Uuid::fromHexToBytes($channelId), 'live' => Uuid::fromHexToBytes(Defaults::LIVE_VERSION),
+            'limit' => $limit + 1];
+        $types = ['channel' => ParameterType::BINARY, 'live' => ParameterType::BINARY, 'limit' => ParameterType::INTEGER];
+        $cursorFilter = '';
+        if ($before !== null) {
+            $cursorFilter = ' AND shop_order.id < :before';
+            $parameters['before'] = Uuid::fromHexToBytes($before);
+            $types['before'] = ParameterType::BINARY;
+        }
+        try {
+            $rows = $this->database->fetchAllAssociative(
+                'SELECT shop_order.id AS order_id, shop_order.order_number, shop_order.order_date_time,
+                        COUNT(DISTINCT legacy.plentyId, legacy.plentymarketsOrderId) AS receipt_count,
+                        MIN(legacy.plentyId) AS legacy_client, MIN(legacy.plentymarketsOrderId) AS legacy_order,
+                        outbox.sales_channel_id AS confirmed_channel, outbox.plenty_order_id AS confirmed_order,
+                        outbox.legacy_external_order_id AS confirmed_legacy_number
+                 FROM hashtages_orders AS legacy
+                 INNER JOIN `order` AS shop_order ON shop_order.id = UNHEX(legacy.shopwareOrderId)
+                    AND shop_order.version_id = :live AND shop_order.sales_channel_id = :channel
+                 LEFT JOIN webwikinger_plenty_order_outbox AS outbox ON outbox.order_id = shop_order.id
+                 WHERE CHAR_LENGTH(legacy.shopwareOrderId) = 32' . $cursorFilter . '
+                 GROUP BY shop_order.id, shop_order.order_number, shop_order.order_date_time,
+                    outbox.sales_channel_id, outbox.plenty_order_id, outbox.legacy_external_order_id
+                 ORDER BY shop_order.id DESC LIMIT :limit',
+                $parameters,
+                $types,
+            );
+        } catch (TableNotFoundException $error) {
+            if (!str_contains($error->getMessage(), 'hashtages_orders')) {
+                throw $error;
+            }
+
+            return ['sourceAvailable' => false, 'entries' => [], 'nextCursor' => null];
+        }
+
+        $entries = array_map(fn (array $row): array => $this->legacyCandidate($row, $parameters['channel']), array_slice($rows, 0, $limit));
+        $nextCursor = count($rows) > $limit ? $entries[$limit - 1]['orderId'] : null;
+
+        return ['sourceAvailable' => true, 'entries' => $entries, 'nextCursor' => $nextCursor];
+    }
+
+    private function legacyCandidate(array $row, string $channel): array
+    {
+        $client = (int) $row['legacy_client'];
+        $order = (int) $row['legacy_order'];
+        $number = $row['order_number'];
+        $validReceipt = (int) $row['receipt_count'] === 1 && $client > 0 && $client <= 2147483647 && $order > 0 && $order <= 2147483647;
+        $conflict = !$validReceipt || ($row['confirmed_channel'] !== null && $row['confirmed_channel'] !== $channel)
+            || ($row['confirmed_order'] !== null && (string) $row['confirmed_order'] !== (string) $order)
+            || ($row['confirmed_legacy_number'] !== null && $row['confirmed_legacy_number'] !== $number);
+        $status = $conflict ? 'conflict' : ($row['confirmed_legacy_number'] !== null && $row['confirmed_order'] !== null ? 'referenced' : 'candidate');
+
+        return ['orderId' => Uuid::fromBytesToHex($row['order_id']), 'orderNumber' => $number, 'orderedAt' => $row['order_date_time'],
+            'plentyClientId' => $validReceipt ? $client : null, 'plentyOrderId' => $validReceipt ? $order : null, 'status' => $status];
+    }
+
     public function confirm(string $orderId, string $plentyOrderId, ?string $channelId = null, ?int $plentySystemId = null): ?array
     {
         $this->database->executeStatement(

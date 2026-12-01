@@ -20,6 +20,7 @@
                             <option value="all">{{ $t('webwikinger-plenty.all') }}</option>
                             <option value="pending">{{ $t('webwikinger-plenty.pending') }}</option>
                             <option value="confirmed">{{ $t('webwikinger-plenty.confirmed') }}</option>
+                            <option value="legacy">{{ $t('webwikinger-plenty.legacy') }}</option>
                         </select>
                     </label>
                     <sw-button size="small" :disabled="!channel || isLoading" @click="refresh">
@@ -30,7 +31,7 @@
                 <p v-if="!channel" class="webwikinger-plenty-orders__message">{{ $t('webwikinger-plenty.chooseChannel') }}</p>
                 <p v-else-if="isLoading" role="status" class="webwikinger-plenty-orders__message">{{ $t('webwikinger-plenty.loading') }}</p>
                 <p v-else-if="loadError" role="alert" class="webwikinger-plenty-orders__error">{{ $t('webwikinger-plenty.loadError') }}</p>
-                <div v-else-if="report" class="webwikinger-plenty-orders__summary" aria-live="polite">
+                <div v-else-if="report && status !== 'legacy'" class="webwikinger-plenty-orders__summary" aria-live="polite">
                     <dl>
                         <div><dt>{{ $t('webwikinger-plenty.pending') }}</dt><dd>{{ report.counts.pending }}</dd></div>
                         <div><dt>{{ $t('webwikinger-plenty.confirmed') }}</dt><dd>{{ report.counts.confirmed }}</dd></div>
@@ -41,7 +42,7 @@
                 </div>
             </section>
 
-            <section v-if="channel && canQueue && (report || queueMessage)" class="webwikinger-plenty-orders__panel" :aria-label="$t('webwikinger-plenty.queueOrder')">
+            <section v-if="status !== 'legacy' && channel && canQueue && (report || queueMessage)" class="webwikinger-plenty-orders__panel" :aria-label="$t('webwikinger-plenty.queueOrder')">
                 <form class="webwikinger-plenty-orders__queue" @submit.prevent="queueOrder">
                     <div class="webwikinger-plenty-orders__field">
                         <label for="webwikinger-plenty-order-number">{{ $t('webwikinger-plenty.orderNumber') }}</label>
@@ -56,8 +57,48 @@
                 </p>
             </section>
 
-            <section v-if="report" class="webwikinger-plenty-orders__panel webwikinger-plenty-orders__list" :aria-label="$t('webwikinger-plenty.listHeading')">
-                <p v-if="!report.entries.length" class="webwikinger-plenty-orders__message">{{ $t('webwikinger-plenty.empty') }}</p>
+            <section v-if="report" class="webwikinger-plenty-orders__panel webwikinger-plenty-orders__list"
+                     :aria-label="$t(status === 'legacy' ? 'webwikinger-plenty.legacy' : 'webwikinger-plenty.listHeading')">
+                <template v-if="status === 'legacy'">
+                    <p v-if="!report.sourceAvailable" class="webwikinger-plenty-orders__message">{{ $t('webwikinger-plenty.legacySourceMissing') }}</p>
+                    <p v-else-if="!report.entries.length" class="webwikinger-plenty-orders__message">{{ $t('webwikinger-plenty.legacyEmpty') }}</p>
+                    <template v-else>
+                        <div class="webwikinger-plenty-orders__filters">
+                            <p>{{ $t('webwikinger-plenty.legacyReviewHint') }}</p>
+                            <sw-button size="small" :disabled="!legacyOrderIds.length" @click="downloadLegacyOrders">
+                                {{ $t('webwikinger-plenty.downloadLegacyOrders') }}
+                            </sw-button>
+                        </div>
+                        <div class="webwikinger-plenty-orders__table-wrap">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th scope="col">{{ $t('webwikinger-plenty.selection') }}</th>
+                                        <th scope="col">{{ $t('webwikinger-plenty.orderNumber') }}</th>
+                                        <th scope="col">{{ $t('webwikinger-plenty.orderedAt') }}</th>
+                                        <th scope="col">{{ $t('webwikinger-plenty.plentyClientId') }}</th>
+                                        <th scope="col">{{ $t('webwikinger-plenty.plentyOrderId') }}</th>
+                                        <th scope="col">{{ $t('webwikinger-plenty.status') }}</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr v-for="entry in report.entries" :key="entry.orderId">
+                                        <td>
+                                            <input v-if="entry.status !== 'conflict'" type="checkbox" v-model="legacyOrderIds" :value="entry.orderId"
+                                                   :aria-label="$t('webwikinger-plenty.selectLegacyOrder', { number: entry.orderNumber })">
+                                        </td>
+                                        <td><router-link :to="{ name: 'sw.order.detail', params: { id: entry.orderId } }">{{ entry.orderNumber }}</router-link></td>
+                                        <td>{{ formatTime(entry.orderedAt) }}</td>
+                                        <td>{{ entry.plentyClientId || '—' }}</td>
+                                        <td>{{ entry.plentyOrderId || '—' }}</td>
+                                        <td>{{ $t('webwikinger-plenty.legacyStatus.' + entry.status) }}</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </template>
+                </template>
+                <p v-else-if="!report.entries.length" class="webwikinger-plenty-orders__message">{{ $t('webwikinger-plenty.empty') }}</p>
                 <div v-else class="webwikinger-plenty-orders__table-wrap">
                     <table>
                         <thead>
