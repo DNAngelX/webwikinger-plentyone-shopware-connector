@@ -3,6 +3,7 @@
 import { createHash } from 'node:crypto';
 
 const shopwareId = /^[a-f0-9]{32}$/;
+const systemLanguageId = '2fbb5fe2e29a4d70aa5854ce7ce3e20b';
 const privateIpv4 = /^(?:10\.|192\.168\.|172\.(?:1[6-9]|2[0-9]|3[01])\.)(?:\d{1,3}\.)*\d{1,3}$/;
 const referenceEntities = new Map([
     ['salesChannel', 'sales-channel'], ['payment', 'payment-method'], ['shipping', 'shipping-method'],
@@ -118,6 +119,8 @@ function detailMatches(field, actual, expected) {
 export class ShopwareAdmin {
     #origin;
     #accessToken;
+    #languageCodes;
+    #automaticVariantGroups = new Map();
 
     constructor(origin, accessToken, options) {
         if (typeof accessToken !== 'string' || accessToken === '') throw new Error('invalid_shopware_token');
@@ -402,6 +405,120 @@ export class ShopwareAdmin {
             }
         }
         return result;
+    }
+
+    async resolveVariantAttributeOption(plan, scope, allowChanges = true) {
+        const { attributeId, valueId, shopwareGroupId, group, option } = plan ?? {};
+        if (!/^[a-f0-9]{64}$/.test(scope ?? '') || !Number.isSafeInteger(attributeId) || attributeId < 1
+            || !Number.isSafeInteger(valueId) || valueId < 1
+            || (shopwareGroupId !== null && !shopwareId.test(shopwareGroupId ?? ''))) {
+            throw new Error('variant_option_provisioning_invalid');
+        }
+        const targetGroup = shopwareGroupId ?? this.#id('variant-attribute-group', scope, attributeId);
+        if (shopwareGroupId === null) {
+            const labels = await this.#variantLabels(group);
+            if (!allowChanges || !this.#automaticVariantGroups.has(targetGroup)) {
+                const existing = await this.#variantReference('property_group', targetGroup);
+                if (!allowChanges && existing === null) throw new Error('mapped_variant_option_conflict');
+                if (allowChanges && !this.#variantLabelsMatch(existing, labels)) {
+                    await this.#saveVariantReference('property_group', targetGroup, labels,
+                        existing === null ? { displayType: 'text', sortingType: 'alphanumeric', filterable: true } : {});
+                }
+                if (allowChanges) this.#automaticVariantGroups.set(targetGroup, true);
+            }
+        }
+
+        const labels = await this.#variantLabels(option);
+        const id = shopwareGroupId === null ? this.#id('variant-attribute-option', scope, attributeId, valueId, targetGroup)
+            : this.#id('property-option', targetGroup, labels.name);
+        const existing = await this.#variantReference('property_group_option', id);
+        if (existing !== null) {
+            if (existing.groupId !== targetGroup) throw new Error('variant_option_provisioning_conflict');
+            if (allowChanges && shopwareGroupId === null && !this.#variantLabelsMatch(existing, labels)) {
+                await this.#saveVariantReference('property_group_option', id, labels, { groupId: targetGroup });
+            }
+            return id;
+        }
+        if (shopwareGroupId !== null) {
+            const found = await this.#request('/api/search/property-group-option', { method: 'POST', data: {
+                limit: 2, 'total-count-mode': 1,
+                filter: [{ type: 'equals', field: 'groupId', value: targetGroup }, { type: 'equals', field: 'name', value: labels.name }],
+                includes: { property_group_option: ['id', 'groupId', 'name'] },
+            } });
+            if (!Array.isArray(found?.data)) throw new Error('variant_option_provisioning_unavailable');
+            if (found.data.length) {
+                const [matched] = found.data;
+                const fields = matched.attributes ?? matched;
+                if (found.data.length !== 1 || Number(found.total ?? found.meta?.total ?? 1) !== 1
+                    || !shopwareId.test(matched.id ?? '') || fields.groupId !== targetGroup || fields.name !== labels.name) {
+                    throw new Error('variant_option_provisioning_conflict');
+                }
+                return matched.id;
+            }
+        }
+        if (!allowChanges) throw new Error('mapped_variant_option_conflict');
+        await this.#saveVariantReference('property_group_option', id, labels, { groupId: targetGroup });
+        return id;
+    }
+
+    async #variantLabels(descriptor) {
+        const name = value => typeof value === 'string' && value === value.trim() && value !== '' && Buffer.byteLength(value) <= 255;
+        if (!name(descriptor?.name) || !Array.isArray(descriptor.translations) || descriptor.translations.length > 100
+            || descriptor.translations.some(row => !/^[a-z]{2}$/.test(row?.language ?? '') || !name(row?.name))) {
+            throw new Error('variant_option_provisioning_invalid');
+        }
+        const names = new Map(descriptor.translations.map(row => [row.language, row.name]));
+        if (names.size !== descriptor.translations.length) throw new Error('variant_option_provisioning_invalid');
+        if (!names.size) return { name: descriptor.name, translations: {} };
+        this.#languageCodes ??= this.#variantLanguageCodes();
+        const languages = await this.#languageCodes;
+        const translations = Object.fromEntries([...languages].filter(([id, language]) =>
+            id !== systemLanguageId && names.has(language)).map(([id, language]) => [id, { name: names.get(language) }]));
+        return { name: names.get(languages.get(systemLanguageId)) ?? descriptor.name, translations };
+    }
+
+    async #variantLanguageCodes() {
+        const languages = new Map();
+        for (let page = 1; page <= 20; page++) {
+            const result = await this.#request('/api/search/language', { method: 'POST', data: {
+                page, limit: 100, 'total-count-mode': 1, associations: { locale: {} },
+                includes: { language: ['id', 'locale'], locale: ['code'] },
+            } });
+            if (!Array.isArray(result?.data)) throw new Error('variant_option_provisioning_unavailable');
+            for (const row of result.data) {
+                const code = (row.attributes ?? row).locale?.code?.match(/^([a-z]{2})-/i)?.[1]?.toLowerCase();
+                if (shopwareId.test(row.id ?? '') && code) languages.set(row.id, code);
+            }
+            if (result.data.length < 100) return languages;
+        }
+        throw new Error('variant_option_provisioning_unavailable');
+    }
+
+    async #variantReference(entity, id) {
+        const response = await this.#request('/api/search/' + entity.replaceAll('_', '-'), { method: 'POST', data: {
+            limit: 1, filter: [{ type: 'equals', field: 'id', value: id }], associations: { translations: {} },
+            includes: { [entity]: ['id', 'name', 'translations', ...(entity === 'property_group_option' ? ['groupId'] : [])],
+                [entity + '_translation']: ['languageId', 'name'] },
+        } });
+        if (!Array.isArray(response?.data)) throw new Error('variant_option_provisioning_unavailable');
+        if (!response.data.length) return null;
+        const [row] = response.data;
+        if (row.id !== id) throw new Error('variant_option_provisioning_conflict');
+        return row.attributes ?? row;
+    }
+
+    #variantLabelsMatch(current, expected) {
+        if (current?.name !== expected.name) return false;
+        const translations = new Map((current.translations ?? []).map(row => [row.languageId, row.name]));
+        return Object.entries(expected.translations).every(([languageId, { name }]) => translations.get(languageId) === name);
+    }
+
+    async #saveVariantReference(entity, id, labels, fields) {
+        await this.#upsert(entity, { id, ...labels, ...fields });
+        const saved = await this.#variantReference(entity, id);
+        if (!this.#variantLabelsMatch(saved, labels) || (fields.groupId !== undefined && saved.groupId !== fields.groupId)) {
+            throw new Error('variant_option_provisioning_unconfirmed');
+        }
     }
 
     async confirmTransferredOrder(id, plentyOrderId) {

@@ -178,7 +178,9 @@ try {
     }
     if (priceStock) query.set('job', 'price-stock');
     const exportCrossSelling = draft.configuration.exportCrossSelling === true;
-    const nativeOptions = draft.configuration.mappings?.variantOption?.length > 0;
+    const attributeGroups = new Map((draft.configuration.variantAttributeGroups ?? []).map(row => [row.attributeId, row.shopwareGroupId]));
+    const nativeOptions = draft.configuration.mappings?.variantOption?.length > 0 || attributeGroups.size > 0;
+    const provisionOptions = !priceStock && !imagesOnly && attributeGroups.size > 0;
     if (imagesOnly && (draft.configuration.dynamicProperties?.length || exportCrossSelling || priceContexts.length
         || nativeOptions || Array.isArray(advancedPrices) || purchaseCurrency)) {
         query.set('job', 'images');
@@ -189,6 +191,7 @@ try {
     const expectedSources = [
         ...(!priceStock && !imagesOnly && exportCrossSelling ? [['exportCrossSelling', true, 'cross_selling_source_unavailable']] : []),
         ...(!priceStock && !imagesOnly && nativeOptions ? [['variantOptionSource', 'attributes', 'variant_option_source_unavailable']] : []),
+        ...(provisionOptions ? [['variantOptionProvisioning', true, 'variant_option_source_unavailable']] : []),
         ...(contextual ? [['priceSource', 'contextual', 'contextual_prices_source_unavailable']] : []),
         ...(advanced ? [['advancedPriceSource', 'salesPriceIds', 'advanced_price_source_unavailable']] : []),
         ...(purchasePrices ? [['purchasePriceSource', 'catalogue', 'purchase_price_source_unavailable']] : []),
@@ -222,7 +225,7 @@ try {
             || product.purchasePrices[0]?.currencyId !== purchaseCurrency))) {
         throw new Error('purchase_price_source_unavailable');
     }
-    if (apply && (contextual || advanced || purchasePrices || (!priceStock && !imagesOnly && (exportCrossSelling
+    if (apply && (contextual || advanced || purchasePrices || provisionOptions || (!priceStock && !imagesOnly && (exportCrossSelling
         || preview.products.some(product => Object.hasOwn(product, 'catalogueAssociations')))))) {
         guard = true;
         await beforeWrite();
@@ -294,6 +297,7 @@ try {
         const associationScope = catalogueOwnershipScope(plentyBase, draft.configuration.connectionKey);
         const mappedIds = new Set([...overrides.values()].filter(Boolean));
         const propertyOptions = new Map();
+        const variantOptions = new Map();
         const products = new Map(preview.products.map(product => [product.id, product]));
         const targets = new Set([...products.keys(), ...plans.keys()]);
         const crossSellingPlans = [];
@@ -307,6 +311,9 @@ try {
                 if (advanced) await shopware.verifyAdvancedPriceTargets(advancedPrices);
                 if (purchasePrices && (await shopware.missingReferences('currency', [purchaseCurrency])).length) {
                     throw new Error('purchase_price_shopware_currency_missing');
+                }
+                if (provisionOptions && (await shopware.missingReferences('propertyGroup', [...attributeGroups.values()].filter(Boolean))).length) {
+                    throw new Error('variant_option_shopware_group_missing');
                 }
                 return shopware;
             });
@@ -339,12 +346,29 @@ try {
                     await shopware.confirmImageProduct(id, productNumber);
                     summary.confirmed.push({ id, productNumber });
                 } else {
-                    const { catalogueAssociations, dynamicPropertyOptions, crossSelling, attributeOptions, advancedPrices: priceTiers,
-                        ...shopwareProduct } = product;
+                    const { catalogueAssociations, dynamicPropertyOptions, crossSelling, attributeOptions, optionProvisioning,
+                        advancedPrices: priceTiers, ...shopwareProduct } = product;
                     if (nativeOptions && mappedIds.has(product.id)) delete shopwareProduct.configuratorSettings;
                     if (dynamicPropertyOptions !== undefined && (!Array.isArray(dynamicPropertyOptions)
                         || dynamicPropertyOptions.length > 100 || !Array.isArray(catalogueAssociations?.propertyOption))) {
                         throw new Error('dynamic_property_plan_invalid');
+                    }
+                    if (optionProvisioning !== undefined) {
+                        if (!provisionOptions || attributeOptions !== true || !shopwareProduct.parentId
+                            || !Array.isArray(shopwareProduct.options) || !Array.isArray(optionProvisioning) || optionProvisioning.length > 100
+                            || optionProvisioning.some(option => !attributeGroups.has(option?.attributeId)
+                                || attributeGroups.get(option.attributeId) !== option.shopwareGroupId)) {
+                            throw new Error('variant_option_provisioning_invalid');
+                        }
+                        const allowChanges = !mappedIds.has(product.id) && !mappedIds.has(product.parentId);
+                        for (const option of optionProvisioning) {
+                            const key = JSON.stringify([option.attributeId, option.valueId, allowChanges]);
+                            if (!variantOptions.has(key)) {
+                                await beforeWrite();
+                                variantOptions.set(key, await shopware.resolveVariantAttributeOption(option, associationScope, allowChanges));
+                            }
+                            shopwareProduct.options.push({ id: variantOptions.get(key) });
+                        }
                     }
                     const saved = await shopware.upsertProduct(shopwareProduct, {
                         existingOnly: mappedIds.has(product.id), changeParentOptions: !mappedIds.has(product.parentId),

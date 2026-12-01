@@ -17,9 +17,10 @@ class VariantOptionSource
         $this->api = $api;
     }
 
-    public function enrich(Request $request, array $rows, array $mappings, array $overrides, ?array $targets = null): array
+    public function enrich(Request $request, array $rows, array $mappings, array $overrides, ?array $targets = null,
+        array $groups = []): array
     {
-        if ($mappings === []) {
+        if ($mappings === [] && $groups === []) {
             return $rows;
         }
         $positions = [];
@@ -34,6 +35,9 @@ class VariantOptionSource
             }
             $positions[$id][] = $index;
         }
+        $groups = array_column($groups, null, 'attributeId');
+        $descriptors = [];
+        $plans = [];
         foreach (array_chunk(array_keys($positions), 25) as $ids) {
             $data = $this->api->variationAttributeValues($request, $ids)['data'] ?? [];
             if (!is_array($data['entries'] ?? null) || ($data['isLastPage'] ?? null) !== true) {
@@ -45,7 +49,7 @@ class VariantOptionSource
                 if (!in_array($id, $ids, true) || isset($resolved[$id]) || !is_array($entry['attributeValues'] ?? null)) {
                     throw new InvalidArgumentException('variant_option_source_unavailable');
                 }
-                $resolved[$id] = self::resolve($entry['attributeValues'], $mappings);
+                $resolved[$id] = $this->resolve($request, $entry['attributeValues'], $mappings, $groups, $descriptors, $plans);
             }
             foreach ($ids as $id) {
                 foreach ($positions[$id] as $index) {
@@ -57,11 +61,12 @@ class VariantOptionSource
         return $rows;
     }
 
-    private static function resolve(array $values, array $mappings): array
+    private function resolve(Request $request, array $values, array $mappings, array $groups, array &$descriptors, array &$plans): array
     {
         $options = [];
         $attributes = [];
         $issues = [];
+        $pending = [];
         foreach ($values as $row) {
             $value = filter_var($row['valueId'] ?? null, FILTER_VALIDATE_INT);
             $attribute = filter_var($row['attributeId'] ?? null, FILTER_VALIDATE_INT);
@@ -70,7 +75,19 @@ class VariantOptionSource
             }
             $attributes[$attribute] = true;
             if (!isset($mappings[$value])) {
-                $issues[] = 'variant_option_unmapped:' . $value;
+                if (!isset($groups[$attribute])) {
+                    $issues[] = 'variant_option_unmapped:' . $value;
+                    continue;
+                }
+                $key = $attribute . ':' . $value;
+                if (!array_key_exists($key, $plans)) {
+                    $plans[$key] = $this->planOption($request, $groups[$attribute], $value, $descriptors);
+                }
+                if ($plans[$key] === null) {
+                    $issues[] = 'variant_option_value_unavailable:' . $value;
+                } else {
+                    $pending[] = $plans[$key];
+                }
             } elseif (isset($options[$mappings[$value]])) {
                 $issues[] = 'variant_option_mapping_conflict:' . $value;
             } else {
@@ -78,6 +95,58 @@ class VariantOptionSource
             }
         }
 
-        return ['options' => array_keys($options), 'issues' => $issues];
+        return ['options' => array_keys($options), 'issues' => $issues, 'pending' => $pending];
+    }
+
+    private function planOption(Request $request, array $group, int $valueId, array &$descriptors): ?array
+    {
+        $attributeId = $group['attributeId'];
+        $language = $group['language'];
+        $groupLabels = null;
+        if ($group['shopwareGroupId'] === null) {
+            if (!array_key_exists($attributeId, $descriptors)) {
+                $attribute = $this->api->variantAttribute($request, $attributeId)['data'] ?? [];
+                $descriptors[$attributeId] = ($attribute['id'] ?? null) === $attributeId
+                    ? self::descriptor($attribute, 'attributeNames', $language) : null;
+            }
+            $groupLabels = $descriptors[$attributeId];
+            if ($groupLabels === null) {
+                return null;
+            }
+        }
+        $value = $this->api->variantAttributeValue($request, $attributeId, $valueId)['data'] ?? [];
+        if (($value['id'] ?? null) !== $valueId || ($value['attributeId'] ?? null) !== $attributeId) {
+            return null;
+        }
+        $option = self::descriptor($value, 'valueNames', $language);
+
+        return $option === null ? null : [
+            'attributeId' => $attributeId, 'valueId' => $valueId, 'shopwareGroupId' => $group['shopwareGroupId'],
+            'group' => $groupLabels, 'option' => $option,
+        ];
+    }
+
+    private static function descriptor(array $source, string $field, string $language): ?array
+    {
+        $names = [];
+        foreach ($source[$field] ?? [] as $row) {
+            $lang = $row['lang'] ?? null;
+            $name = is_string($row['name'] ?? null) ? trim($row['name']) : '';
+            if (is_string($lang) && preg_match('/\A[a-z]{2}\z/', $lang) === 1 && $name !== '' && strlen($name) <= 255) {
+                $names[$lang] = $name;
+            }
+        }
+        $fallback = is_string($source['backendName'] ?? null) ? trim($source['backendName']) : '';
+        $name = $names[$language] ?? ($fallback !== '' ? $fallback : (array_values($names)[0] ?? ''));
+        if ($name === '' || strlen($name) > 255) {
+            return null;
+        }
+        ksort($names, SORT_STRING);
+        $translations = [];
+        foreach ($names as $lang => $label) {
+            $translations[] = ['language' => $lang, 'name' => $label];
+        }
+
+        return ['name' => $name, 'translations' => $translations];
     }
 }

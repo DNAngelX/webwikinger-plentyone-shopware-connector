@@ -90,8 +90,9 @@ class CatalogueService
             $rows = $this->advancedPrices->enrich($rows, $configuration['advancedPrices'], $overrides);
         }
         $variantMappings = array_column($configuration['mappings']['variantOption'] ?? [], 'shopwareId', 'plentyId');
+        $attributeGroups = $configuration['variantAttributeGroups'] ?? [];
         if (!$priceStock && !$imagesOnly) {
-            $rows = $this->variantOptions->enrich($request, $rows, $variantMappings, $overrides);
+            $rows = $this->variantOptions->enrich($request, $rows, $variantMappings, $overrides, null, $attributeGroups);
             $rows = $this->dynamicProperties->enrich($request, $rows, array_keys($references['dynamicPropertyRules']));
             if (($configuration['exportCrossSelling'] ?? false) && $sourceKey !== null) {
                 $rows = $this->crossSelling->enrich($request, $rows, $sourceKey, $overrides);
@@ -107,8 +108,11 @@ class CatalogueService
         if (!$priceStock && !$imagesOnly && isset($references['purchasePriceCurrencyId'])) {
             $result['purchasePriceSource'] = 'catalogue';
         }
-        if (!$priceStock && !$imagesOnly && $variantMappings !== []) {
+        if (!$priceStock && !$imagesOnly && ($variantMappings !== [] || $attributeGroups !== [])) {
             $result['variantOptionSource'] = 'attributes';
+        }
+        if (!$priceStock && !$imagesOnly && $attributeGroups !== []) {
+            $result['variantOptionProvisioning'] = true;
         }
         if (!$priceStock && !$imagesOnly && ($configuration['exportCrossSelling'] ?? false) && $sourceKey !== null) {
             $result['exportCrossSelling'] = true;
@@ -138,6 +142,7 @@ class CatalogueService
         $contextPrices = !$imagesOnly && ($selected === null || $selected['prices']) && !empty($configuration['priceContexts']);
         $advancedPrices = !$imagesOnly && ($selected === null || $selected['prices']) && isset($configuration['advancedPrices']);
         $variantMappings = array_column($configuration['mappings']['variantOption'] ?? [], 'shopwareId', 'plentyId');
+        $attributeGroups = $configuration['variantAttributeGroups'] ?? [];
         $entries = [];
         $products = [];
         foreach ($export->getResult() as $page) {
@@ -160,7 +165,7 @@ class CatalogueService
                 $rows = $this->advancedPrices->enrich($rows, $configuration['advancedPrices'], $overrides, $targets);
             }
             if (!$priceStock && !$imagesOnly) {
-                $rows = $this->variantOptions->enrich($request, $rows, $variantMappings, $overrides, $targets);
+                $rows = $this->variantOptions->enrich($request, $rows, $variantMappings, $overrides, $targets, $attributeGroups);
                 $rows = $this->dynamicProperties->enrich($request, $rows, array_keys($references['dynamicPropertyRules']), $targets);
                 if ($configuration['exportCrossSelling'] ?? false) {
                     $rows = $this->crossSelling->enrich($request, $rows, $sourceKey, $overrides, $targets);
@@ -238,8 +243,11 @@ class CatalogueService
         if (!$priceStock && !$imagesOnly && isset($references['purchasePriceCurrencyId'])) {
             $result['purchasePriceSource'] = 'catalogue';
         }
-        if (!$priceStock && !$imagesOnly && $variantMappings !== []) {
+        if (!$priceStock && !$imagesOnly && ($variantMappings !== [] || $attributeGroups !== [])) {
             $result['variantOptionSource'] = 'attributes';
+        }
+        if (!$priceStock && !$imagesOnly && $attributeGroups !== []) {
+            $result['variantOptionProvisioning'] = true;
         }
         if (!$priceStock && !$imagesOnly && ($configuration['exportCrossSelling'] ?? false)) {
             $result['exportCrossSelling'] = true;

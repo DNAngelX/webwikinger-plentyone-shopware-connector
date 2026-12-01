@@ -83,6 +83,16 @@ class CoreAccountApi
         return $this->get($request, 'items/attributes/' . rawurlencode($attributeId) . '/values?with=names&itemsPerPage=50&page=' . $page);
     }
 
+    public function variantAttribute(Request $request, int $attributeId): array
+    {
+        return $this->get($request, 'items/attributes/' . $attributeId . '?with=names');
+    }
+
+    public function variantAttributeValue(Request $request, int $attributeId, int $valueId): array
+    {
+        return $this->get($request, 'items/attributes/' . $attributeId . '/values/' . $valueId . '?with=names');
+    }
+
     public function mainVariationsForItems(Request $request, array $itemIds): array
     {
         return $this->get($request, 'items/variations?itemsPerPage=100&isMain=true&itemId=' . rawurlencode(implode(',', $itemIds)));

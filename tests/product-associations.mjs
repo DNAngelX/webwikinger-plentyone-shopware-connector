@@ -85,3 +85,56 @@ try {
 }
 
 console.log('Dynamic property lookup reuses unique options, reports conflicts, and creates a stable option once.');
+
+const systemLanguage = '2fbb5fe2e29a4d70aa5854ce7ce3e20b';
+const german = '1'.repeat(32);
+const references = new Map();
+let referenceWrites = 0;
+const attributes = {
+    attributeId: 7, valueId: 81, shopwareGroupId: null,
+    group: { name: 'Farbe', translations: [{ language: 'en', name: 'Color' }, { language: 'de', name: 'Farbe' }] },
+    option: { name: 'Rot', translations: [{ language: 'en', name: 'Red' }, { language: 'de', name: 'Rot' }] },
+};
+globalThis.fetch = async (target, options) => {
+    const path = new URL(target).pathname;
+    const data = JSON.parse(options.body);
+    if (path === '/api/search/language') {
+        return Response.json({ data: [{ id: systemLanguage, locale: { code: 'en-GB' } }, { id: german, locale: { code: 'de-DE' } }] });
+    }
+    if (path === '/api/_action/sync') {
+        const { entity, payload: [row] } = data.webwikinger;
+        const translations = Object.entries(row.translations).map(([languageId, { name }]) => ({ languageId, name }));
+        references.set(entity + ':' + row.id, { ...row, translations });
+        referenceWrites++;
+        return new Response(null, { status: 204 });
+    }
+    const entity = path.split('/').at(-1).replaceAll('-', '_');
+    const { field, value } = data.filter[0];
+    if (field === 'id') {
+        const match = references.get(entity + ':' + value);
+        return Response.json({ data: match ? [match] : [] });
+    }
+    return Response.json({ data: [...references.values()].filter(row => row.groupId === value && row.name === data.filter[1].value) });
+};
+try {
+    await assert.rejects(() => admin.resolveVariantAttributeOption(attributes, scope, false), /mapped_variant_option_conflict/);
+    assert.equal(referenceWrites, 0);
+    const provisioned = await admin.resolveVariantAttributeOption(attributes, scope);
+    assert.equal(referenceWrites, 2);
+    const existing = references.get('property_group_option:' + provisioned);
+    assert.equal(existing.name, 'Red');
+    assert.deepEqual(existing.translations, [{ languageId: german, name: 'Rot' }]);
+    assert.equal(await admin.resolveVariantAttributeOption(attributes, scope), provisioned);
+    assert.equal(referenceWrites, 2);
+    const renamed = { ...attributes, option: { name: 'Rubin', translations: [{ language: 'en', name: 'Ruby' }] } };
+    assert.equal(await admin.resolveVariantAttributeOption(renamed, scope), provisioned);
+    assert.equal(references.get('property_group_option:' + provisioned).name, 'Ruby');
+    assert.equal(referenceWrites, 3);
+    const reuse = { ...renamed, shopwareGroupId: existing.groupId, group: null };
+    assert.equal(await admin.resolveVariantAttributeOption(reuse, '2'.repeat(64), false), provisioned);
+    assert.equal(referenceWrites, 3);
+} finally {
+    globalThis.fetch = originalFetch;
+}
+
+console.log('Native attributes provision translated references, reuse stable IDs and preserve selected Shopware groups.');

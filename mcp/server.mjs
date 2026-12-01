@@ -76,6 +76,11 @@ const configuration = z.strictObject({
         shopwareGroupId: shopwareId.nullable().optional(),
         values: z.array(z.strictObject({ value: z.string().trim().min(1).max(255), shopwareId })).max(1000).optional(),
     })).max(100).optional(),
+    variantAttributeGroups: z.array(z.strictObject({
+        attributeId: z.number().int().min(1).max(2147483647),
+        shopwareGroupId: shopwareId.nullable().optional(),
+        language: z.string().regex(/^[a-z]{2}$/).optional(),
+    })).max(100).optional(),
     orderImport: z.strictObject({
         locationId: z.number().int().positive(),
         warehouseId: z.number().int().positive(),

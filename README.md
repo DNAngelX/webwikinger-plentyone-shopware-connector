@@ -598,6 +598,16 @@ missing value. The relay checks that the Shopware options belong to distinct
 groups. For an existing variant linked by a manual product mapping, it
 requires the stored options to match before updating its product fields.
 
+Use **Variantenoptionen automatisch anlegen** for attributes whose new values
+should be created during the product run. In REST and MCP set
+`variantAttributeGroups` with `attributeId`, an optional `shopwareGroupId`
+and an optional fallback `language`. If a group is specified, the run can
+reuse a uniquely named option in that group. Otherwise the connector creates
+a dedicated Shopware group. Explicit option mappings take priority. Managed
+groups and options carry the names available in matching Shopware languages.
+The preview shows the names and options that will be created before the
+released run updates Shopware.
+
 Apply the review to create a new inactive catalogue. The optional draft link
 saves a new unpublished connection revision. Reapplying the same review
 reuses the same catalogue and draft. A changed source requires a new preview.

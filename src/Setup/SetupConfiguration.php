@@ -16,7 +16,7 @@ final class SetupConfiguration
     {
         $allowed = ['connectionKey', 'label', 'shopwareUrl', 'transport', 'plentyClientId', 'catalogueId',
             'channelAssignments', 'mappings', 'jobs', 'productOverrides', 'orderImport', 'priceCurrencyId',
-            'dynamicProperties', 'exportCrossSelling', 'priceContexts', 'advancedPrices', 'purchasePriceCurrencyId'];
+            'dynamicProperties', 'exportCrossSelling', 'priceContexts', 'advancedPrices', 'purchasePriceCurrencyId', 'variantAttributeGroups'];
         self::assertKeys($input, $allowed);
         $transport = $input['transport'] ?? 'direct';
         if (!in_array($transport, ['direct', 'lanRelay'], true)) {
@@ -41,6 +41,10 @@ final class SetupConfiguration
         $dynamic = self::dynamicProperties($input['dynamicProperties'] ?? []);
         if ($dynamic !== []) {
             $configuration['dynamicProperties'] = $dynamic;
+        }
+        $attributeGroups = self::variantAttributeGroups($input['variantAttributeGroups'] ?? []);
+        if ($attributeGroups !== []) {
+            $configuration['variantAttributeGroups'] = $attributeGroups;
         }
         $exportCrossSelling = array_key_exists('exportCrossSelling', $input) ? $input['exportCrossSelling'] : false;
         if (!is_bool($exportCrossSelling)) {
@@ -251,6 +255,35 @@ final class SetupConfiguration
         }
 
         return $result;
+    }
+
+    private static function variantAttributeGroups($value): array
+    {
+        $rows = self::arrayValue($value, 'variantAttributeGroups');
+        if (array_values($rows) !== $rows || count($rows) > 100) {
+            throw new InvalidArgumentException('variantAttributeGroups');
+        }
+        $groups = [];
+        $targets = [];
+        foreach ($rows as $row) {
+            $row = self::arrayValue($row, 'variantAttributeGroups');
+            self::assertKeys($row, ['attributeId', 'shopwareGroupId', 'language']);
+            $attributeId = $row['attributeId'] ?? null;
+            $group = $row['shopwareGroupId'] ?? null;
+            $language = $row['language'] ?? 'de';
+            if (!is_int($attributeId) || $attributeId < 1 || $attributeId > 2147483647 || isset($groups[$attributeId])
+                || !is_string($language) || preg_match('/\A[a-z]{2}\z/', $language) !== 1
+                || ($group !== null && (!self::isShopwareId($group) || isset($targets[$group])))) {
+                throw new InvalidArgumentException('variantAttributeGroups');
+            }
+            if ($group !== null) {
+                $targets[$group] = true;
+            }
+            $groups[$attributeId] = ['attributeId' => $attributeId, 'shopwareGroupId' => $group, 'language' => $language];
+        }
+        ksort($groups, SORT_NUMERIC);
+
+        return array_values($groups);
     }
 
     private static function dynamicProperties($value): array

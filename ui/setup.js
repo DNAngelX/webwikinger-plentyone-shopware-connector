@@ -25,6 +25,9 @@ const advancedPriceEditor = document.getElementById('advanced-price-editor');
 const advancedPriceRows = document.getElementById('advanced-price-rows');
 const manageAdvancedPrices = form.elements.namedItem('manageAdvancedPrices');
 const addAdvancedPrice = document.getElementById('add-advanced-price');
+const variantAttributePanel = document.getElementById('variant-attribute-groups');
+const variantAttributeRows = document.getElementById('variant-attribute-rows');
+const addVariantAttribute = document.getElementById('add-variant-attribute');
 const draftList = document.getElementById('drafts');
 const draftState = document.getElementById('drafts-state');
 const paging = document.querySelector('.pagination');
@@ -108,6 +111,7 @@ function productDetailIssue(code) {
         return 'PlentyONE konnte die Staffelpreise nicht vollständig ermitteln. Prüfe die Verkaufspreis-IDs und wiederhole den Lauf.';
     }
     if (reason === 'variant_option_unmapped') return 'Dem PlentyONE-Attributwert ' + field + ' fehlt eine Shopware-Variantenoption.';
+    if (reason === 'variant_option_value_unavailable') return 'PlentyONE hat für Attributwert ' + field + ' keinen nutzbaren Namen geliefert.';
     if (reason === 'variant_option_mapping_conflict') return 'Mehrere Werte dieser Variante teilen sich dieselbe Shopware-Option. Prüfe die Zuordnung für Attributwert ' + field + '.';
     if (code === 'variant_option_source_missing' || code === 'variant_option_source_invalid') {
         return 'Die Variantenattribute in PlentyONE konnten nicht eindeutig gelesen werden. Prüfe die Variante und wiederhole den Lauf.';
@@ -154,6 +158,7 @@ const runDate = new Intl.DateTimeFormat('de-DE', { dateStyle: 'short', timeStyle
 const mappings = Object.fromEntries([...mappingKind.options].map(option => [option.value, []]));
 let priceContexts = [];
 let advancedPrices = [];
+let variantAttributeGroups = [];
 const mappingTitles = {
     channel: ['PlentyONE-Auftragsherkunft', 'Shopware-Verkaufskanal'],
     payment: ['PlentyONE-Zahlungsart', 'Shopware-Zahlungsart'],
@@ -251,6 +256,10 @@ async function api(path, body) {
         if (data.field === 'advancedPrices') {
             advancedPricePanel.open = true;
             throw new Error('Prüfe Mengen, IDs und Währungen. Jede Kombination aus Regel, Staffelgrenze und Währung ist einmal möglich.');
+        }
+        if (data.field === 'variantAttributeGroups') {
+            variantAttributePanel.open = true;
+            throw new Error('Prüfe die Attribut-IDs, Sprachcodes und Shopware-Gruppen. Jede ID darf einmal vorkommen.');
         }
         const field = typeof data.field === 'string' && /^[a-zA-Z_]{1,60}$/.test(data.field)
             ? ' · ' + data.field : '';
@@ -476,6 +485,50 @@ function normalizedAdvancedPrices() {
     });
 }
 
+function showVariantAttributeGroups() {
+    variantAttributeRows.replaceChildren();
+    for (const [index, rule] of variantAttributeGroups.entries()) {
+        const row = document.createElement('div');
+        row.className = 'fields';
+        row.append(dynamicInput('attributeId', 'PlentyONE-Attribut-ID', 10, rule),
+            dynamicInput('shopwareGroupId', 'Shopware-Gruppen-ID (optional)', 32, rule),
+            dynamicInput('language', 'Ersatzsprache, z. B. de', 2, rule),
+            dynamicButton('Attribut entfernen', () => {
+                variantAttributeGroups.splice(index, 1);
+                showVariantAttributeGroups();
+                addVariantAttribute.focus();
+            }));
+        variantAttributeRows.append(row);
+    }
+    addVariantAttribute.disabled = variantAttributeGroups.length >= 100;
+}
+
+addVariantAttribute.addEventListener('click', () => {
+    variantAttributeGroups.push({ attributeId: '', shopwareGroupId: '', language: 'de' });
+    showVariantAttributeGroups();
+    variantAttributeRows.lastElementChild.querySelector('input').focus();
+});
+
+function normalizedVariantAttributeGroups() {
+    return variantAttributeGroups.map((row, index) => {
+        const attribute = String(row.attributeId).trim();
+        const shopwareGroupId = row.shopwareGroupId?.trim() || null;
+        const language = row.language.trim().toLowerCase();
+        const fields = {
+            attributeId: /^[1-9][0-9]{0,9}$/.test(attribute) && Number(attribute) <= 2147483647,
+            shopwareGroupId: shopwareGroupId === null || /^[a-f0-9]{32}$/.test(shopwareGroupId),
+            language: /^[a-z]{2}$/.test(language),
+        };
+        const invalid = Object.keys(fields).find(field => !fields[field]);
+        if (invalid) {
+            variantAttributePanel.open = true;
+            variantAttributeRows.children[index].querySelector('[data-field=' + invalid + ']').focus();
+            throw new Error('Prüfe die markierte Angabe für das Variantenattribut.');
+        }
+        return { attributeId: Number(attribute), shopwareGroupId, language };
+    });
+}
+
 function showDynamicProperties() {
     dynamicPropertyRules.replaceChildren();
     for (const [index, rule] of dynamicProperties.entries()) {
@@ -603,6 +656,7 @@ function configuration() {
         channelAssignments: channel.map(row => ({ plentyReferrerId: Number(row.plentyId), shopwareSalesChannelId: row.shopwareId })),
         mappings: typedMappings,
         ...(dynamicProperties.length ? { dynamicProperties: normalizedDynamicProperties() } : {}),
+        ...(variantAttributeGroups.length ? { variantAttributeGroups: normalizedVariantAttributeGroups() } : {}),
         productOverrides: product.map(row => ({ variationId: Number(row.plentyId), shopwareId: row.shopwareId })),
         ...(hasOrderSettings ? { orderImport: {
             locationId: Number(orderFields.locationId), warehouseId: Number(orderFields.warehouseId),
@@ -684,9 +738,11 @@ function refreshMaintenanceConnection(key, status) {
     priceContexts = [];
     advancedPrices = [];
     dynamicProperties = [];
+    variantAttributeGroups = [];
     showPriceContexts();
     showAdvancedPrices();
     showDynamicProperties();
+    showVariantAttributeGroups();
     showMappings();
     showTransportOptions();
 }
@@ -764,6 +820,8 @@ async function openDraft(revision) {
         showAdvancedPrices();
         dynamicProperties = structuredClone(config.dynamicProperties ?? []);
         showDynamicProperties();
+        variantAttributeGroups = structuredClone(config.variantAttributeGroups ?? []);
+        showVariantAttributeGroups();
         showReport(report, 'Entwurf geladen', true);
     } catch (error) {
         draftState.textContent = error.message;
@@ -861,6 +919,12 @@ async function checkCatalogue(job) {
             } else {
                 issues.textContent = 'Exportdaten vollständig';
                 issues.className = 'catalogue-ok';
+            }
+            if (!entry.excluded && entry.optionProvisioning?.length) {
+                const pending = document.createElement('p');
+                pending.textContent = 'Optionen für den Abgleich · ' + entry.optionProvisioning.map(row =>
+                    row.group ? row.group.name + ' · ' + row.option.name : row.option.name).join(', ');
+                issues.append(pending);
             }
         }
         catalogueStatus.textContent = entries.length === 0 ? 'Der Katalog hat keine Treffer.'

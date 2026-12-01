@@ -62,7 +62,7 @@ final class ProductPreview
         if ($priceStock === null && $parent !== null) {
             if (!empty($row['_variantOptions']['issues'])) {
                 $issues = array_merge($issues, $row['_variantOptions']['issues']);
-            } elseif (self::rowOptions($row) === []) {
+            } elseif (self::rowOptions($row) === [] && empty($row['_variantOptions']['pending'])) {
                 $issues[] = 'variant_options_required';
             }
         }
@@ -90,6 +90,7 @@ final class ProductPreview
         if ($crossSelling !== null) {
             $details['fields']['crossSelling'] = $crossSelling;
         }
+        $pendingOptions = $priceStock === null ? ($row['_variantOptions']['pending'] ?? []) : [];
         return [[
             'variationId' => $id,
             'parentVariationId' => $parent,
@@ -97,6 +98,7 @@ final class ProductPreview
             'issues' => array_merge($issues, $details['issues']),
         ] + ($details['unmapped'] === [] ? [] : ['unmappedDynamicProperties' => $details['unmapped']])
             + (isset($crossSelling['issue']) ? ['crossSellingIssue' => $crossSelling['issue']] : [])
+            + ($pendingOptions === [] ? [] : ['optionProvisioning' => $pendingOptions])
             + ($purchasePriceIssue === null ? [] : ['purchasePriceIssue' => $purchasePriceIssue]), $details['fields']];
     }
 
@@ -146,6 +148,9 @@ final class ProductPreview
             if (isset($row['_variantOptions'])) {
                 $product['attributeOptions'] = true;
             }
+            if (!empty($row['_variantOptions']['pending'])) {
+                $product['optionProvisioning'] = $row['_variantOptions']['pending'];
+            }
         }
 
         return $product + $details;
@@ -175,7 +180,7 @@ final class ProductPreview
             if ($id !== null && array_key_exists($id, $overrides) && $overrides[$id] === null) {
                 $entry['excluded'] = true;
                 $entry['issues'] = [];
-                unset($entry['unmappedDynamicProperties'], $entry['crossSellingIssue'], $entry['purchasePriceIssue']);
+                unset($entry['unmappedDynamicProperties'], $entry['crossSellingIssue'], $entry['purchasePriceIssue'], $entry['optionProvisioning']);
                 $entries[$index] = $entry;
                 continue;
             }

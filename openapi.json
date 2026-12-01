@@ -1436,6 +1436,7 @@
                     "advancedPriceSource": { "const": "salesPriceIds", "description": "PlentyONE planned rule prices from explicit sale-price IDs for this job." },
                     "purchasePriceSource": { "const": "catalogue", "description": "The full plan can include purchase prices in the configured currency." },
                     "variantOptionSource": { "const": "attributes", "description": "Variant options can be resolved from native PlentyONE attribute value mappings." },
+                    "variantOptionProvisioning": { "const": true, "description": "The preview can plan missing Shopware variant options." },
                     "exportCrossSelling": { "const": true, "description": "This plan includes Cross-Selling for main variations." },
                     "job": { "const": "price-stock" },
                     "selected": { "type": "object", "properties": {
@@ -1465,6 +1466,7 @@
                           "excluded": { "type": "boolean" },
                           "crossSellingIssue": {"type": "string", "description": "Cross-Selling planning issue. The base product can still be exported."},
                           "purchasePriceIssue": {"type": "string", "description": "Purchase prices are present without a configured currency."},
+                          "optionProvisioning": {"type": "array", "items": {"$ref": "#/components/schemas/VariantOptionPlan"}},
                           "unmappedDynamicProperties": {"type": "array", "items": {
                             "type": "object", "required": ["propertyId", "value"],
                             "properties": {"propertyId": {"type": "integer", "minimum": 1}, "value": {"type": "string"}}
@@ -1493,6 +1495,7 @@
                         "type": "object",
                         "properties": {
                           "attributeOptions": { "const": true, "description": "Options on this variant came from PlentyONE attribute value mappings." },
+                          "optionProvisioning": {"type": "array", "items": {"$ref": "#/components/schemas/VariantOptionPlan"}},
                           "purchasePrices": {"type": "array", "items": {"$ref": "#/components/schemas/ShopwareBasePrice"}},
                           "advancedPrices": {
                             "type": "array", "maxItems": 100,
@@ -1908,6 +1911,28 @@
           }
         ]
       },
+      "VariantOptionLabels": {
+        "type": "object",
+        "required": ["name", "translations"],
+        "properties": {
+          "name": {"type": "string", "maxLength": 255},
+          "translations": {"type": "array", "items": {
+            "type": "object", "required": ["language", "name"],
+            "properties": {"language": {"type": "string", "pattern": "^[a-z]{2}$"}, "name": {"type": "string", "maxLength": 255}}
+          }}
+        }
+      },
+      "VariantOptionPlan": {
+        "type": "object",
+        "required": ["attributeId", "valueId", "shopwareGroupId", "group", "option"],
+        "properties": {
+          "attributeId": {"type": "integer", "minimum": 1},
+          "valueId": {"type": "integer", "minimum": 1},
+          "shopwareGroupId": {"type": ["string", "null"], "pattern": "^[a-f0-9]{32}$"},
+          "group": {"oneOf": [{"$ref": "#/components/schemas/VariantOptionLabels"}, {"type": "null"}]},
+          "option": {"$ref": "#/components/schemas/VariantOptionLabels"}
+        }
+      },
       "SetupConfiguration": {
         "type": "object",
         "properties": {
@@ -2059,6 +2084,19 @@
             "additionalProperties": false
           },
           "exportCrossSelling": {"type": "boolean", "default": false, "description": "Synchronize PlentyONE item recommendations for main variations."},
+          "variantAttributeGroups": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object", "additionalProperties": false,
+              "required": ["attributeId"],
+              "properties": {
+                "attributeId": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+                "shopwareGroupId": {"type": ["string", "null"], "pattern": "^[a-f0-9]{32}$"},
+                "language": {"type": "string", "pattern": "^[a-z]{2}$", "default": "de"}
+              }
+            }
+          },
           "dynamicProperties": {
             "type": "array", "maxItems": 100,
             "description": "Rules for free-value product properties. The catalogue must explicitly map plentyPropertySelectionIds. Up to 1000 manual values across the connection.",
