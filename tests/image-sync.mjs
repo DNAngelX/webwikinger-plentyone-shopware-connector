@@ -123,6 +123,11 @@ try {
     assert.deepEqual(journal.list(plenty, shop, connection, 1).entries.map(row => row.state), ['failed']);
     assert.equal(journal.list(plenty, shop, connection, 1).entries[0].error, 'interruption_after_attachment');
     assert.deepEqual(journal.queueEntries(scope), [{ imageId: 1, state: 'failed', error: 'interruption_after_attachment' }]);
+    await journal.withProduct(scope, progress => {
+        progress.observe([newImage(1, '-changed')]);
+        progress.productConfirmed();
+    });
+    assert.deepEqual(journal.queueEntries(scope), [{ imageId: 1, state: 'ready' }]);
 
     journal.close();
     journal = new ImageJournal(db);

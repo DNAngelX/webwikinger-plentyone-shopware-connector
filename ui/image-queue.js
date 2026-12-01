@@ -68,7 +68,8 @@
                 item.textContent = 'Bild ' + image.imageId + ' · ' + stateLabels[image.state];
                 if (image.error) {
                     const error = document.createElement('small');
-                    error.textContent = ' · ' + image.error;
+                    error.textContent = ' · ' + issueExplanation(image.error);
+                    error.title = image.error;
                     item.append(error);
                 }
                 list.append(item);
