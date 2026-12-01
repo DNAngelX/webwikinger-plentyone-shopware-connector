@@ -218,6 +218,7 @@ try {
                     }
                     const prior = entries.find(row => row.orderId === entry.shopwareOrderId);
                     if (prior) {
+                        if (!superseded || status === 'blocked') delete prior.superseded;
                         if (status === 'blocked' && prior.status !== 'blocked') Object.assign(prior, { status, issue });
                     } else entries.push({ orderId: entry.shopwareOrderId, kind: mode.kind, status,
                         ...(superseded ? { superseded } : {}), ...(issue ? { issue } : {}) });

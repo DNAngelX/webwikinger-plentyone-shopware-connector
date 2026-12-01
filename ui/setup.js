@@ -1129,7 +1129,8 @@ async function loadRunHistory(runId = null) {
                 outcome.append(details);
             }
             row.insertCell().textContent = entry.counts.confirmed + ' von ' + entry.counts.scanned
-                + (entry.counts.unchanged ? ' · ' + entry.counts.unchanged + ' unverändert' : '');
+                + (entry.counts.unchanged ? ' · ' + entry.counts.unchanged + ' unverändert' : '')
+                + (entry.job === 'orders' && entry.counts.skipped ? ' · ' + entry.counts.skipped + ' überholt' : '');
             row.insertCell().textContent = String(entry.counts.imagesConfirmed)
                 + (entry.counts.imagesDetached ? ' · ' + entry.counts.imagesDetached + ' entfernt' : '');
             row.insertCell().textContent = entry.counts.imagesWaiting;

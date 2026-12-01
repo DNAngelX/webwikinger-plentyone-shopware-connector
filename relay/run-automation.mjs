@@ -45,7 +45,7 @@ async function runOrderJob(claim, key, request, guard, env) {
     if (channels.length === 0 || channels.some(id => !/^[a-f0-9]{32}$/.test(id))) {
         throw new Error('order_channel_not_configured');
     }
-    const counts = { scanned: 0, valid: 0, confirmed: 0, failed: 0, imagesWaiting: 0, imagesConfirmed: 0, imagesFailed: 0 };
+    const counts = { scanned: 0, valid: 0, confirmed: 0, failed: 0, skipped: 0, imagesWaiting: 0, imagesConfirmed: 0, imagesFailed: 0 };
     const orderFailures = [];
     let interruption = null;
     try {
@@ -54,14 +54,17 @@ async function runOrderJob(claim, key, request, guard, env) {
             const result = await child('./order-import.mjs', [claim.revision, channel, '--apply'], env);
             if (result.revision !== claim.revision || result.channel !== channel || !Array.isArray(result.entries)
                 || result.entries.some(row => !['confirmed', 'blocked'].includes(row.status)
-                    || !/^[a-f0-9]{32}$/.test(row.orderId ?? '') || (row.status === 'blocked' && !code.test(row.issue ?? '')))) {
+                    || !/^[a-f0-9]{32}$/.test(row.orderId ?? '') || (row.status === 'blocked' && !code.test(row.issue ?? ''))
+                    || (row.superseded !== undefined && (row.status !== 'confirmed' || row.superseded !== true)))) {
                 throw new Error('automation_order_result_invalid');
             }
             const blocked = result.entries.filter(row => row.status === 'blocked');
+            const superseded = result.entries.filter(row => row.superseded === true).length;
             counts.scanned += result.entries.length;
-            counts.valid += result.entries.length;
-            counts.confirmed += result.entries.filter(row => row.status === 'confirmed').length;
+            counts.valid += result.entries.length - superseded;
+            counts.confirmed += result.entries.length - superseded - blocked.length;
             counts.failed += blocked.length;
+            counts.skipped += superseded;
             for (const { orderId, issue } of blocked.slice(0, orderFailureLimit - orderFailures.length)) {
                 orderFailures.push({ orderId, code: issue });
             }
