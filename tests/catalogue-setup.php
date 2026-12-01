@@ -33,6 +33,21 @@ namespace Plenty\Modules\Plugin\DataBase\Contracts {
     class Model {}
 }
 
+namespace Plenty\Plugin {
+    class CachingRepository
+    {
+        private array $values = [];
+
+        public function get(string $key) { return $this->values[$key] ?? null; }
+        public function add(string $key, string $value, int $minutes): bool
+        {
+            if (isset($this->values[$key])) return false;
+            $this->values[$key] = $value;
+            return true;
+        }
+    }
+}
+
 namespace WebwikingerShopware\Setup {
     class ConnectionLifecycle
     {
@@ -71,6 +86,7 @@ namespace {
     use Plenty\Modules\Catalog\Contracts\CatalogContentRepositoryContract;
     use Plenty\Modules\Catalog\Contracts\CatalogRepositoryContract;
     use Plenty\Modules\Catalog\Models\Catalog;
+    use Plenty\Plugin\CachingRepository;
     use WebwikingerShopware\Catalogue\CatalogueSetup;
     use WebwikingerShopware\Catalogue\CatalogueSetupPlan;
     use WebwikingerShopware\Catalogue\ProductTemplate;
@@ -128,11 +144,12 @@ namespace {
     $catalogues = new class implements CatalogRepositoryContract {
         public array $rows = [];
         public bool $loseCreation = false;
+        public bool $delayList = false;
 
         public function get(string $id): Catalog { return $this->rows[$id]; }
         public function all(int $page, int $size)
         {
-            return new class($this->rows) {
+            return new class($this->delayList ? [] : $this->rows) {
                 private array $rows;
                 public function __construct(array $rows) { $this->rows = $rows; }
                 public function getResult(): array { return $this->rows; }
@@ -170,10 +187,12 @@ namespace {
         }
     };
     $lifecycle = new ConnectionLifecycle();
-    $setup = new CatalogueSetup($catalogues, $contents, $lifecycle, new DraftRepository(), new ProductMappingRepository());
+    $setup = new CatalogueSetup($catalogues, $contents, $lifecycle, new DraftRepository(), new ProductMappingRepository(), new CachingRepository());
     rejects(fn () => $setup->apply($draft, $plan, str_repeat('0', 64)), 'catalogue_setup_review_stale');
     $first = $setup->apply($draft, $plan, $plan['reviewId']);
+    $catalogues->delayList = true;
     $second = $setup->apply($draft, $plan, $plan['reviewId']);
+    $catalogues->delayList = false;
     check($first['active'], false);
     check($first['created'], true);
     check($second['created'], false);

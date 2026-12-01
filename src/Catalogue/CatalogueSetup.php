@@ -7,6 +7,7 @@ namespace WebwikingerShopware\Catalogue;
 use Plenty\Modules\Catalog\Contracts\CatalogContentRepositoryContract;
 use Plenty\Modules\Catalog\Contracts\CatalogRepositoryContract;
 use Plenty\Modules\Catalog\Models\Catalog;
+use Plenty\Plugin\CachingRepository;
 use RuntimeException;
 use WebwikingerShopware\Models\SetupDraft;
 use WebwikingerShopware\Setup\ConnectionLifecycle;
@@ -21,15 +22,17 @@ class CatalogueSetup
     private ConnectionLifecycle $lifecycle;
     private DraftRepository $drafts;
     private ProductMappingRepository $mappings;
+    private CachingRepository $cache;
 
     public function __construct(CatalogRepositoryContract $catalogues, CatalogContentRepositoryContract $contents,
-        ConnectionLifecycle $lifecycle, DraftRepository $drafts, ProductMappingRepository $mappings)
+        ConnectionLifecycle $lifecycle, DraftRepository $drafts, ProductMappingRepository $mappings, CachingRepository $cache)
     {
         $this->catalogues = $catalogues;
         $this->contents = $contents;
         $this->lifecycle = $lifecycle;
         $this->drafts = $drafts;
         $this->mappings = $mappings;
+        $this->cache = $cache;
     }
 
     public function apply(SetupDraft $draft, array $plan, string $reviewId): array
@@ -43,14 +46,18 @@ class CatalogueSetup
         $release = true;
         try {
             $this->mappings->validateConfiguration($draft->configuration);
-            $id = $this->find($plan['targetName']);
+            $receiptKey = 'WebwikingerShopware:catalogue-setup-target:' . hash('sha256', $key . ':' . $plan['targetName']);
+            $receipt = $this->cache->get($receiptKey);
+            $id = is_string($receipt) ? $receipt : $this->find($plan['targetName']);
             $created = $id === null;
             if ($created) {
                 // Leave the short lock in place if creation has an unknown outcome.
                 $release = false;
                 $catalogue = $this->catalogues->create(['name' => $plan['targetName'], 'template' => $plan['templateId'], 'active' => false]);
                 $id = $this->verify($catalogue, $plan);
-                $release = true;
+                // The native list can lag behind a successful create. Retries can find the ID immediately.
+                $this->cache->add($receiptKey, $id, 15);
+                $release = $this->cache->get($receiptKey) === $id;
             }
             $this->verify($this->catalogues->get($id), $plan, $id);
             $current = $this->contents->get($id);
