@@ -996,7 +996,7 @@ and destination during its next normal `run-automation.mjs --apply` poll,
 including when the PlentyONE draft has yet to be released. Choose the verified
 rows and save the selection. The relay rechecks the review, and Terra opens the
 resulting inactive draft. If the underlying data changed, request a new review.
-This workflow requires PlentyONE 0.2.93. REST uses
+This workflow requires PlentyONE 0.2.94. REST uses
 `GET /legacy-settings/sources` and `/connections/{connectionKey}/legacy-settings`
 with actions `preview` and `apply`. The queued MCP tools are
 `legacy_settings_job_status`, `legacy_settings_job_preview` and

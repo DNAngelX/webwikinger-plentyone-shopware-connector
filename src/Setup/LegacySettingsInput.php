@@ -86,7 +86,8 @@ final class LegacySettingsInput
             return preg_match('/\A[A-Za-z0-9._-]{1,80}\z/', $value) === 1;
         }
         if (!is_array($value)) {
-            return $value === null || is_bool($value) || is_int($value) || (is_float($value) && is_finite($value));
+            return $value === null || is_bool($value) || is_int($value)
+                || (is_float($value) && $value >= -PHP_FLOAT_MAX && $value <= PHP_FLOAT_MAX);
         }
         if ($level > 4 || count($value) > 100) {
             return false;
