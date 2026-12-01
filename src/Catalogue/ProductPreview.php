@@ -12,7 +12,7 @@ final class ProductPreview
      * Validate the currently mapped fields before creating Shopware work.
      * Returns only identifiers and validation codes to the setup operator.
      */
-    public static function check(array $row, array $taxMappings): array
+    public static function check(array $row, array $taxMappings, ?array $priceStock = null): array
     {
         $issues = [];
         $id = self::identifier($row['variationId'] ?? null);
@@ -20,7 +20,7 @@ final class ProductPreview
         $name = is_string($row['name'] ?? null) ? trim($row['name']) : '';
         $parentValue = $row['parentVariationId'] ?? null;
         $parent = self::identifier($parentValue);
-        if ($parent === null && !in_array($parentValue, [null, '', 0, '0'], true)) {
+        if ($priceStock === null && $parent === null && !in_array($parentValue, [null, '', 0, '0'], true)) {
             $issues[] = 'parent_variation_id_invalid';
         }
         if ($parent === $id) {
@@ -33,21 +33,21 @@ final class ProductPreview
         if ($number === '' || strlen($number) > 64) {
             $issues[] = 'product_number_invalid';
         }
-        if ($name === '') {
+        if ($priceStock === null && $name === '') {
             $issues[] = 'name_required';
         }
-        if ($tax === null || !isset($taxMappings[$tax]) || !self::isShopwareId($taxMappings[$tax])) {
+        if ($priceStock === null && ($tax === null || !isset($taxMappings[$tax]) || !self::isShopwareId($taxMappings[$tax]))) {
             $issues[] = 'tax_mapping_required';
         }
-        if (!self::nonNegativeNumber($row['priceGross'] ?? null)
-            || !self::nonNegativeNumber($row['priceNet'] ?? null)) {
+        if (($priceStock === null || $priceStock['prices']) && (!self::nonNegativeNumber($row['priceGross'] ?? null)
+            || !self::nonNegativeNumber($row['priceNet'] ?? null))) {
             $issues[] = 'valid_price_required';
         }
         $stock = $row['stock'] ?? null;
-        if (self::nonNegativeIdentifier($stock) === null) {
+        if (($priceStock === null || $priceStock['stocks']) && self::stockValue($stock, $priceStock !== null) === null) {
             $issues[] = 'stock_invalid';
         }
-        if ($parent !== null && self::options($row['optionIds'] ?? null) === []) {
+        if ($priceStock === null && $parent !== null && self::options($row['optionIds'] ?? null) === []) {
             $issues[] = 'variant_options_required';
         }
 
@@ -77,12 +77,7 @@ final class ProductPreview
             'stock' => (int)($row['stock'] ?? 0),
             'active' => filter_var($row['active'] ?? false, FILTER_VALIDATE_BOOLEAN),
             'taxId' => $taxMappings[(int)$row['plentyTaxId']],
-            'price' => [[
-                'currencyId' => $currencyId,
-                'gross' => (float)$row['priceGross'],
-                'net' => (float)$row['priceNet'],
-                'linked' => false,
-            ]],
+            'price' => [self::price($row, $currencyId)],
             'parentId' => $diagnostic['parentVariationId'] !== null
                 ? ($overrides[$diagnostic['parentVariationId']] ?? self::shopwareId($sourceKey, $diagnostic['parentVariationId'])) : null,
         ];
@@ -96,7 +91,14 @@ final class ProductPreview
         return $product;
     }
 
-    public static function batch(array $rows, array $taxMappings, ?string $currencyId, ?string $sourceKey, array $overrides = []): array
+    public static function batch(
+        array $rows,
+        array $taxMappings,
+        ?string $currencyId,
+        ?string $sourceKey,
+        array $overrides = [],
+        ?array $priceStock = null
+    ): array
     {
         $entries = [];
         $identifiers = [];
@@ -104,7 +106,7 @@ final class ProductPreview
         $shopwareIdCounts = [];
         $needsExisting = [];
         foreach ($rows as $index => $row) {
-            $entry = self::check($row, $taxMappings);
+            $entry = self::check($row, $taxMappings, $priceStock);
             $id = $entry['variationId'];
             $parentId = $entry['parentVariationId'];
             $number = strtolower($entry['productNumber']);
@@ -133,6 +135,7 @@ final class ProductPreview
 
         $valid = 0;
         $skipped = 0;
+        $products = [];
         $parents = [];
         $variants = [];
         foreach ($entries as $index => $entry) {
@@ -150,7 +153,19 @@ final class ProductPreview
                 continue;
             }
             ++$valid;
-            if ($currencyId === null || $sourceKey === null) {
+            if ($sourceKey === null || ($currencyId === null && ($priceStock === null || $priceStock['prices']))) {
+                continue;
+            }
+            if ($priceStock !== null) {
+                $row = $rows[$index];
+                $product = ['id' => $entry['shopwareProductId'], 'productNumber' => $entry['productNumber']];
+                if ($priceStock['stocks']) {
+                    $product['stock'] = self::stockValue($row['stock'], true);
+                }
+                if ($priceStock['prices']) {
+                    $product['price'] = self::price($row, $currencyId);
+                }
+                $products[] = $product;
                 continue;
             }
             $product = self::prepare($rows[$index], $taxMappings, $currencyId, $sourceKey, $overrides);
@@ -188,7 +203,7 @@ final class ProductPreview
             'validCount' => $valid,
             'skippedCount' => $skipped,
             'existingProductIds' => $needsExisting,
-            'products' => array_merge(array_values($parents), $variants),
+            'products' => $priceStock === null ? array_merge(array_values($parents), $variants) : $products,
         ];
     }
 
@@ -217,6 +232,29 @@ final class ProductPreview
     private static function nonNegativeNumber($value): bool
     {
         return is_numeric($value) && (float)$value >= 0 && (float)$value <= PHP_FLOAT_MAX;
+    }
+
+    private static function price(array $row, string $currencyId): array
+    {
+        return [
+            'currencyId' => $currencyId,
+            'gross' => (float)$row['priceGross'],
+            'net' => (float)$row['priceNet'],
+            'linked' => false,
+        ];
+    }
+
+    private static function stockValue($value, bool $clampNegative): ?int
+    {
+        if (!is_int($value) && !is_string($value)) {
+            return null;
+        }
+        $stock = filter_var($value, FILTER_VALIDATE_INT);
+        if ($stock === false || $stock > 2147483647 || ($stock < 0 && !$clampNegative)) {
+            return null;
+        }
+
+        return max(0, $stock);
     }
 
     private static function options($value): array

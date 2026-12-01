@@ -36,6 +36,7 @@
               <label><input name="jobs" type="checkbox" value="prices"> Preise</label>
               <label><input name="jobs" type="checkbox" value="referenceData"> Stammdaten</label>
             </div>
+            <label>Shopware-Währungs-ID für den Preisabgleich<input name="priceCurrencyId" maxlength="32" pattern="[a-f0-9]{32}" spellcheck="false"></label>
           </fieldset>
           <details>
             <summary>Bestellimport in PlentyONE</summary>
@@ -116,6 +117,7 @@
         <h2 id="catalogue-heading">Katalogprüfung</h2>
         <div class="actions">
           <button type="button" id="check-catalogue">Katalog prüfen</button>
+          <button type="button" id="check-price-stock" hidden>Preise und Bestände prüfen</button>
           <p id="catalogue-status" role="status"></p>
         </div>
         <div id="catalogue-results" class="table-scroll" hidden>
@@ -133,7 +135,7 @@
         </div>
         <div id="runs-results" class="table-scroll" hidden>
           <table aria-labelledby="runs-heading">
-            <thead><tr><th scope="col">Start</th><th scope="col">Ergebnis</th><th scope="col">Produkte bestätigt</th><th scope="col">Bilder bestätigt</th><th scope="col">Bilder warten</th></tr></thead>
+            <thead><tr><th scope="col">Start</th><th scope="col">Job</th><th scope="col">Ergebnis</th><th scope="col">Produkte bestätigt</th><th scope="col">Bilder bestätigt</th><th scope="col">Bilder warten</th></tr></thead>
             <tbody id="runs-rows"></tbody>
           </table>
         </div>

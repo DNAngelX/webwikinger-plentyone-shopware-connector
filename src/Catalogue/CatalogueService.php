@@ -29,7 +29,8 @@ class CatalogueService
         array $configuration,
         ?string $currencyId = null,
         ?string $sourceKey = null,
-        ?int $pageNumber = null
+        ?int $pageNumber = null,
+        bool $priceStock = false
     ): array
     {
         $id = $configuration['catalogueId'];
@@ -42,6 +43,13 @@ class CatalogueService
             throw new InvalidArgumentException('wrong_catalogue_template');
         }
 
+        $selected = $priceStock ? [
+            'stocks' => $configuration['jobs']['stocks'],
+            'prices' => $configuration['jobs']['prices'],
+        ] : null;
+        if ($selected !== null && !$selected['stocks'] && !$selected['prices']) {
+            throw new InvalidArgumentException('price_stock_job_disabled');
+        }
         $taxes = array_column($configuration['mappings']['tax'], 'shopwareId', 'plentyId');
         $export = $this->exports->exportById($id);
         $export->setItemsPerPage(25);
@@ -69,7 +77,11 @@ class CatalogueService
         }
 
         $overrides = array_column($configuration['productOverrides'] ?? [], 'shopwareId', 'variationId');
-        $result = ['catalogueId' => $id] + ProductPreview::batch($rows, $taxes, $currencyId, $sourceKey, $overrides);
+        $result = ['catalogueId' => $id] + ProductPreview::batch($rows, $taxes, $currencyId, $sourceKey, $overrides, $selected);
+        if ($selected !== null) {
+            $result['job'] = 'price-stock';
+            $result['selected'] = $selected;
+        }
         if ($pageNumber !== null) {
             $result['page'] = $pageNumber;
             $result['nextPage'] = $nextPage;

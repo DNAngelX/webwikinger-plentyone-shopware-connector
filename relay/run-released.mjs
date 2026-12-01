@@ -8,8 +8,9 @@ import { plentyAccessToken } from './plenty-session.mjs';
 const keyPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
 const revisionPattern = /^[0-9a-f]{64}$/;
 const [action, ...extra] = process.argv.slice(2);
-if (action !== '--apply' || extra.length > 0) {
-    process.stderr.write('Usage: node relay/run-released.mjs --apply\n');
+const priceStock = extra.length === 1 && extra[0] === '--price-stock';
+if (action !== '--apply' || (extra.length > 0 && !priceStock)) {
+    process.stderr.write('Usage: node relay/run-released.mjs --apply [--price-stock]\n');
     process.exit(2);
 }
 
@@ -23,7 +24,8 @@ function safeError(error) {
 
 function runPage(revision, page, withImages, token) {
     const args = [runner, revision, '--apply', '--require-active', '--page=' + page];
-    if (withImages) args.push('--images');
+    if (priceStock) args.push('--price-stock');
+    else if (withImages) args.push('--images');
     return new Promise((resolve, reject) => {
         const env = { ...process.env, PLENTY_CONNECTOR_TOKEN: token };
         delete env.PLENTY_CONNECTOR_PASSWORD;
@@ -37,6 +39,7 @@ function runPage(revision, page, withImages, token) {
             try {
                 const result = JSON.parse(stdout);
                 if (result.page !== page || !revisionPattern.test(result.pageFingerprint ?? '')
+                    || (priceStock && result.job !== 'price-stock')
                     || (result.nextPage !== null && result.nextPage !== page + 1)) {
                     throw new Error('invalid_catalogue_batch');
                 }
@@ -75,7 +78,9 @@ try {
         if (!revisionPattern.test(revision)) throw new Error('invalid_released_revision');
         const draftPath = 'setup/drafts/' + revision;
         const draft = await request(draftPath);
-        if (draft.configuration?.connectionKey !== connectionKey || draft.configuration.jobs.products !== true) {
+        const jobs = draft.configuration?.jobs;
+        if (draft.configuration?.connectionKey !== connectionKey
+            || (priceStock ? !(jobs?.stocks || jobs?.prices) : jobs?.products !== true)) {
             throw new Error('released_product_job_disabled');
         }
 
@@ -83,12 +88,13 @@ try {
         const runKey = randomUUID().replaceAll('-', '');
         const seen = new Set();
         const counts = { scanned: 0, valid: 0, skipped: 0, confirmed: 0, failed: 0, imagesWaiting: 0, imagesConfirmed: 0, imagesFailed: 0 };
+        if (priceStock) counts.unchanged = 0;
         let page = 1;
         let pages = 0;
         let interruption = null;
         try {
             while (page !== null) {
-                const batch = await runPage(revision, page, draft.configuration.jobs.images === true, token);
+                const batch = await runPage(revision, page, jobs.images === true, token);
                 if (batch.scanned > 0 && seen.has(batch.pageFingerprint)) throw new Error('catalogue_page_repeated');
                 seen.add(batch.pageFingerprint);
                 if (batch.scanned > 0) pages++;
@@ -100,16 +106,19 @@ try {
                 counts.imagesWaiting += batch.images?.waitingForProduct ?? 0;
                 counts.imagesConfirmed += batch.images?.confirmed ?? 0;
                 counts.imagesFailed += batch.images?.failed.length ?? 0;
+                if (priceStock) counts.unchanged += batch.unchanged;
                 page = batch.nextPage;
             }
         } catch (error) {
             interruption = safeError(error);
         }
 
-        const report = { runKey, startedAt, finishedAt: Math.floor(Date.now() / 1000), counts, interruption };
+        const report = { runKey, startedAt, finishedAt: Math.floor(Date.now() / 1000), counts, interruption,
+            ...(priceStock ? { job: 'price-stock' } : {}) };
         let stored;
         try {
             stored = await request(draftPath + '/runs', report);
+            if (priceStock && stored.job !== 'price-stock') throw new Error('invalid_run_report');
         } catch (error) {
             console.log(JSON.stringify({ connectionKey, revision, pages, ...report, reporting: safeError(error) }));
             throw error;

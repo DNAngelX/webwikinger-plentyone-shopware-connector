@@ -14,7 +14,7 @@ final class SetupConfiguration
     public static function normalize(array $input): array
     {
         $allowed = ['connectionKey', 'label', 'shopwareUrl', 'transport', 'plentyClientId', 'catalogueId',
-            'channelAssignments', 'mappings', 'jobs', 'productOverrides', 'orderImport'];
+            'channelAssignments', 'mappings', 'jobs', 'productOverrides', 'orderImport', 'priceCurrencyId'];
         self::assertKeys($input, $allowed);
         $transport = $input['transport'] ?? 'direct';
         if (!in_array($transport, ['direct', 'lanRelay'], true)) {
@@ -39,6 +39,13 @@ final class SetupConfiguration
         if (array_key_exists('orderImport', $input)) {
             $configuration['orderImport'] = self::orderImport($input['orderImport']);
         }
+        if (isset($input['priceCurrencyId'])) {
+            $currency = $input['priceCurrencyId'];
+            if (!is_string($currency) || preg_match('/\A[a-f0-9]{32}\z/', $currency) !== 1) {
+                throw new InvalidArgumentException('priceCurrencyId');
+            }
+            $configuration['priceCurrencyId'] = $currency;
+        }
 
         return $configuration;
     }
@@ -51,7 +58,8 @@ final class SetupConfiguration
     public static function warnings(array $configuration): array
     {
         $warnings = [];
-        if ($configuration['jobs']['products'] && $configuration['catalogueId'] === null) {
+        if (($configuration['jobs']['products'] || $configuration['jobs']['stocks'] || $configuration['jobs']['prices'])
+            && $configuration['catalogueId'] === null) {
             $warnings[] = 'catalogue_required';
         }
         if ($configuration['channelAssignments'] === []) {
@@ -62,6 +70,9 @@ final class SetupConfiguration
         }
         if ($configuration['jobs']['orders'] && !isset($configuration['orderImport'])) {
             $warnings[] = 'order_import_settings_required';
+        }
+        if ($configuration['jobs']['prices'] && !isset($configuration['priceCurrencyId'])) {
+            $warnings[] = 'price_currency_required';
         }
 
         return $warnings;

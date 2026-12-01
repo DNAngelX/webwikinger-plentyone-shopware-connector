@@ -23,6 +23,7 @@ const configuration = z.strictObject({
     transport: z.enum(["direct", "lanRelay"]).optional(),
     plentyClientId: z.number().int().positive(),
     catalogueId: key.nullable().optional(),
+    priceCurrencyId: z.string().regex(/^[a-f0-9]{32}$/).nullable().optional(),
     channelAssignments: z.array(z.strictObject({
         shopwareSalesChannelId: key,
         plentyReferrerId: z.number().positive(),
@@ -108,9 +109,15 @@ server.registerTool("catalogue_template", {
 
 server.registerTool("catalogue_preview", {
     description: "Check the first 25 records or a specific native catalogue page referenced by a setup draft.",
-    inputSchema: { revision: z.string().regex(/^[a-f0-9]{64}$/), page: z.number().int().min(1).max(10000).optional() },
+    inputSchema: { revision: z.string().regex(/^[a-f0-9]{64}$/), page: z.number().int().min(1).max(10000).optional(),
+        job: z.enum(['catalogue', 'price-stock']).optional() },
     annotations: { readOnlyHint: true },
-}, ({ revision, page }) => call("setup/drafts/" + revision + "/catalogue-preview" + (page ? '?page=' + page : '')));
+}, ({ revision, page, job }) => {
+    const query = new URLSearchParams();
+    if (page) query.set('page', String(page));
+    if (job) query.set('job', job);
+    return call("setup/drafts/" + revision + "/catalogue-preview" + (query.size ? '?' + query : ''));
+});
 
 server.registerTool("sync_list_runs", {
     description: "List completed connector runs and their confirmed product and image counts.",

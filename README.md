@@ -154,6 +154,7 @@ process.
 
 Run `php tests/domain.php` for normalization, revision and image work tests.
 Run `node tests/order-import.mjs` for order planning and write recovery.
+Run `node tests/price-stock.mjs` for targeted product updates and no-change runs.
 Use `node --check ui/setup.js` and `node --check mcp/server.mjs` to check the
 browser-side code and MCP adapter respectively. PlentyONE's full plugin build
 is required to validate the platform integrations.
@@ -225,6 +226,25 @@ interval. The PlentyONE account needs the backend plugin set that contains
 the connector. Give the scheduler a current `PLENTY_CONNECTOR_TOKEN` or
 set `PLENTY_CONNECTOR_USERNAME` and `PLENTY_CONNECTOR_PASSWORD` through its
 secret configuration so each invocation can obtain a fresh session.
+
+### Refresh prices and stock independently
+
+Enable `jobs.stocks`, `jobs.prices` or both on the connection. For prices,
+set `priceCurrencyId` to the Shopware currency represented by the mapped gross
+and net catalogue fields. The stock job uses the mapped catalogue stock,
+replacing negative net quantities with zero.
+
+Preview with `node relay/run-plan.mjs <draft-revision> --price-stock`. After
+releasing the draft, run `node relay/run-released.mjs --apply --price-stock`
+on the schedule for price and stock changes. It updates existing products
+whose ID and number match the catalogue. It keeps other currencies and
+leaves inherited prices for review. Unchanged products are confirmed without
+a write. The run log distinguishes this job from a full catalogue run.
+
+Use the same scheduler lock for the full catalogue and price/stock invocations
+for one connection. Stock and prices are still read via the native catalogue
+selection and its existing pagination. Price tiers, currency conversions and
+watermarks for changed items are separate work.
 
 ## Legacy product mapping preview
 

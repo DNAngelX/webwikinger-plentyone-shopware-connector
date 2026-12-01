@@ -401,6 +401,12 @@
             "in": "query",
             "schema": { "type": "integer", "minimum": 1, "maximum": 10000 },
             "description": "Request a native PlentyONE page. Rows from the same item may be returned together."
+          },
+          {
+            "name": "job",
+            "in": "query",
+            "schema": { "enum": ["catalogue", "price-stock"], "default": "catalogue" },
+            "description": "Select the full catalogue or the enabled stock and base-price fields."
           }
         ],
         "responses": {
@@ -422,6 +428,10 @@
                     },
                     "page": { "type": "integer", "minimum": 1 },
                     "nextPage": { "type": ["integer", "null"], "minimum": 1 },
+                    "job": { "const": "price-stock" },
+                    "selected": { "type": "object", "properties": {
+                      "stocks": { "type": "boolean" }, "prices": { "type": "boolean" }
+                    } },
                     "entries": {
                       "type": "array",
                       "items": {
@@ -515,6 +525,7 @@
         "type": "object",
         "properties": {
           "runKey": { "type": "string", "pattern": "^[a-f0-9]{32}$" },
+          "job": { "enum": ["catalogue", "price-stock"], "default": "catalogue" },
           "startedAt": { "type": "integer", "minimum": 1, "description": "Unix timestamp in seconds" },
           "finishedAt": { "type": "integer", "minimum": 1, "description": "Unix timestamp in seconds" },
           "interruption": { "type": ["string", "null"], "pattern": "^[a-zA-Z0-9_:.]{1,140}$" },
@@ -578,6 +589,7 @@
             ],
             "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"
           },
+          "priceCurrencyId": { "type": ["string", "null"], "pattern": "^[a-f0-9]{32}$" },
           "channelAssignments": {
             "type": "array",
             "maxItems": 250,

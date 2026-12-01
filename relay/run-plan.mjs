@@ -12,14 +12,16 @@ const pages = options.filter(option => option.startsWith('--page='));
 const page = pages.length === 1 ? Number(pages[0].slice(7)) : null;
 const apply = flags.has('--apply');
 const images = flags.has('--images');
+const priceStock = flags.has('--price-stock');
 const record = flags.has('--record-run');
 const requireActive = flags.has('--require-active');
 if (!revisionPattern.test(revision ?? '') || flags.size !== options.length
     || ((record || requireActive) && !apply)
+    || (priceStock && images)
     || pages.length > 1 || (page !== null && (!/^[1-9][0-9]{0,4}$/.test(pages[0].slice(7)) || page > 10000))
     || options.some(option => !option.startsWith('--page=')
-        && !['--apply', '--images', '--record-run', '--require-active'].includes(option))) {
-    process.stderr.write('Usage: node relay/run-plan.mjs <draft-revision> [--apply [--record-run] [--require-active]] [--images] [--page=N]\n');
+        && !['--apply', '--images', '--price-stock', '--record-run', '--require-active'].includes(option))) {
+    process.stderr.write('Usage: node relay/run-plan.mjs <draft-revision> [--apply [--record-run] [--require-active]] [--images | --price-stock] [--page=N]\n');
     process.exit(2);
 }
 
@@ -60,9 +62,11 @@ try {
         throw new Error('run_reporting_unavailable');
     }
     const draft = await request(api + 'setup/drafts/' + revision);
-    if (draft.revision !== revision || (apply && draft.configuration?.jobs?.products !== true)) {
+    const jobs = draft.configuration?.jobs;
+    if (draft.revision !== revision || (apply && !priceStock && jobs?.products !== true)) {
         throw new Error('product_job_not_configured');
     }
+    if (priceStock && !jobs?.prices && !jobs?.stocks) throw new Error('price_stock_job_disabled');
     if (requireActive) {
         const state = await request(api + 'connections/' + encodeURIComponent(draft.configuration.connectionKey) + '/state');
         if (state.status !== 'active' || state.revision !== revision) throw new Error('connection_revision_not_active');
@@ -76,11 +80,22 @@ try {
     } else if (shopwareBase !== draft.configuration?.shopwareUrl) {
         throw new Error('unexpected_shopware_target');
     }
-    const currency = required('SHOPWARE_CURRENCY_ID');
-    if (!shopwareId.test(currency)) throw new Error('invalid_SHOPWARE_CURRENCY_ID');
-    const query = new URLSearchParams({ currencyId: currency });
+    const query = new URLSearchParams();
+    if (!priceStock) {
+        const currency = required('SHOPWARE_CURRENCY_ID');
+        if (!shopwareId.test(currency)) throw new Error('invalid_SHOPWARE_CURRENCY_ID');
+        query.set('currencyId', currency);
+    }
+    if (priceStock && jobs.prices && !shopwareId.test(draft.configuration.priceCurrencyId ?? '')) {
+        throw new Error('price_currency_required');
+    }
+    if (priceStock) query.set('job', 'price-stock');
     if (page !== null) query.set('page', String(page));
     const preview = await request(api + 'setup/drafts/' + revision + '/catalogue-preview?' + query);
+    if (priceStock && (preview.job !== 'price-stock' || preview.selected?.prices !== jobs.prices
+        || preview.selected?.stocks !== jobs.stocks || preview.products.length !== preview.validCount)) {
+        throw new Error('catalogue_price_stock_unavailable');
+    }
     if (page !== null && (preview.page !== page || (preview.nextPage !== null && preview.nextPage !== page + 1))) {
         throw new Error('catalogue_pagination_unavailable');
     }
@@ -121,9 +136,17 @@ try {
         const mappedIds = new Set([...overrides.values()].filter(Boolean));
         for (const product of preview.products) {
             try {
-                summary.confirmed.push(await shopware.upsertProduct(product, {
-                    existingOnly: mappedIds.has(product.id), changeParentOptions: !mappedIds.has(product.parentId),
-                }));
+                if (priceStock) {
+                    if (Object.hasOwn(product, 'price') !== jobs.prices || Object.hasOwn(product, 'stock') !== jobs.stocks
+                        || (jobs.prices && product.price?.currencyId !== draft.configuration.priceCurrencyId)) {
+                        throw new Error('unexpected_price_stock_fields');
+                    }
+                    summary.confirmed.push(await shopware.updatePriceStock(product));
+                } else {
+                    summary.confirmed.push(await shopware.upsertProduct(product, {
+                        existingOnly: mappedIds.has(product.id), changeParentOptions: !mappedIds.has(product.parentId),
+                    }));
+                }
             } catch (error) {
                 const code = error instanceof Error && /^[a-zA-Z0-9_:.]{1,140}$/.test(error.message)
                     ? error.message : 'shopware_request_failed';
@@ -145,6 +168,10 @@ try {
             }
         }
     }
+    if (priceStock) {
+        summary.job = 'price-stock';
+        summary.unchanged = summary.confirmed.filter(product => !product.changed).length;
+    }
     if (apply && (summary.valid + summary.skipped < summary.scanned || summary.failed.length > 0 || summary.images?.failed.length)) {
         process.exitCode = 1;
     }
@@ -152,13 +179,17 @@ try {
         try {
             const report = await request(api + 'setup/drafts/' + revision + '/runs', {
                 runKey, startedAt, finishedAt: Math.floor(Date.now() / 1000),
+                ...(priceStock ? { job: 'price-stock' } : {}),
                 counts: {
                     scanned: summary.scanned, valid: summary.valid, skipped: summary.skipped, confirmed: summary.confirmed.length,
                     failed: summary.failed.length, imagesWaiting: summary.images?.waitingForProduct ?? 0,
                     imagesConfirmed: summary.images?.confirmed ?? 0, imagesFailed: summary.images?.failed.length ?? 0,
+                    ...(priceStock ? { unchanged: summary.unchanged } : {}),
                 },
             });
-            if (!revisionPattern.test(report.runId ?? '')) throw new Error('invalid_run_report');
+            if (!revisionPattern.test(report.runId ?? '') || (priceStock && report.job !== 'price-stock')) {
+                throw new Error('invalid_run_report');
+            }
             summary.runId = report.runId;
         } catch {
             summary.reportingFailed = true;

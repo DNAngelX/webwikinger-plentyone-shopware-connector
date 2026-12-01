@@ -164,13 +164,27 @@ class SetupController extends Controller
             return $response->json(['error' => 'currency_id_invalid'], 422);
         }
         $requestedPage = $request->get('page');
+        $job = $request->get('job', 'catalogue');
+        if (!in_array($job, ['catalogue', 'price-stock'], true)) {
+            return $response->json(['error' => 'invalid_catalogue_job'], 422);
+        }
+        if ($job === 'price-stock' && $draft->configuration['jobs']['prices']) {
+            $configuredCurrency = $draft->configuration['priceCurrencyId'] ?? null;
+            if ($configuredCurrency === null) {
+                return $response->json(['error' => 'price_currency_required'], 422);
+            }
+            if ($currencyId !== null && $currencyId !== $configuredCurrency) {
+                return $response->json(['error' => 'price_currency_mismatch'], 422);
+            }
+            $currencyId = $configuredCurrency;
+        }
         $page = $requestedPage === null ? null : filter_var($requestedPage, FILTER_VALIDATE_INT);
         if ($page === false || ($page !== null && ($page < 1 || $page > 10000))) {
             return $response->json(['error' => 'invalid_catalogue_page'], 422);
         }
         $sourceKey = $application->getPlentyId() . ':' . $draft->connectionKey;
         try {
-            return $response->json($catalogues->preview($draft->configuration, $currencyId, $sourceKey, $page));
+            return $response->json($catalogues->preview($draft->configuration, $currencyId, $sourceKey, $page, $job === 'price-stock'));
         } catch (InvalidArgumentException $exception) {
             return $response->json(['error' => $exception->getMessage()], 422);
         } catch (Throwable $exception) {

@@ -25,6 +25,7 @@ const target = form.elements.namedItem('shopwareUrl');
 const relayHelp = document.getElementById('relay-address-help');
 const cataloguePanel = document.getElementById('catalogue');
 const catalogueButton = document.getElementById('check-catalogue');
+const priceStockButton = document.getElementById('check-price-stock');
 const catalogueStatus = document.getElementById('catalogue-status');
 const catalogueResults = document.getElementById('catalogue-results');
 const catalogueRows = document.getElementById('catalogue-rows');
@@ -52,6 +53,7 @@ const warningLabels = {
     channel_assignment_required: 'Es fehlt eine Zuordnung von Verkaufskanal und Herkunft.',
     media_folder_mapping_required: 'Für den Bilderjob fehlt die Zuordnung eines Medienordners.',
     order_import_settings_required: 'Für den Bestellimport fehlen Standort, Lager, Startstatus oder Systemwährung.',
+    price_currency_required: 'Für den Preisabgleich fehlt die Shopware-Währungs-ID.',
 };
 const catalogueIssueLabels = {
     variation_id_required: 'Varianten-ID fehlt in der Katalogzuordnung.',
@@ -249,6 +251,7 @@ function configuration() {
         transport: fields.get('transport'),
         plentyClientId: Number(fields.get('plentyClientId')),
         catalogueId: fields.get('catalogueId') || null,
+        priceCurrencyId: fields.get('priceCurrencyId') || null,
         channelAssignments: channel.map(row => ({ plentyReferrerId: Number(row.plentyId), shopwareSalesChannelId: row.shopwareId })),
         mappings: typedMappings,
         productOverrides: product.map(row => ({ variationId: Number(row.plentyId), shopwareId: row.shopwareId })),
@@ -273,6 +276,7 @@ function showReport(report, message, saved = false) {
     catalogueRevision = saved && report.configuration?.catalogueId ? report.revision : null;
     catalogueStatus.textContent = '';
     cataloguePanel.hidden = catalogueRevision === null;
+    priceStockButton.hidden = !report.configuration?.jobs?.prices && !report.configuration?.jobs?.stocks;
     catalogueResults.hidden = true;
     runConnection = saved ? report.configuration?.connectionKey ?? null : null;
     runsStatus.textContent = '';
@@ -334,7 +338,7 @@ async function openDraft(revision) {
     try {
         const report = await api('/setup/drafts/' + encodeURIComponent(revision));
         const config = report.configuration;
-        for (const key of ['label', 'connectionKey', 'shopwareUrl', 'transport', 'plentyClientId', 'catalogueId']) {
+        for (const key of ['label', 'connectionKey', 'shopwareUrl', 'transport', 'plentyClientId', 'catalogueId', 'priceCurrencyId']) {
             form.elements.namedItem(key).value = config[key] ?? '';
         }
         showTransportOptions();
@@ -413,14 +417,16 @@ form.addEventListener('submit', async event => {
     }
 });
 
-catalogueButton.addEventListener('click', async () => {
+async function checkCatalogue(job) {
     const revision = catalogueRevision;
     if (!revision) return;
     catalogueButton.disabled = true;
+    priceStockButton.disabled = true;
     catalogueResults.hidden = true;
     catalogueStatus.textContent = 'Katalog wird geprüft …';
     try {
-        const report = await api('/setup/drafts/' + encodeURIComponent(revision) + '/catalogue-preview');
+        const path = '/setup/drafts/' + encodeURIComponent(revision) + '/catalogue-preview';
+        const report = await api(path + (job === 'price-stock' ? '?job=price-stock' : ''));
         if (revision !== catalogueRevision) return;
         const entries = [...report.entries].sort((a, b) => Number(a.issues.length === 0) - Number(b.issues.length === 0));
         catalogueRows.replaceChildren();
@@ -447,8 +453,12 @@ catalogueButton.addEventListener('click', async () => {
         if (revision === catalogueRevision) catalogueStatus.textContent = error.message;
     } finally {
         catalogueButton.disabled = false;
+        priceStockButton.disabled = false;
     }
-});
+}
+
+catalogueButton.addEventListener('click', () => checkCatalogue('catalogue'));
+priceStockButton.addEventListener('click', () => checkCatalogue('price-stock'));
 
 runsButton.addEventListener('click', async () => {
     const connection = runConnection;
@@ -463,8 +473,10 @@ runsButton.addEventListener('click', async () => {
         for (const entry of report.entries) {
             const row = runsRows.insertRow();
             row.insertCell().textContent = runDate.format(entry.startedAt * 1000);
+            row.insertCell().textContent = entry.job === 'price-stock' ? 'Preise und Bestände' : 'Katalog';
             row.insertCell().textContent = runLabels[entry.status] ?? 'Unbekannt';
-            row.insertCell().textContent = entry.counts.confirmed + ' von ' + entry.counts.scanned;
+            row.insertCell().textContent = entry.counts.confirmed + ' von ' + entry.counts.scanned
+                + (entry.counts.unchanged ? ' · ' + entry.counts.unchanged + ' unverändert' : '');
             row.insertCell().textContent = entry.counts.imagesConfirmed;
             row.insertCell().textContent = entry.counts.imagesWaiting;
         }

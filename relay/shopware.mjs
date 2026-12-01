@@ -44,6 +44,37 @@ function entityFields(response) {
     return response?.data?.attributes ?? response?.data ?? null;
 }
 
+function priceAmounts(row) {
+    const { net, gross, linked } = row;
+    if (![net, gross].every(value => typeof value === 'number' && Number.isFinite(value) && value >= 0)
+        || typeof linked !== 'boolean') throw new Error('invalid_product_price');
+    return { net, gross, linked };
+}
+
+function priceRow(row) {
+    if (!shopwareId.test(row?.currencyId ?? '')) throw new Error('invalid_product_price_currency');
+    return {
+        currencyId: row.currencyId, ...priceAmounts(row),
+        ...(row.listPrice ? { listPrice: priceAmounts(row.listPrice) } : {}),
+        ...(row.regulationPrice ? { regulationPrice: priceAmounts(row.regulationPrice) } : {}),
+    };
+}
+
+function mergePrice(current, desired) {
+    const row = priceRow(desired);
+    const existing = current.map(priceRow);
+    const existingRow = existing.find(price => price.currencyId === row.currencyId);
+    if (existingRow) {
+        return existing.map(price => price.currencyId === row.currencyId ? { ...price, ...row } : price);
+    }
+    return [...existing, row];
+}
+
+function pricesMatch(current, desired) {
+    return Array.isArray(current) && current.some(price => price.currencyId === desired.currencyId
+        && price.gross === desired.gross && price.net === desired.net && price.linked === desired.linked);
+}
+
 export class ShopwareAdmin {
     #origin;
     #accessToken;
@@ -175,7 +206,7 @@ export class ShopwareAdmin {
             data: {
                 limit: 2,
                 filter: [{ type: 'equals', field: 'productNumber', value: payload.productNumber }],
-                includes: { product: ['id', 'productNumber'] },
+                includes: { product: ['id', 'productNumber', 'price'] },
             },
         });
         const found = matches?.data ?? [];
@@ -184,6 +215,11 @@ export class ShopwareAdmin {
         }
         if (existingOnly && !found.some(product => product.id === payload.id)) {
             throw new Error('mapped_product_number_mismatch');
+        }
+        const existing = found.find(product => product.id === payload.id);
+        const currentPrices = (existing?.attributes ?? existing)?.price;
+        if (Array.isArray(currentPrices) && payload.price?.length === 1) {
+            payload = { ...payload, price: mergePrice(currentPrices, payload.price[0]) };
         }
 
         if (payload.parentId) {
@@ -201,6 +237,41 @@ export class ShopwareAdmin {
             throw new Error('product_write_not_confirmed');
         }
         return { id: payload.id, productNumber: payload.productNumber };
+    }
+
+    async updatePriceStock({ id, productNumber, stock, price }) {
+        if (!shopwareId.test(id ?? '') || typeof productNumber !== 'string'
+            || productNumber.length < 1 || productNumber.length > 64
+            || (stock === undefined && price === undefined)
+            || (stock !== undefined && (!Number.isSafeInteger(stock) || stock < 0 || stock > 2147483647))) {
+            throw new Error('invalid_price_stock_payload');
+        }
+        const desiredPrice = price === undefined ? null : priceRow(price);
+        const path = '/api/product/' + id;
+        const read = async () => {
+            const result = await this.#request(path, { allowNotFound: true });
+            if (!result) throw new Error('price_stock_product_missing');
+            const product = entityFields(result);
+            if (result?.data?.id !== id || product?.productNumber !== productNumber) {
+                throw new Error('price_stock_product_number_mismatch');
+            }
+            return product;
+        };
+        const current = await read();
+        const patch = {};
+        if (stock !== undefined && current.stock !== stock) patch.stock = stock;
+        if (desiredPrice !== null) {
+            if (!Array.isArray(current.price) || current.price.length === 0) throw new Error('price_stock_price_inherited');
+            if (!pricesMatch(current.price, desiredPrice)) patch.price = mergePrice(current.price, desiredPrice);
+        }
+        if (Object.keys(patch).length === 0) return { id, productNumber, changed: false };
+
+        await this.#request(path, { method: 'PATCH', data: patch });
+        const saved = await read();
+        if ((stock !== undefined && saved.stock !== stock) || (desiredPrice !== null && !pricesMatch(saved.price, desiredPrice))) {
+            throw new Error('price_stock_write_not_confirmed');
+        }
+        return { id, productNumber, changed: true };
     }
 
     async #confirmVariantOptions(parentId, options, allowChanges) {

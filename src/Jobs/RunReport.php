@@ -12,6 +12,10 @@ final class RunReport
 
     public static function normalize(array $input): array
     {
+        $job = $input['job'] ?? 'catalogue';
+        if (!in_array($job, ['catalogue', 'price-stock'], true)) {
+            throw new InvalidArgumentException('run_job_invalid');
+        }
         $runKey = $input['runKey'] ?? null;
         if (!is_string($runKey) || preg_match('/\A[0-9a-f]{32}\z/', $runKey) !== 1) {
             throw new InvalidArgumentException('run_key_invalid');
@@ -42,6 +46,14 @@ final class RunReport
         if ($skipped > 0) {
             $counts['skipped'] = $skipped;
         }
+        if ($job === 'price-stock') {
+            $unchanged = $inputCounts['unchanged'] ?? null;
+            if (!is_int($unchanged) || $unchanged < 0 || $unchanged > $counts['confirmed']
+                || $counts['imagesWaiting'] !== 0 || $counts['imagesConfirmed'] !== 0 || $counts['imagesFailed'] !== 0) {
+                throw new InvalidArgumentException('run_count_inconsistent');
+            }
+            $counts['unchanged'] = $unchanged;
+        }
         $failed = $counts['scanned'] - $counts['valid'] - $skipped + $counts['failed'] + $counts['imagesFailed'];
         $successful = $counts['confirmed'] + $counts['imagesConfirmed'];
         $interruption = $input['interruption'] ?? null;
@@ -67,6 +79,9 @@ final class RunReport
         ];
         if ($interruption !== null) {
             $report['interruption'] = $interruption;
+        }
+        if ($job === 'price-stock') {
+            $report['job'] = $job;
         }
 
         return $report;

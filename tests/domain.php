@@ -141,6 +141,20 @@ $excludedPlan = ProductPreview::batch([$variant, $child], $taxes, $currency, '1:
 same(1, $excludedPlan['skippedCount'], 'A manually excluded product is counted separately');
 same([], $excludedPlan['products'], 'An excluded parent and its dependent variant are withheld');
 same(['parent_export_excluded'], $excludedPlan['entries'][1]['issues'], 'Explain the missing parent to the operator');
+$stockOnly = ProductPreview::batch([['variationId' => '90', 'productNumber' => 'WW-90', 'stock' => '-2']],
+    [], null, '1:demo', [], ['stocks' => true, 'prices' => false]);
+same([['id' => $firstProduct['id'], 'productNumber' => 'WW-90', 'stock' => 0]], $stockOnly['products'],
+    'A stock-only job sends sellable stock without requiring price, name or tax');
+$priceOnlyRow = ['variationId' => '90', 'productNumber' => 'WW-90', 'priceGross' => '11.50', 'priceNet' => '9.66'];
+$priceOnly = ProductPreview::batch([$priceOnlyRow], [], $currency, '1:demo', [90 => $overrideId],
+    ['stocks' => false, 'prices' => true]);
+same([['id' => $overrideId, 'productNumber' => 'WW-90', 'price' => [
+    'currencyId' => $currency, 'gross' => 11.5, 'net' => 9.66, 'linked' => false,
+]]], $priceOnly['products'], 'Prices use the same explicit product IDs without modifying stock or catalogue data');
+$priceDraft = $draft;
+$priceDraft['jobs']['prices'] = true;
+same(true, in_array('price_currency_required', SetupConfiguration::warnings(SetupConfiguration::normalize($priceDraft)), true),
+    'The price job requires a declared Shopware currency');
 
 $run = ['runKey' => str_repeat('c', 32), 'startedAt' => 100, 'finishedAt' => 101,
     'counts' => ['scanned' => 2, 'valid' => 1, 'confirmed' => 1, 'failed' => 0,
@@ -150,6 +164,11 @@ same($run['runKey'], RunReport::normalize($run)['runKey'], 'The external run key
 $complete = $run;
 $complete['counts']['scanned'] = 1;
 same('completed', RunReport::normalize($complete)['status'], 'All products and images confirmed');
+$priceRun = $complete + ['job' => 'price-stock'];
+$priceRun['counts']['imagesConfirmed'] = 0;
+$priceRun['counts']['unchanged'] = 1;
+same('price-stock', RunReport::normalize($priceRun)['job'], 'Distinguish price and stock runs from full catalogue runs');
+same(1, RunReport::normalize($priceRun)['counts']['unchanged'], 'Count confirmed products that did not require a write');
 $incomplete = $complete;
 $incomplete['counts']['confirmed'] = 0;
 rejected(fn () => RunReport::normalize($incomplete), 'run_count_inconsistent');
