@@ -15,6 +15,52 @@
     }
   ],
   "paths": {
+    "/setup/drafts/{revision}/runs": {
+      "post": {
+        "operationId": "saveRunReport",
+        "summary": "Record a completed relay run",
+        "parameters": [{ "name": "revision", "in": "path", "required": true, "schema": { "type": "string", "pattern": "^[a-f0-9]{64}$" } }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RunReport" } } }
+        },
+        "responses": {
+          "200": { "description": "The saved run report", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StoredRunReport" } } } },
+          "403": { "description": "Administrator required" },
+          "404": { "description": "Draft revision not found" },
+          "422": { "description": "Invalid timing or counters" }
+        }
+      }
+    },
+    "/connections/{connectionKey}/runs": {
+      "get": {
+        "operationId": "listRuns",
+        "summary": "List completed relay runs for a connection, newest first",
+        "parameters": [
+          { "name": "connectionKey", "in": "path", "required": true, "schema": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$" } },
+          { "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 10000, "default": 1 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "The requested page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "page": { "type": "integer" },
+                    "entries": { "type": "array", "maxItems": 25, "items": { "$ref": "#/components/schemas/StoredRunReport" } }
+                  },
+                  "required": ["page", "entries"]
+                }
+              }
+            }
+          },
+          "403": { "description": "Administrator required" },
+          "422": { "description": "Invalid page" }
+        }
+      }
+    },
     "/health": {
       "get": {
         "operationId": "health",
@@ -364,6 +410,35 @@
       }
     },
     "schemas": {
+      "RunReport": {
+        "type": "object",
+        "properties": {
+          "runKey": { "type": "string", "pattern": "^[a-f0-9]{32}$" },
+          "startedAt": { "type": "integer", "minimum": 1, "description": "Unix timestamp in seconds" },
+          "finishedAt": { "type": "integer", "minimum": 1, "description": "Unix timestamp in seconds" },
+          "counts": {
+            "type": "object",
+            "additionalProperties": { "type": "integer", "minimum": 0, "maximum": 50000 },
+            "required": ["scanned", "valid", "confirmed", "failed", "imagesWaiting", "imagesConfirmed", "imagesFailed"]
+          }
+        },
+        "required": ["runKey", "startedAt", "finishedAt", "counts"]
+      },
+      "StoredRunReport": {
+        "allOf": [
+          { "$ref": "#/components/schemas/RunReport" },
+          {
+            "type": "object",
+            "properties": {
+              "runId": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+              "revision": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+              "connectionKey": { "type": "string" },
+              "status": { "enum": ["completed", "no_work", "partial", "failed"] }
+            },
+            "required": ["runId", "revision", "connectionKey", "status"]
+          }
+        ]
+      },
       "SetupConfiguration": {
         "type": "object",
         "properties": {

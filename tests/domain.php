@@ -3,12 +3,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use WebwikingerShopware\Media\ImageWork;
+use WebwikingerShopware\Jobs\RunReport;
 use WebwikingerShopware\Setup\SetupConfiguration;
 use WebwikingerShopware\Catalogue\ProductPreview;
 
 require __DIR__ . '/../src/Setup/SetupConfiguration.php';
 require __DIR__ . '/../src/Media/ImageWork.php';
 require __DIR__ . '/../src/Catalogue/ProductPreview.php';
+require __DIR__ . '/../src/Jobs/RunReport.php';
 
 function same($expected, $actual, string $test): void
 {
@@ -113,5 +115,19 @@ $reorderedPlan = ProductPreview::batch([$child, $variant], $taxes, $currency, '1
 same($firstProduct['id'], $reorderedPlan['products'][0]['id'], 'Prepare the main product before its variants');
 same($childProduct['options'][0]['id'], $reorderedPlan['products'][0]['configuratorSettings'][0]['optionId'],
     'Prepare the main product with its child option');
+
+$run = ['runKey' => str_repeat('c', 32), 'startedAt' => 100, 'finishedAt' => 101,
+    'counts' => ['scanned' => 2, 'valid' => 1, 'confirmed' => 1, 'failed' => 0,
+        'imagesWaiting' => 0, 'imagesConfirmed' => 1, 'imagesFailed' => 0]];
+same('partial', RunReport::normalize($run)['status'], 'A rejected row remains visible in a partial run');
+$complete = $run;
+$complete['counts']['scanned'] = 1;
+same('completed', RunReport::normalize($complete)['status'], 'All products and images confirmed');
+$incomplete = $complete;
+$incomplete['counts']['confirmed'] = 0;
+rejected(fn () => RunReport::normalize($incomplete), 'run_count_inconsistent');
+$empty = $complete;
+$empty['counts'] = array_fill_keys(array_keys($complete['counts']), 0);
+same('no_work', RunReport::normalize($empty)['status'], 'An empty catalogue is visible in the run history');
 
 echo "Setup, catalogue and image domain tests passed.\n";

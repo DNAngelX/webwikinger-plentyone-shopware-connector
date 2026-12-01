@@ -13,6 +13,8 @@ use Plenty\Plugin\Http\Response;
 use Throwable;
 use WebwikingerShopware\Catalogue\CatalogueService;
 use WebwikingerShopware\Catalogue\ProductTemplate;
+use WebwikingerShopware\Jobs\RunReport;
+use WebwikingerShopware\Jobs\RunRepository;
 use WebwikingerShopware\Setup\Administrator;
 use WebwikingerShopware\Setup\DraftRepository;
 use WebwikingerShopware\Setup\SetupConfiguration;
@@ -38,7 +40,8 @@ class SetupController extends Controller
         return $response->json([
             'plugin' => 'WebwikingerShopware',
             'api' => 'v1',
-            'operations' => ['setup.preview', 'setup.draft.list', 'setup.draft.get', 'setup.draft.save', 'catalogue.template', 'catalogue.preview'],
+            'operations' => ['setup.preview', 'setup.draft.list', 'setup.draft.get', 'setup.draft.save',
+                'catalogue.template', 'catalogue.preview', 'run.report', 'run.list'],
         ]);
     }
 
@@ -63,7 +66,7 @@ class SetupController extends Controller
         }
 
         try {
-            $configuration = $this->configurationFromBody($request);
+            $configuration = SetupConfiguration::normalize($this->jsonBody($request));
         } catch (InvalidArgumentException $exception) {
             return $response->json(['error' => 'invalid_configuration', 'field' => $exception->getMessage()], 422);
         }
@@ -78,7 +81,7 @@ class SetupController extends Controller
         }
 
         try {
-            $configuration = $this->configurationFromBody($request);
+            $configuration = SetupConfiguration::normalize($this->jsonBody($request));
         } catch (InvalidArgumentException $exception) {
             return $response->json(['error' => 'invalid_configuration', 'field' => $exception->getMessage()], 422);
         }
@@ -149,6 +152,37 @@ class SetupController extends Controller
         }
     }
 
+    public function saveRun(string $revision, Request $request, Response $response, RunRepository $runs)
+    {
+        if (!$this->administrator->allows($request)) {
+            return $this->forbidden($response);
+        }
+        $draft = $this->drafts->get($revision);
+        if ($draft === null) {
+            return $response->json(['error' => 'draft_not_found'], 404);
+        }
+        try {
+            $report = RunReport::normalize($this->jsonBody($request));
+        } catch (InvalidArgumentException $exception) {
+            return $response->json(['error' => $exception->getMessage()], 422);
+        }
+
+        return $response->json($runs->save($draft, $report));
+    }
+
+    public function listRuns(string $connectionKey, Request $request, Response $response, RunRepository $runs)
+    {
+        if (!$this->administrator->allows($request)) {
+            return $this->forbidden($response);
+        }
+        $page = filter_var($request->get('page', 1), FILTER_VALIDATE_INT);
+        if ($page === false || $page < 1 || $page > 10000) {
+            return $response->json(['error' => 'invalid_query'], 422);
+        }
+
+        return $response->json(['page' => $page, 'entries' => $runs->list($connectionKey, $page)]);
+    }
+
     private function report(array $configuration): array
     {
         return [
@@ -159,7 +193,7 @@ class SetupController extends Controller
         ];
     }
 
-    private function configurationFromBody(Request $request): array
+    private function jsonBody(Request $request): array
     {
         $body = $request->getContent();
         $configuration = json_decode($body, true);
@@ -167,7 +201,7 @@ class SetupController extends Controller
             throw new InvalidArgumentException('invalid_json_body');
         }
 
-        return SetupConfiguration::normalize($configuration);
+        return $configuration;
     }
 
     private function forbidden(Response $response)

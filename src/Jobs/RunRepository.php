@@ -1,0 +1,62 @@
+<?php
+
+// SPDX-License-Identifier: GPL-3.0-only
+
+namespace WebwikingerShopware\Jobs;
+
+use Plenty\Modules\Plugin\DataBase\Contracts\DataBase;
+use RuntimeException;
+use WebwikingerShopware\Models\SetupDraft;
+use WebwikingerShopware\Models\SyncRun;
+
+class RunRepository
+{
+    private DataBase $database;
+
+    public function __construct(DataBase $database)
+    {
+        $this->database = $database;
+    }
+
+    public function save(SetupDraft $draft, array $report): array
+    {
+        $runId = hash('sha256', $draft->revision . ':' . json_encode($report, JSON_THROW_ON_ERROR));
+        $rows = $this->database->query(SyncRun::class)->where('runId', '=', $runId)->get();
+        $found = $rows[0] ?? null;
+        if ($found instanceof SyncRun) {
+            return $this->entry($found);
+        }
+        $run = pluginApp(SyncRun::class);
+        $run->runId = $runId;
+        $run->connectionKey = $draft->connectionKey;
+        $run->revision = $draft->revision;
+        $run->finishedAt = $report['finishedAt'];
+        $run->report = $report;
+        $saved = $this->database->save($run);
+        if (!$saved instanceof SyncRun) {
+            throw new RuntimeException('Run report save unsuccessful');
+        }
+
+        return $this->entry($saved);
+    }
+
+    public function list(string $connectionKey, int $page): array
+    {
+        $rows = $this->database->query(SyncRun::class)
+            ->where('connectionKey', '=', $connectionKey)->orderBy('finishedAt', 'desc')->orderBy('runId', 'asc')
+            ->forPage($page, 25)->get();
+        $entries = [];
+        foreach ($rows as $row) {
+            if ($row instanceof SyncRun) {
+                $entries[] = $this->entry($row);
+            }
+        }
+
+        return $entries;
+    }
+
+    private function entry(SyncRun $run): array
+    {
+        return ['runId' => $run->runId, 'connectionKey' => $run->connectionKey, 'revision' => $run->revision] + $run->report;
+    }
+}

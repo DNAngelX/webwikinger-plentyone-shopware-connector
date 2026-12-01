@@ -36,6 +36,8 @@ and verifies the deployed manifest version after the build.
 | `GET /setup/drafts` | Paginated draft list, optionally filtered by connection key |
 | `GET /setup/drafts/{revision}` | Retrieve the full configuration for one revision |
 | `GET /setup/drafts/{revision}/catalogue-preview` | Check the first 25 products of the linked catalogue |
+| `POST /setup/drafts/{revision}/runs` | Store an immutable report for a relay run |
+| `GET /connections/{connectionKey}/runs` | Paginated history of finished runs |
 
 Example setup request body:
 
@@ -61,7 +63,7 @@ and migration are still under development.
 Set `PLENTY_CONNECTOR_URL` to the HTTPS origin of the PlentyONE system and
 provide a current OAuth token as `PLENTY_CONNECTOR_TOKEN` through the client's
 secret configuration. The tools cover setup preview, save, get, list and
-catalogue template discovery and preview.
+catalogue template discovery and preview, and completed run history.
 
 ## Development
 
@@ -108,3 +110,8 @@ image job in the draft and set `PLENTY_MEDIA_ORIGINS` to a comma-separated
 list of trusted HTTPS media origins. When `--apply` is also present, the
 relay downloads and attaches each image after confirming the product in
 Shopware. Failed product writes leave those images waiting in the run report.
+
+Use `--apply --record-run` to store the finished run in PlentyONE. The UI
+shows the latest runs for the selected connection and MCP exposes them through
+`sync_list_runs`. Reports distinguish catalogues without matches, completed
+runs, partially completed runs and failed runs.

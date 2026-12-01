@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+import { randomUUID } from 'node:crypto';
 import { ShopwareAdmin } from './shopware.mjs';
 import { collectImagePlans, downloadImage, mediaOrigins } from './plenty-media.mjs';
 
@@ -9,9 +10,10 @@ const [revision, ...options] = process.argv.slice(2);
 const flags = new Set(options);
 const apply = flags.has('--apply');
 const images = flags.has('--images');
+const record = flags.has('--record-run');
 if (!revisionPattern.test(revision ?? '') || flags.size !== options.length
-    || options.some(option => !['--apply', '--images'].includes(option))) {
-    process.stderr.write('Usage: node relay/run-plan.mjs <draft-revision> [--apply] [--images]\n');
+    || (record && !apply) || options.some(option => !['--apply', '--images', '--record-run'].includes(option))) {
+    process.stderr.write('Usage: node relay/run-plan.mjs <draft-revision> [--apply [--record-run]] [--images]\n');
     process.exit(2);
 }
 
@@ -30,9 +32,11 @@ function origin(name, { allowHttp = false } = {}) {
     return url.href.replace(/\/$/, '');
 }
 
-async function plenty(base, token, path) {
+async function plenty(base, token, path, body) {
     const r = await fetch(base + '/rest/' + path, {
-        headers: { Accept: 'application/json', Authorization: 'Bearer ' + token },
+        headers: { Accept: 'application/json', Authorization: 'Bearer ' + token,
+            ...(body ? { 'Content-Type': 'application/json' } : {}) },
+        ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
         redirect: 'error',
         signal: AbortSignal.timeout(20000),
     });
@@ -60,11 +64,16 @@ async function shopwareToken(base) {
 }
 
 try {
+    const startedAt = Math.floor(Date.now() / 1000);
+    const runKey = record ? randomUUID().replaceAll('-', '') : null;
     const plentyBase = origin('PLENTY_CONNECTOR_URL');
     const plentyAccess = required('PLENTY_CONNECTOR_TOKEN');
-    const read = path => plenty(plentyBase, plentyAccess, path);
+    const request = (path, body) => plenty(plentyBase, plentyAccess, path, body);
     const api = 'webwikinger-shopware/v1/';
-    const draft = await read(api + 'setup/drafts/' + revision);
+    if (record && !(await request(api + 'health')).operations.includes('run.report')) {
+        throw new Error('run_reporting_unavailable');
+    }
+    const draft = await request(api + 'setup/drafts/' + revision);
     const allowPrivateHttp = draft.configuration?.transport === 'lanRelay';
     const shopwareBase = origin('SHOPWARE_CONNECTOR_URL', { allowHttp: allowPrivateHttp });
     if (allowPrivateHttp && draft.configuration.shopwareUrl === null) {
@@ -76,7 +85,7 @@ try {
     }
     const currency = required('SHOPWARE_CURRENCY_ID');
     if (!shopwareId.test(currency)) throw new Error('invalid_SHOPWARE_CURRENCY_ID');
-    const preview = await read(api + 'setup/drafts/' + revision + '/catalogue-preview?currencyId=' + currency);
+    const preview = await request(api + 'setup/drafts/' + revision + '/catalogue-preview?currencyId=' + currency);
 
     const summary = { scanned: preview.entries.length, valid: preview.validCount, confirmed: [], failed: [] };
     let origins;
@@ -84,7 +93,7 @@ try {
     if (images) {
         if (!draft.configuration.jobs.images) throw new Error('image_job_disabled');
         origins = mediaOrigins(required('PLENTY_MEDIA_ORIGINS'));
-        plans = await collectImagePlans(preview.products, preview.entries, draft.configuration, read);
+        plans = await collectImagePlans(preview.products, preview.entries, draft.configuration, request);
         summary.images = { waitingForProduct: [...plans.values()].flat().length, confirmed: 0, failed: [] };
     }
     if (apply && preview.products.length > 0) {
@@ -112,7 +121,26 @@ try {
                 }
             }
         }
-        if (summary.failed.length > 0 || summary.images?.failed.length) process.exitCode = 1;
+    }
+    if (apply && (summary.valid < summary.scanned || summary.failed.length > 0 || summary.images?.failed.length)) {
+        process.exitCode = 1;
+    }
+    if (record) {
+        try {
+            const report = await request(api + 'setup/drafts/' + revision + '/runs', {
+                runKey, startedAt, finishedAt: Math.floor(Date.now() / 1000),
+                counts: {
+                    scanned: summary.scanned, valid: summary.valid, confirmed: summary.confirmed.length,
+                    failed: summary.failed.length, imagesWaiting: summary.images?.waitingForProduct ?? 0,
+                    imagesConfirmed: summary.images?.confirmed ?? 0, imagesFailed: summary.images?.failed.length ?? 0,
+                },
+            });
+            if (!revisionPattern.test(report.runId ?? '')) throw new Error('invalid_run_report');
+            summary.runId = report.runId;
+        } catch {
+            summary.reportingFailed = true;
+            process.exitCode = 1;
+        }
     }
     console.log(JSON.stringify({ mode: apply ? 'apply' : 'preview', ...summary }));
 } catch (error) {

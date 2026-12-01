@@ -22,6 +22,11 @@ const catalogueButton = document.getElementById('check-catalogue');
 const catalogueStatus = document.getElementById('catalogue-status');
 const catalogueResults = document.getElementById('catalogue-results');
 const catalogueRows = document.getElementById('catalogue-rows');
+const runsPanel = document.getElementById('runs');
+const runsButton = document.getElementById('load-runs');
+const runsStatus = document.getElementById('runs-status');
+const runsResults = document.getElementById('runs-results');
+const runsRows = document.getElementById('runs-rows');
 const warningLabels = {
     catalogue_required: 'Für den Produktjob fehlt ein Katalog.',
     channel_assignment_required: 'Es fehlt eine Zuordnung von Verkaufskanal und Herkunft.',
@@ -43,8 +48,14 @@ const catalogueErrors = {
     wrong_catalogue_template: 'Der Katalog verwendet eine andere Vorlage als „shopware-products“.',
     catalogue_preview_failed: 'PlentyONE konnte den Katalog nicht auslesen. Prüfe die Filter und Feldzuordnungen im Katalog.',
 };
+const runLabels = {
+    completed: 'Abgeschlossen', no_work: 'Keine Katalogtreffer',
+    partial: 'Teilweise abgeschlossen', failed: 'Fehlgeschlagen',
+};
+const runDate = new Intl.DateTimeFormat('de-DE', { dateStyle: 'short', timeStyle: 'short' });
 let page = 1;
 let catalogueRevision = null;
+let runConnection = null;
 
 function showTransportOptions() {
     const usesRelay = transport.value === 'lanRelay';
@@ -123,6 +134,10 @@ function showReport(report, message, saved = false) {
     catalogueStatus.textContent = '';
     cataloguePanel.hidden = catalogueRevision === null;
     catalogueResults.hidden = true;
+    runConnection = saved ? report.configuration?.connectionKey ?? null : null;
+    runsStatus.textContent = '';
+    runsPanel.hidden = runConnection === null;
+    runsResults.hidden = true;
 }
 
 async function openDraft(revision) {
@@ -220,6 +235,33 @@ catalogueButton.addEventListener('click', async () => {
         if (revision === catalogueRevision) catalogueStatus.textContent = error.message;
     } finally {
         catalogueButton.disabled = false;
+    }
+});
+
+runsButton.addEventListener('click', async () => {
+    const connection = runConnection;
+    if (!connection) return;
+    runsButton.disabled = true;
+    runsResults.hidden = true;
+    runsStatus.textContent = 'Läufe werden geladen …';
+    try {
+        const report = await api('/connections/' + encodeURIComponent(connection) + '/runs');
+        if (connection !== runConnection) return;
+        runsRows.replaceChildren();
+        for (const entry of report.entries) {
+            const row = runsRows.insertRow();
+            row.insertCell().textContent = runDate.format(entry.startedAt * 1000);
+            row.insertCell().textContent = runLabels[entry.status] ?? 'Unbekannt';
+            row.insertCell().textContent = entry.counts.confirmed + ' von ' + entry.counts.scanned;
+            row.insertCell().textContent = entry.counts.imagesConfirmed;
+            row.insertCell().textContent = entry.counts.imagesWaiting;
+        }
+        runsStatus.textContent = report.entries.length ? '' : 'Für diese Verbindung wurde noch kein Lauf gespeichert.';
+        runsResults.hidden = report.entries.length === 0;
+    } catch (error) {
+        if (connection === runConnection) runsStatus.textContent = error.message;
+    } finally {
+        runsButton.disabled = false;
     }
 });
 previous.addEventListener('click', () => loadDrafts(page - 1));

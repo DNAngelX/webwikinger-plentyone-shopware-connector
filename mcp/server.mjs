@@ -101,4 +101,10 @@ server.registerTool("catalogue_preview", {
     annotations: { readOnlyHint: true },
 }, ({ revision }) => call("setup/drafts/" + revision + "/catalogue-preview"));
 
+server.registerTool("sync_list_runs", {
+    description: "List completed connector runs and their confirmed product and image counts.",
+    inputSchema: { connectionKey: key, page: z.number().int().min(1).max(10000).optional() },
+    annotations: { readOnlyHint: true },
+}, ({ connectionKey, page }) => call("connections/" + encodeURIComponent(connectionKey) + "/runs?page=" + (page ?? 1)));
+
 await server.connect(new StdioServerTransport());

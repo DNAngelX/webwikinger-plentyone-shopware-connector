@@ -75,6 +75,19 @@
           </table>
         </div>
       </section>
+      <section id="runs" class="panel runs" aria-labelledby="runs-heading" hidden>
+        <h2 id="runs-heading">Letzte Läufe</h2>
+        <div class="actions">
+          <button type="button" id="load-runs">Läufe laden</button>
+          <p id="runs-status" role="status"></p>
+        </div>
+        <div id="runs-results" class="table-scroll" hidden>
+          <table aria-labelledby="runs-heading">
+            <thead><tr><th scope="col">Start</th><th scope="col">Ergebnis</th><th scope="col">Produkte bestätigt</th><th scope="col">Bilder bestätigt</th><th scope="col">Bilder warten</th></tr></thead>
+            <tbody id="runs-rows"></tbody>
+          </table>
+        </div>
+      </section>
     </div>
   </main>
 </body>
