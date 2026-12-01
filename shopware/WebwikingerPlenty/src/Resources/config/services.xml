@@ -3,6 +3,10 @@
            xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
            xsi:schemaLocation="http://symfony.com/schema/dic/services https://symfony.com/schema/dic/services/services-1.0.xsd">
     <services>
+        <service id="Webwikinger\Plenty\Connection\InstallationController" public="true">
+            <argument type="service" id="Doctrine\DBAL\Connection"/>
+            <tag name="controller.service_arguments"/>
+        </service>
         <service id="Webwikinger\Plenty\Orders\OrderOutbox">
             <argument type="service" id="Doctrine\DBAL\Connection"/>
         </service>
