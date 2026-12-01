@@ -473,11 +473,12 @@ runsButton.addEventListener('click', async () => {
         for (const entry of report.entries) {
             const row = runsRows.insertRow();
             row.insertCell().textContent = runDate.format(entry.startedAt * 1000);
-            row.insertCell().textContent = entry.job === 'price-stock' ? 'Preise und Bestände' : 'Katalog';
+            row.insertCell().textContent = { 'price-stock': 'Preise und Bestände', images: 'Bilder' }[entry.job] ?? 'Katalog';
             row.insertCell().textContent = runLabels[entry.status] ?? 'Unbekannt';
             row.insertCell().textContent = entry.counts.confirmed + ' von ' + entry.counts.scanned
                 + (entry.counts.unchanged ? ' · ' + entry.counts.unchanged + ' unverändert' : '');
-            row.insertCell().textContent = entry.counts.imagesConfirmed;
+            row.insertCell().textContent = String(entry.counts.imagesConfirmed)
+                + (entry.counts.imagesDetached ? ' · ' + entry.counts.imagesDetached + ' entfernt' : '');
             row.insertCell().textContent = entry.counts.imagesWaiting;
         }
         runsStatus.textContent = report.entries.length ? '' : 'Für diese Verbindung wurde noch kein Lauf gespeichert.';

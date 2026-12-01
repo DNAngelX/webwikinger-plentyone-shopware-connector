@@ -1,19 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { closeSync, constants, openSync } from 'node:fs';
-import { isAbsolute } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { relayDatabase } from './relay-database.mjs';
 
 export class OrderJournal {
     #database;
 
     constructor(path) {
-        if (!path || !isAbsolute(path)) throw new Error('absolute_order_journal_path_required');
-        const flags = constants.O_CREAT | constants.O_RDWR | constants.O_NOFOLLOW;
-        closeSync(openSync(path, flags, 0o600));
-        this.#database = new DatabaseSync(path);
+        this.#database = relayDatabase(path, 'absolute_order_journal_path_required');
         this.#database.exec(`
-            PRAGMA busy_timeout = 5000;
             CREATE TABLE IF NOT EXISTS order_import_step (
                 scope TEXT NOT NULL,
                 step TEXT NOT NULL,

@@ -13,7 +13,7 @@ final class RunReport
     public static function normalize(array $input): array
     {
         $job = $input['job'] ?? 'catalogue';
-        if (!in_array($job, ['catalogue', 'price-stock'], true)) {
+        if (!in_array($job, ['catalogue', 'price-stock', 'images'], true)) {
             throw new InvalidArgumentException('run_job_invalid');
         }
         $runKey = $input['runKey'] ?? null;
@@ -46,6 +46,13 @@ final class RunReport
         if ($skipped > 0) {
             $counts['skipped'] = $skipped;
         }
+        $detached = $inputCounts['imagesDetached'] ?? 0;
+        if (!is_int($detached) || $detached < 0 || $detached > 2147483647 || ($job === 'price-stock' && $detached > 0)) {
+            throw new InvalidArgumentException('run_count_invalid');
+        }
+        if ($detached > 0) {
+            $counts['imagesDetached'] = $detached;
+        }
         if ($job === 'price-stock') {
             $unchanged = $inputCounts['unchanged'] ?? null;
             if (!is_int($unchanged) || $unchanged < 0 || $unchanged > $counts['confirmed']
@@ -55,7 +62,7 @@ final class RunReport
             $counts['unchanged'] = $unchanged;
         }
         $failed = $counts['scanned'] - $counts['valid'] - $skipped + $counts['failed'] + $counts['imagesFailed'];
-        $successful = $counts['confirmed'] + $counts['imagesConfirmed'];
+        $successful = $counts['confirmed'] + $counts['imagesConfirmed'] + $detached;
         $interruption = $input['interruption'] ?? null;
         if ($interruption !== null && (!is_string($interruption)
             || preg_match('/\A[a-zA-Z0-9_:.]{1,140}\z/', $interruption) !== 1)) {
@@ -80,7 +87,7 @@ final class RunReport
         if ($interruption !== null) {
             $report['interruption'] = $interruption;
         }
-        if ($job === 'price-stock') {
+        if ($job !== 'catalogue') {
             $report['job'] = $job;
         }
 

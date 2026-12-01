@@ -27,13 +27,18 @@ export function planImages(images, configuration) {
     const selected = new Map();
     for (const image of images) {
         const id = Number(image.id);
-        if (!Number.isSafeInteger(id) || id < 1 || typeof image.url !== 'string' || !Array.isArray(image.availabilities)) continue;
+        if (!Number.isSafeInteger(id) || id < 1 || !Array.isArray(image.availabilities)) {
+            throw new Error('incomplete_plenty_image_metadata');
+        }
         const published = image.availabilities.some(entry => {
             const value = Number(entry.value);
             if (entry.type === 'mandant') return value === -1 || value === configuration.plentyClientId;
             return entry.type === 'marketplace' && (value === -1 || referrers.has(value));
         });
         if (!published) continue;
+        if (typeof image.url !== 'string' || image.url.length === 0 || selected.has(id)) {
+            throw new Error('incomplete_plenty_image_metadata');
+        }
 
         const names = Array.isArray(image.names) ? image.names.find(entry => entry.lang === 'de') : null;
         selected.set(id, {
@@ -45,36 +50,62 @@ export function planImages(images, configuration) {
     return ordered.map((image, position) => ({ ...image, position, cover: position === 0 }));
 }
 
-export async function collectImagePlans(products, entries, configuration, read) {
-    const validEntries = entries.filter(row => !row.excluded && row.issues.length === 0);
-    if (validEntries.length === 0) return new Map();
-    const variationIds = validEntries.map(row => row.variationId);
+const identityIssues = new Set([
+    'variation_id_required', 'product_number_invalid', 'parent_variation_id_invalid',
+    'parent_export_excluded', 'duplicate_catalogue_entry',
+]);
+
+function completeImages(response) {
+    if (Array.isArray(response)) return response;
+    if (!Array.isArray(response?.entries) || response.isLastPage === false
+        || (Number.isInteger(response.totalsCount) && response.totalsCount > response.entries.length)) {
+        throw new Error('incomplete_plenty_image_list');
+    }
+    return response.entries;
+}
+
+function imageError(error) {
+    return error instanceof Error && /^[a-zA-Z0-9_:.]{1,140}$/.test(error.message)
+        ? error.message : 'image_source_unavailable';
+}
+
+export async function collectImagePlans(entries, configuration, read) {
+    const candidates = entries.filter(row => !row.excluded && !row.issues.some(issue => identityIssues.has(issue))
+        && Number.isSafeInteger(row.variationId) && row.variationId >= 1
+        && /^[a-f0-9]{32}$/.test(row.shopwareProductId ?? ''));
+    if (candidates.length === 0) return new Map();
+    const variationIds = candidates.map(row => row.variationId);
     const items = new Map();
     for (let index = 0; index < variationIds.length; index += 25) {
         const ids = variationIds.slice(index, index + 25);
         const listing = await read('pim/variations?' + new URLSearchParams({ ids: ids.join(','), with: 'base', itemsPerPage: '25' }));
         for (const row of listing.entries) items.set(Number(row.id), Number(row.base?.itemId));
     }
-    const productVariations = new Map(validEntries.map(row => [row.productNumber, row.variationId]));
     const plans = new Map();
     const itemsWithImages = new Map();
 
-    for (const product of products) {
-        const variationId = productVariations.get(product.productNumber);
-        const itemId = items.get(variationId);
-        if (!Number.isSafeInteger(itemId) || itemId < 1) throw new Error('variation_image_source_missing');
-        const itemPath = 'items/' + itemId;
-        const linked = await read(itemPath + '/variations/' + variationId + '/images');
-        let images = Array.isArray(linked) ? linked : linked.entries ?? [];
-        if (images.length === 0 && product.parentId === null) {
-            if (!itemsWithImages.has(itemId)) {
-                const item = await read(itemPath + '/images');
-                itemsWithImages.set(itemId, Array.isArray(item) ? item : item.entries ?? []);
+    for (const entry of candidates) {
+        const { variationId, shopwareProductId: id, productNumber, parentVariationId } = entry;
+        const target = { id, productNumber, variationId };
+        try {
+            const itemId = items.get(variationId);
+            if (!Number.isSafeInteger(itemId) || itemId < 1) throw new Error('variation_image_source_missing');
+            const itemPath = 'items/' + itemId;
+            let images = completeImages(await read(itemPath + '/variations/' + variationId + '/images'));
+            if (images.length === 0 && parentVariationId === null) {
+                if (!itemsWithImages.has(itemId)) {
+                    itemsWithImages.set(itemId, completeImages(await read(itemPath + '/images')));
+                }
+                const itemImages = itemsWithImages.get(itemId);
+                if (itemImages.some(image => (image.hasVariationLink ?? image.hasLinkedVariations) == null)) {
+                    throw new Error('incomplete_plenty_image_metadata');
+                }
+                images = itemImages.filter(image => Number(image.hasVariationLink ?? image.hasLinkedVariations) === 0);
             }
-            images = itemsWithImages.get(itemId).filter(image =>
-                Number(image.hasVariationLink ?? image.hasLinkedVariations) === 0);
+            plans.set(id, { ...target, images: planImages(images, configuration) });
+        } catch (error) {
+            plans.set(id, { ...target, sourceError: imageError(error) });
         }
-        plans.set(product.id, planImages(images, configuration));
     }
     return plans;
 }

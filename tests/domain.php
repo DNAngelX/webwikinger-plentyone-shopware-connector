@@ -164,6 +164,10 @@ same($run['runKey'], RunReport::normalize($run)['runKey'], 'The external run key
 $complete = $run;
 $complete['counts']['scanned'] = 1;
 same('completed', RunReport::normalize($complete)['status'], 'All products and images confirmed');
+$imagesRun = $complete + ['job' => 'images'];
+$imagesRun['counts']['imagesDetached'] = 1;
+same('images', RunReport::normalize($imagesRun)['job'], 'Distinguish a stand-alone image run from the catalogue');
+same(1, RunReport::normalize($imagesRun)['counts']['imagesDetached'], 'Report detached image assignments');
 $priceRun = $complete + ['job' => 'price-stock'];
 $priceRun['counts']['imagesConfirmed'] = 0;
 $priceRun['counts']['unchanged'] = 1;

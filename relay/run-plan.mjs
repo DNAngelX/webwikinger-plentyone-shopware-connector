@@ -2,7 +2,8 @@
 
 import { createHash, randomUUID } from 'node:crypto';
 import { ShopwareAdmin, shopwareOrigin, shopwareAccessToken } from './shopware.mjs';
-import { collectImagePlans, downloadImage, mediaOrigins } from './plenty-media.mjs';
+import { collectImagePlans, mediaOrigins } from './plenty-media.mjs';
+import { imageFailure, imageScope, syncImages } from './image-sync.mjs';
 
 const revisionPattern = /^[a-f0-9]{64}$/;
 const shopwareId = /^[a-f0-9]{32}$/;
@@ -11,17 +12,19 @@ const flags = new Set(options);
 const pages = options.filter(option => option.startsWith('--page='));
 const page = pages.length === 1 ? Number(pages[0].slice(7)) : null;
 const apply = flags.has('--apply');
-const images = flags.has('--images');
+const imagesOnly = flags.has('--images-only');
+const images = flags.has('--images') || imagesOnly;
 const priceStock = flags.has('--price-stock');
 const record = flags.has('--record-run');
 const requireActive = flags.has('--require-active');
 if (!revisionPattern.test(revision ?? '') || flags.size !== options.length
     || ((record || requireActive) && !apply)
     || (priceStock && images)
+    || (imagesOnly && flags.has('--images'))
     || pages.length > 1 || (page !== null && (!/^[1-9][0-9]{0,4}$/.test(pages[0].slice(7)) || page > 10000))
     || options.some(option => !option.startsWith('--page=')
-        && !['--apply', '--images', '--price-stock', '--record-run', '--require-active'].includes(option))) {
-    process.stderr.write('Usage: node relay/run-plan.mjs <draft-revision> [--apply [--record-run] [--require-active]] [--images | --price-stock] [--page=N]\n');
+        && !['--apply', '--images', '--images-only', '--price-stock', '--record-run', '--require-active'].includes(option))) {
+    process.stderr.write('Usage: node relay/run-plan.mjs <draft-revision> [--apply [--record-run] [--require-active]] [--images | --images-only | --price-stock] [--page=N]\n');
     process.exit(2);
 }
 
@@ -51,6 +54,7 @@ async function plenty(base, token, path, body) {
     return r.json();
 }
 
+let imageJournal;
 try {
     const startedAt = Math.floor(Date.now() / 1000);
     const runKey = record ? randomUUID().replaceAll('-', '') : null;
@@ -63,14 +67,20 @@ try {
     }
     const draft = await request(api + 'setup/drafts/' + revision);
     const jobs = draft.configuration?.jobs;
-    if (draft.revision !== revision || (apply && !priceStock && jobs?.products !== true)) {
+    if (draft.revision !== revision || (apply && !priceStock && !imagesOnly && jobs?.products !== true)) {
         throw new Error('product_job_not_configured');
     }
     if (priceStock && !jobs?.prices && !jobs?.stocks) throw new Error('price_stock_job_disabled');
-    if (requireActive) {
-        const state = await request(api + 'connections/' + encodeURIComponent(draft.configuration.connectionKey) + '/state');
-        if (state.status !== 'active' || state.revision !== revision) throw new Error('connection_revision_not_active');
-    }
+    const journalPath = apply && images ? process.env.PLENTY_IMAGE_JOURNAL : null;
+    if (apply && imagesOnly && !journalPath) throw new Error('missing_PLENTY_IMAGE_JOURNAL');
+    const guard = requireActive || Boolean(journalPath);
+    const beforeWrite = async () => {
+        if (guard) {
+            const state = await request(api + 'connections/' + encodeURIComponent(draft.configuration.connectionKey) + '/state');
+            if (state.status !== 'active' || state.revision !== revision) throw new Error('connection_revision_not_active');
+        }
+    };
+    await beforeWrite();
     const allowPrivateHttp = draft.configuration?.transport === 'lanRelay';
     const shopwareBase = shopwareOrigin(required('SHOPWARE_CONNECTOR_URL'), { allowPrivateHttp });
     if (allowPrivateHttp && draft.configuration.shopwareUrl === null) {
@@ -81,7 +91,7 @@ try {
         throw new Error('unexpected_shopware_target');
     }
     const query = new URLSearchParams();
-    if (!priceStock) {
+    if (!priceStock && !imagesOnly) {
         const currency = required('SHOPWARE_CURRENCY_ID');
         if (!shopwareId.test(currency)) throw new Error('invalid_SHOPWARE_CURRENCY_ID');
         query.set('currencyId', currency);
@@ -119,51 +129,85 @@ try {
             .digest('hex');
     }
     let origins;
-    let plans;
+    let plans = new Map();
     let mediaFolderId;
     if (images) {
         if (!draft.configuration.jobs.images) throw new Error('image_job_disabled');
         mediaFolderId = draft.configuration.mappings.mediaFolder.find(item => item.plentyId === 'default')?.shopwareId;
         if (mediaFolderId !== undefined && !shopwareId.test(mediaFolderId)) throw new Error('media_folder_id_invalid');
         origins = mediaOrigins(required('PLENTY_MEDIA_ORIGINS'));
-        plans = await collectImagePlans(preview.products, preview.entries, draft.configuration, request);
-        summary.images = { waitingForProduct: [...plans.values()].flat().length, confirmed: 0, failed: [] };
+        plans = await collectImagePlans(preview.entries, draft.configuration, request);
+        summary.images = {
+            waitingForProduct: [...plans.values()].reduce((total, plan) => total + (plan.images?.length ?? 0), 0),
+            confirmed: 0, detached: 0, failed: [],
+        };
+        if (imagesOnly) {
+            summary.valid = plans.size;
+            summary.job = 'images';
+        }
+        if (journalPath) {
+            const { ImageJournal } = await import('./image-journal.mjs');
+            imageJournal = new ImageJournal(journalPath);
+        }
     }
-    if (apply && preview.products.length > 0) {
+    if (apply && (preview.products.length > 0 || plans.size > 0)) {
         const connection = { allowPrivateHttp };
-        const token = await shopwareAccessToken(shopwareBase, process.env, connection);
-        const shopware = new ShopwareAdmin(shopwareBase, token, connection);
         const mappedIds = new Set([...overrides.values()].filter(Boolean));
-        for (const product of preview.products) {
-            try {
+        const products = new Map(preview.products.map(product => [product.id, product]));
+        const targets = new Set([...products.keys(), ...plans.keys()]);
+        let shopwarePromise;
+        const shopwareClient = () => shopwarePromise ??= shopwareAccessToken(shopwareBase, process.env, connection)
+            .then(token => new ShopwareAdmin(shopwareBase, token, connection));
+        for (const id of targets) {
+            const product = products.get(id);
+            const plan = plans.get(id);
+            const productNumber = product?.productNumber ?? plan.productNumber;
+            const writeProduct = imagesOnly ? Boolean(plan) : Boolean(product);
+            let confirmed = false;
+            const sync = async progress => {
+                if (progress && plan.images) progress.observe(plan.images);
+                if (plan?.sourceError) summary.images.failed.push({ productNumber, code: plan.sourceError });
+                if (!writeProduct) return;
+                const shopware = await shopwareClient();
+                if (journalPath) await beforeWrite();
                 if (priceStock) {
                     if (Object.hasOwn(product, 'price') !== jobs.prices || Object.hasOwn(product, 'stock') !== jobs.stocks
                         || (jobs.prices && product.price?.currencyId !== draft.configuration.priceCurrencyId)) {
                         throw new Error('unexpected_price_stock_fields');
                     }
                     summary.confirmed.push(await shopware.updatePriceStock(product));
+                } else if (imagesOnly) {
+                    await shopware.confirmImageProduct(id, productNumber);
+                    summary.confirmed.push({ id, productNumber });
                 } else {
                     summary.confirmed.push(await shopware.upsertProduct(product, {
                         existingOnly: mappedIds.has(product.id), changeParentOptions: !mappedIds.has(product.parentId),
                     }));
                 }
+                confirmed = true;
+                if (!plan?.images) return;
+                progress?.productConfirmed();
+                summary.images.waitingForProduct -= plan.images.length;
+                const result = await syncImages({ plan, progress, shopware, origins, mediaFolderId, beforeWrite });
+                summary.images.confirmed += result.confirmed;
+                summary.images.detached += result.detached;
+                summary.images.failed.push(...result.failed);
+            };
+            try {
+                if (imageJournal && plan?.images) {
+                    await imageJournal.withProduct(imageScope(plentyBase, shopwareBase, draft.configuration.connectionKey, plan), sync);
+                } else {
+                    await sync();
+                }
             } catch (error) {
-                const code = error instanceof Error && /^[a-zA-Z0-9_:.]{1,140}$/.test(error.message)
-                    ? error.message : 'shopware_request_failed';
-                summary.failed.push({ productNumber: product.productNumber, code });
-                continue;
-            }
-            for (const image of plans?.get(product.id) ?? []) {
-                summary.images.waitingForProduct--;
-                try {
-                    const file = await downloadImage(image.source, origins);
-                    await shopware.attachImage({ ...file, productId: product.id, sourceKey: String(image.id),
-                        position: image.position, cover: image.cover, title: image.title, alt: image.alt, mediaFolderId });
-                    summary.images.confirmed++;
-                } catch (error) {
-                    const code = error instanceof Error && /^[a-zA-Z0-9_:.]{1,140}$/.test(error.message)
-                        ? error.message : 'image_transfer_failed';
-                    summary.images.failed.push({ productNumber: product.productNumber, imageId: image.id, code });
+                const failure = { productNumber, code: imageFailure(error) };
+                if (imagesOnly && failure.code === 'image_product_missing') {
+                    summary.valid--;
+                    summary.skipped++;
+                } else if (writeProduct && !confirmed) {
+                    summary.failed.push(failure);
+                } else if (plan) {
+                    summary.images.failed.push(failure);
                 }
             }
         }
@@ -179,15 +223,16 @@ try {
         try {
             const report = await request(api + 'setup/drafts/' + revision + '/runs', {
                 runKey, startedAt, finishedAt: Math.floor(Date.now() / 1000),
-                ...(priceStock ? { job: 'price-stock' } : {}),
+                ...(summary.job ? { job: summary.job } : {}),
                 counts: {
                     scanned: summary.scanned, valid: summary.valid, skipped: summary.skipped, confirmed: summary.confirmed.length,
                     failed: summary.failed.length, imagesWaiting: summary.images?.waitingForProduct ?? 0,
                     imagesConfirmed: summary.images?.confirmed ?? 0, imagesFailed: summary.images?.failed.length ?? 0,
+                    ...(summary.images ? { imagesDetached: summary.images.detached } : {}),
                     ...(priceStock ? { unchanged: summary.unchanged } : {}),
                 },
             });
-            if (!revisionPattern.test(report.runId ?? '') || (priceStock && report.job !== 'price-stock')) {
+            if (!revisionPattern.test(report.runId ?? '') || (summary.job && report.job !== summary.job)) {
                 throw new Error('invalid_run_report');
             }
             summary.runId = report.runId;
@@ -202,4 +247,6 @@ try {
         ? error.message : 'request_failed';
     process.stderr.write(code + '\n');
     process.exitCode = 1;
+} finally {
+    imageJournal?.close();
 }

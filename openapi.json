@@ -525,7 +525,7 @@
         "type": "object",
         "properties": {
           "runKey": { "type": "string", "pattern": "^[a-f0-9]{32}$" },
-          "job": { "enum": ["catalogue", "price-stock"], "default": "catalogue" },
+          "job": { "enum": ["catalogue", "price-stock", "images"], "default": "catalogue" },
           "startedAt": { "type": "integer", "minimum": 1, "description": "Unix timestamp in seconds" },
           "finishedAt": { "type": "integer", "minimum": 1, "description": "Unix timestamp in seconds" },
           "interruption": { "type": ["string", "null"], "pattern": "^[a-zA-Z0-9_:.]{1,140}$" },

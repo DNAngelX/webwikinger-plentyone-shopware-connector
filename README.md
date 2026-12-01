@@ -155,6 +155,7 @@ process.
 Run `php tests/domain.php` for normalization, revision and image work tests.
 Run `node tests/order-import.mjs` for order planning and write recovery.
 Run `node tests/price-stock.mjs` for targeted product updates and no-change runs.
+Run `node tests/image-sync.mjs` for durable image work and ownership checks.
 Use `node --check ui/setup.js` and `node --check mcp/server.mjs` to check the
 browser-side code and MCP adapter respectively. PlentyONE's full plugin build
 is required to validate the platform integrations.
@@ -205,6 +206,26 @@ Shopware. Failed product writes leave those images waiting in the run report.
 The relay accepts JPEG, PNG and WebP files.
 Use the `default` entry in `mappings.mediaFolder` to choose a Shopware media
 folder for catalogue images.
+
+Set `PLENTY_IMAGE_JOURNAL` to an absolute, durable SQLite path on the relay
+to keep the image queue and confirmed attachment ownership across runs. With
+the journal configured, image writes require the active revision. The relay
+records image needs before the product write and waits for the matching
+Shopware product ID and number before downloading files. An incomplete
+PlentyONE image response cannot remove an existing assignment.
+
+Run `node relay/run-released.mjs --apply --images-only` for a separate media
+run against the active draft. This mode requires the same journal and can
+process a pending list without rewriting product fields. To inspect waiting,
+ready, confirmed or pending-detachment entries, run
+`node relay/image-queue.mjs [--page=N]` with the same PlentyONE and Shopware
+origins and connection key. The queue is stored on the relay and does not
+include image URLs in the command output.
+
+After confirming the desired images, the relay detaches obsolete assignments
+whose ownership it recorded. It preserves manually assigned covers and
+leaves the media files in Shopware. The first run with a new journal starts
+from the current source list and records successfully confirmed attachments.
 
 Use `--apply --record-run` to store the finished run in PlentyONE. The UI
 shows the latest runs for the selected connection and MCP exposes them through

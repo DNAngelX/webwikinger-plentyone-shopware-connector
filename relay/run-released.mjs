@@ -9,8 +9,10 @@ const keyPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
 const revisionPattern = /^[0-9a-f]{64}$/;
 const [action, ...extra] = process.argv.slice(2);
 const priceStock = extra.length === 1 && extra[0] === '--price-stock';
-if (action !== '--apply' || (extra.length > 0 && !priceStock)) {
-    process.stderr.write('Usage: node relay/run-released.mjs --apply [--price-stock]\n');
+const imagesOnly = extra.length === 1 && extra[0] === '--images-only';
+const job = priceStock ? 'price-stock' : imagesOnly ? 'images' : null;
+if (action !== '--apply' || (extra.length > 0 && !job)) {
+    process.stderr.write('Usage: node relay/run-released.mjs --apply [--price-stock | --images-only]\n');
     process.exit(2);
 }
 
@@ -25,6 +27,7 @@ function safeError(error) {
 function runPage(revision, page, withImages, token) {
     const args = [runner, revision, '--apply', '--require-active', '--page=' + page];
     if (priceStock) args.push('--price-stock');
+    else if (imagesOnly) args.push('--images-only');
     else if (withImages) args.push('--images');
     return new Promise((resolve, reject) => {
         const env = { ...process.env, PLENTY_CONNECTOR_TOKEN: token };
@@ -39,7 +42,7 @@ function runPage(revision, page, withImages, token) {
             try {
                 const result = JSON.parse(stdout);
                 if (result.page !== page || !revisionPattern.test(result.pageFingerprint ?? '')
-                    || (priceStock && result.job !== 'price-stock')
+                    || (job && result.job !== job)
                     || (result.nextPage !== null && result.nextPage !== page + 1)) {
                     throw new Error('invalid_catalogue_batch');
                 }
@@ -79,9 +82,9 @@ try {
         const draftPath = 'setup/drafts/' + revision;
         const draft = await request(draftPath);
         const jobs = draft.configuration?.jobs;
-        if (draft.configuration?.connectionKey !== connectionKey
-            || (priceStock ? !(jobs?.stocks || jobs?.prices) : jobs?.products !== true)) {
-            throw new Error('released_product_job_disabled');
+        const enabled = priceStock ? jobs?.stocks || jobs?.prices : imagesOnly ? jobs?.images : jobs?.products;
+        if (draft.configuration?.connectionKey !== connectionKey || !enabled) {
+            throw new Error('released_job_disabled');
         }
 
         const startedAt = Math.floor(Date.now() / 1000);
@@ -106,6 +109,7 @@ try {
                 counts.imagesWaiting += batch.images?.waitingForProduct ?? 0;
                 counts.imagesConfirmed += batch.images?.confirmed ?? 0;
                 counts.imagesFailed += batch.images?.failed.length ?? 0;
+                if (batch.images?.detached) counts.imagesDetached = (counts.imagesDetached ?? 0) + batch.images.detached;
                 if (priceStock) counts.unchanged += batch.unchanged;
                 page = batch.nextPage;
             }
@@ -114,11 +118,11 @@ try {
         }
 
         const report = { runKey, startedAt, finishedAt: Math.floor(Date.now() / 1000), counts, interruption,
-            ...(priceStock ? { job: 'price-stock' } : {}) };
+            ...(job ? { job } : {}) };
         let stored;
         try {
             stored = await request(draftPath + '/runs', report);
-            if (priceStock && stored.job !== 'price-stock') throw new Error('invalid_run_report');
+            if (job && stored.job !== job) throw new Error('invalid_run_report');
         } catch (error) {
             console.log(JSON.stringify({ connectionKey, revision, pages, ...report, reporting: safeError(error) }));
             throw error;

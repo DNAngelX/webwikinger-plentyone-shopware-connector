@@ -305,7 +305,27 @@ export class ShopwareAdmin {
         }
     }
 
-    async attachImage({ productId, bytes, extension, position, cover, title, alt, sourceKey, mediaFolderId }) {
+    imageReference(productId, sourceKey, bytes) {
+        const imageHash = createHash('sha256').update(bytes).digest('hex');
+        return {
+            mediaId: this.#id('media', productId, sourceKey, imageHash),
+            productMediaId: this.#id('attachment', productId, sourceKey),
+        };
+    }
+
+    async confirmImageProduct(productId, productNumber) {
+        if (!shopwareId.test(productId ?? '') || typeof productNumber !== 'string' || !productNumber) {
+            throw new Error('invalid_image_product');
+        }
+        const product = await this.#request('/api/product/' + productId, { allowNotFound: true });
+        if (product === null) throw new Error('image_product_missing');
+        if (product?.data?.id !== productId || entityFields(product)?.productNumber !== productNumber) {
+            throw new Error('image_product_number_mismatch');
+        }
+        return entityFields(product);
+    }
+
+    async attachImage({ productId, bytes, extension, position, cover, title, alt, sourceKey, mediaFolderId, previousMediaIds }) {
         if (!shopwareId.test(productId) || !Buffer.isBuffer(bytes) || bytes.length < 1
             || bytes.length > 12_000_000 || !['png', 'jpg', 'webp'].includes(extension)
             || typeof sourceKey !== 'string' || sourceKey.length < 1 || sourceKey.length > 120
@@ -316,9 +336,15 @@ export class ShopwareAdmin {
         const product = await this.#request('/api/product/' + productId);
         if (product?.data?.id !== productId) throw new Error('product_not_confirmed');
 
-        const imageHash = createHash('sha256').update(bytes).digest('hex');
-        const mediaId = this.#id('media', productId, sourceKey, imageHash);
-        const productMediaId = this.#id('attachment', productId, sourceKey);
+        const { mediaId, productMediaId } = this.imageReference(productId, sourceKey, bytes);
+        const attachmentPath = '/api/product-media/' + productMediaId;
+        const previous = await this.#request(attachmentPath, { allowNotFound: true });
+        const currentAssignment = entityFields(previous);
+        if (previous && (previous.data?.id !== productMediaId || currentAssignment?.productId !== productId
+            || (previousMediaIds !== undefined && currentAssignment?.mediaId !== mediaId
+                && !previousMediaIds.includes(currentAssignment?.mediaId)))) {
+            throw new Error('image_assignment_conflict');
+        }
         const media = await this.#request('/api/media/' + mediaId, { allowNotFound: true });
         if (!media) {
             await this.#upsert('media', { id: mediaId, private: false, ...(mediaFolderId ? { mediaFolderId } : {}) });
@@ -346,9 +372,11 @@ export class ShopwareAdmin {
             }
         }
 
-        await this.#upsert('product_media', { id: productMediaId, productId, mediaId, position });
+        if (currentAssignment?.position !== position || currentAssignment?.mediaId !== mediaId) {
+            await this.#upsert('product_media', { id: productMediaId, productId, mediaId, position });
+        }
         if (cover) await this.#upsert('product', { id: productId, coverId: productMediaId });
-        const saved = await this.#request('/api/product-media/' + productMediaId);
+        const saved = await this.#request(attachmentPath);
         const attributes = entityFields(saved);
         if (saved?.data?.id !== productMediaId || attributes?.productId !== productId || attributes?.mediaId !== mediaId) {
             throw new Error('product_media_not_confirmed');
@@ -358,6 +386,39 @@ export class ShopwareAdmin {
             if (entityFields(updated)?.coverId !== productMediaId) throw new Error('product_cover_not_confirmed');
         }
         return { mediaId, productMediaId };
+    }
+
+    async updateManagedCover(productId, productNumber, desired, managedReferences) {
+        const product = await this.confirmImageProduct(productId, productNumber);
+        if ((product.coverId ?? null) === desired) return;
+        if (product.coverId) {
+            const known = managedReferences.get(product.coverId);
+            if (!known) return;
+            const result = await this.#request('/api/product-media/' + product.coverId, { allowNotFound: true });
+            const attachment = entityFields(result);
+            if (result?.data?.id !== product.coverId || attachment?.productId !== productId || !known.has(attachment?.mediaId)) return;
+        }
+
+        await this.#request('/api/product/' + productId, { method: 'PATCH', data: { coverId: desired } });
+        const saved = await this.confirmImageProduct(productId, productNumber);
+        if ((saved.coverId ?? null) !== desired) throw new Error('product_cover_not_confirmed');
+    }
+
+    async detachImage(productId, productNumber, productMediaId, possibleMediaIds) {
+        if (!shopwareId.test(productMediaId ?? '') || !possibleMediaIds.length
+            || possibleMediaIds.some(id => !shopwareId.test(id ?? ''))) throw new Error('invalid_image_assignment');
+        const path = '/api/product-media/' + productMediaId;
+        const read = () => this.#request(path, { allowNotFound: true });
+        const previous = await read();
+        if (previous === null) return false;
+        const attachment = entityFields(previous);
+        if (previous.data?.id !== productMediaId || attachment?.productId !== productId
+            || !possibleMediaIds.includes(attachment.mediaId)) throw new Error('image_assignment_conflict');
+        const product = await this.confirmImageProduct(productId, productNumber);
+        if (product.coverId === productMediaId) throw new Error('image_assignment_is_cover');
+        await this.#request(path, { method: 'DELETE', allowNotFound: true });
+        if (await read() !== null) throw new Error('image_detachment_not_confirmed');
+        return true;
     }
 
     #validateProduct(payload) {
