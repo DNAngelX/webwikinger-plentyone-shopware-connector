@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/shopware/shopware/trunk/src/Core/System/SystemConfig/Schema/config.xsd">
+    <card>
+        <title>Order capture</title>
+        <title lang="de-DE">Bestellungen vormerken</title>
+        <input-field type="bool">
+            <name>captureOrders</name>
+            <label>Queue new orders</label>
+            <label lang="de-DE">Neue Bestellungen vormerken</label>
+            <helpText>Queues order references for the connector. Orders are transferred only when a worker is connected.</helpText>
+            <helpText lang="de-DE">Merkt Bestellreferenzen für den Connector vor. Die Übertragung benötigt einen verbundenen Worker.</helpText>
+            <defaultValue>false</defaultValue>
+        </input-field>
+    </card>
+</config>

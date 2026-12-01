@@ -39,10 +39,26 @@
           </fieldset>
           <details>
             <summary>Verkaufskanäle und Zuordnungen</summary>
-            <label>Zuordnungen als JSON<textarea id="assignments" rows="7" spellcheck="false">{
-  "channelAssignments": [],
-  "mappings": {}
-}</textarea></label>
+            <label>Anzeigen<select id="mapping-kind">
+              <option value="channel">Verkaufskanäle und Auftragsherkünfte</option>
+              <option value="payment">Zahlungsarten</option>
+              <option value="shipping">Versandprofile</option>
+              <option value="tax">Steuern</option>
+              <option value="mediaFolder">Medienordner</option>
+              <option value="customerGroup">Kundenklassen</option>
+              <option value="price">Verkaufspreise</option>
+            </select></label>
+            <div class="table-scroll">
+              <table aria-label="Zuordnungen">
+                <thead><tr><th scope="col">Auswahl</th><th scope="col" id="mapping-source">PlentyONE</th><th scope="col" id="mapping-target">Shopware</th></tr></thead>
+                <tbody id="mapping-rows"></tbody>
+              </table>
+            </div>
+            <div class="actions reference-actions">
+              <button type="button" id="add-mapping">Zuordnung hinzufügen</button>
+              <button type="button" id="remove-mappings" disabled>Ausgewählte entfernen</button>
+            </div>
+            <p id="mapping-status" role="status">Für diesen Typ sind keine Zuordnungen hinterlegt.</p>
           </details>
           <details id="reference">
             <summary>PlentyONE-Stammdaten nachschlagen</summary>

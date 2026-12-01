@@ -120,6 +120,7 @@ $run = ['runKey' => str_repeat('c', 32), 'startedAt' => 100, 'finishedAt' => 101
     'counts' => ['scanned' => 2, 'valid' => 1, 'confirmed' => 1, 'failed' => 0,
         'imagesWaiting' => 0, 'imagesConfirmed' => 1, 'imagesFailed' => 0]];
 same('partial', RunReport::normalize($run)['status'], 'A rejected row remains visible in a partial run');
+same($run['runKey'], RunReport::normalize($run)['runKey'], 'The external run key survives normalization');
 $complete = $run;
 $complete['counts']['scanned'] = 1;
 same('completed', RunReport::normalize($complete)['status'], 'All products and images confirmed');

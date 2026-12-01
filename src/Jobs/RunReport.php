@@ -12,8 +12,8 @@ final class RunReport
 
     public static function normalize(array $input): array
     {
-        $key = $input['runKey'] ?? null;
-        if (!is_string($key) || preg_match('/\A[0-9a-f]{32}\z/', $key) !== 1) {
+        $runKey = $input['runKey'] ?? null;
+        if (!is_string($runKey) || preg_match('/\A[0-9a-f]{32}\z/', $runKey) !== 1) {
             throw new InvalidArgumentException('run_key_invalid');
         }
         $startedAt = $input['startedAt'] ?? null;
@@ -54,7 +54,7 @@ final class RunReport
         }
 
         $report = [
-            'runKey' => $key,
+            'runKey' => $runKey,
             'startedAt' => $startedAt,
             'finishedAt' => $finishedAt,
             'status' => $status,

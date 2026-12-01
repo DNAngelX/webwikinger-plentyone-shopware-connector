@@ -55,8 +55,42 @@ Example setup request body:
 
 Connection drafts contain no credentials. Direct transport uses HTTPS. A
 LAN relay runs in the shop network and can keep the target address locally.
-Scheduled jobs, continuous product export, order synchronization,
-and migration are still under development.
+The catalogue relay can be invoked externally on a schedule. Native PlentyONE
+cron execution, continuous incremental export, order transfer and legacy
+migration are still under development.
+
+The setup UI lets you edit sales-channel assignments and six types of
+reference mapping. Adding, editing or bulk-removing assignments updates the
+draft. Save it and release its revision to apply those changes to the relay.
+
+## Install the Shopware companion
+
+The companion targets self-hosted Shopware 6.7. Build its ZIP with
+`python3 ops/build-shopware.py /tmp/WebwikingerPlenty.zip`. In Shopware Admin,
+go to **Extensions → My extensions**, upload the ZIP, install it and
+activate **Webwikinger PlentyONE**. You can deactivate the extension while
+retaining its configuration and queue.
+
+The extension configuration includes **Queue new orders**, disabled by
+default and configurable per sales channel. When enabled, checkout queues a
+local reference to the order. The admin API can also enqueue an existing
+order. Queue entries contain identifiers and timestamps. Transferring the
+order data to PlentyONE requires a separate worker and is under development.
+
+The authenticated Shopware API prefix is `/api/_action/webwikinger-plenty/v1`.
+
+| Method and suffix | Result |
+| --- | --- |
+| `GET /health` | Installed companion protocol and queue capability |
+| `GET /channels/{salesChannelId}/pending-orders` | Up to 100 pending order references for an enabled channel |
+| `POST /orders/{orderId}/queue` | Queue an existing order for its enabled channel |
+| `GET /orders/{orderId}` | Read queue entry and mapped PlentyONE order ID |
+| `PUT /orders/{orderId}/confirm` | Confirm a transferred order with its `plentyOrderId` string |
+
+Use the existing Shopware order read and update permissions. Queueing the
+same order twice preserves a single entry. Repeat confirmation with the same
+PlentyONE ID is safe. A different ID returns a conflict. The worker must only
+confirm after it has verified the created PlentyONE order.
 
 ## MCP
 

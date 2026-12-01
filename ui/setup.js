@@ -7,7 +7,13 @@ const form = document.getElementById('setup');
 const status = document.getElementById('api-status');
 const result = document.getElementById('result');
 const warnings = document.getElementById('warnings');
-const mappingInput = document.getElementById('assignments');
+const mappingKind = document.getElementById('mapping-kind');
+const mappingSource = document.getElementById('mapping-source');
+const mappingTarget = document.getElementById('mapping-target');
+const mappingRows = document.getElementById('mapping-rows');
+const mappingStatus = document.getElementById('mapping-status');
+const addMapping = document.getElementById('add-mapping');
+const removeMappings = document.getElementById('remove-mappings');
 const draftList = document.getElementById('drafts');
 const draftState = document.getElementById('drafts-state');
 const paging = document.querySelector('.pagination');
@@ -67,6 +73,16 @@ const runLabels = {
     partial: 'Teilweise abgeschlossen', failed: 'Fehlgeschlagen', interrupted: 'Unterbrochen',
 };
 const runDate = new Intl.DateTimeFormat('de-DE', { dateStyle: 'short', timeStyle: 'short' });
+const mappings = Object.fromEntries([...mappingKind.options].map(option => [option.value, []]));
+const mappingTitles = {
+    channel: ['PlentyONE-Auftragsherkunft', 'Shopware-Verkaufskanal'],
+    payment: ['PlentyONE-Zahlungsart', 'Shopware-Zahlungsart'],
+    shipping: ['PlentyONE-Versandprofil', 'Shopware-Versandart'],
+    tax: ['PlentyONE-Steuersatz', 'Shopware-Steuersatz'],
+    mediaFolder: ['PlentyONE-Schlüssel', 'Shopware-Medienordner'],
+    customerGroup: ['PlentyONE-Kundenklasse', 'Shopware-Kundengruppe'],
+    price: ['PlentyONE-Verkaufspreis', 'Shopware-Preisziel'],
+};
 let page = 1;
 let catalogueRevision = null;
 let runConnection = null;
@@ -130,13 +146,72 @@ async function api(path, body) {
     return response.json();
 }
 
+function showMappings() {
+    const kind = mappingKind.value;
+    const entries = mappings[kind];
+    const [sourceLabel, targetLabel] = mappingTitles[kind];
+    mappingSource.textContent = sourceLabel;
+    mappingTarget.textContent = targetLabel;
+    mappingRows.replaceChildren();
+    for (const [index, entry] of entries.entries()) {
+        const row = mappingRows.insertRow();
+        const selected = document.createElement('input');
+        selected.type = 'checkbox';
+        selected.setAttribute('aria-label', 'Zuordnung ' + (index + 1) + ' auswählen');
+        selected.addEventListener('change', () => {
+            removeMappings.disabled = !mappingRows.querySelector('input:checked');
+        });
+        row.insertCell().append(selected);
+        for (const [field, label] of [['plentyId', sourceLabel], ['shopwareId', targetLabel]]) {
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.value = entry[field];
+            input.maxLength = 80;
+            input.spellcheck = false;
+            input.setAttribute('aria-label', label + ' · Zuordnung ' + (index + 1));
+            if (kind === 'channel' && field === 'plentyId') input.inputMode = 'decimal';
+            input.addEventListener('input', () => { entry[field] = input.value; });
+            row.insertCell().append(input);
+        }
+    }
+    removeMappings.disabled = true;
+    addMapping.disabled = entries.length >= 250;
+    mappingStatus.textContent = entries.length === 0 ? 'Für diesen Typ sind keine Zuordnungen hinterlegt.' : '';
+}
+
+mappingKind.addEventListener('change', showMappings);
+addMapping.addEventListener('click', () => {
+    mappings[mappingKind.value].push({ plentyId: '', shopwareId: '' });
+    showMappings();
+    mappingRows.lastElementChild.querySelector('input[type=text]').focus();
+});
+removeMappings.addEventListener('click', () => {
+    const selected = [...mappingRows.rows].map(row => row.querySelector('input[type=checkbox]').checked);
+    mappings[mappingKind.value] = mappings[mappingKind.value].filter((entry, index) => !selected[index]);
+    showMappings();
+    addMapping.focus();
+    mappingStatus.textContent = selected.filter(Boolean).length + ' Zuordnungen aus dem Entwurf entfernt.';
+});
+
 function configuration() {
     const fields = new FormData(form);
-    const assignments = JSON.parse(mappingInput.value);
-    if (assignments === null || typeof assignments !== 'object' || Array.isArray(assignments)
-        || Object.keys(assignments).some(key => !['channelAssignments', 'mappings'].includes(key))) {
-        throw new Error('Erwartet werden channelAssignments und mappings als JSON-Objekt.');
+    const normalized = {};
+    for (const [kind, entries] of Object.entries(mappings)) {
+        const values = entries.map(({ plentyId, shopwareId }) => ({
+            plentyId: plentyId.trim(), shopwareId: shopwareId.trim(),
+        }));
+        const incomplete = values.findIndex(({ plentyId, shopwareId }) => !plentyId || !shopwareId
+            || (kind === 'channel' && (!Number.isFinite(Number(plentyId)) || Number(plentyId) <= 0)));
+        if (incomplete >= 0) {
+            mappingKind.value = kind;
+            mappingKind.closest('details').open = true;
+            showMappings();
+            mappingRows.rows[incomplete].querySelector('input[type=text]').focus();
+            throw new Error('Bitte beide IDs in der markierten Zuordnung prüfen.');
+        }
+        normalized[kind] = values;
     }
+    const { channel, ...typedMappings } = normalized;
     return {
         label: fields.get('label'),
         connectionKey: fields.get('connectionKey'),
@@ -144,8 +219,8 @@ function configuration() {
         transport: fields.get('transport'),
         plentyClientId: Number(fields.get('plentyClientId')),
         catalogueId: fields.get('catalogueId') || null,
-        channelAssignments: assignments.channelAssignments ?? [],
-        mappings: assignments.mappings ?? {},
+        channelAssignments: channel.map(row => ({ plentyReferrerId: Number(row.plentyId), shopwareSalesChannelId: row.shopwareId })),
+        mappings: typedMappings,
         jobs: Object.fromEntries([...fields.getAll('jobs')].map(name => [name, true])),
     };
 }
@@ -231,8 +306,14 @@ async function openDraft(revision) {
         for (const checkbox of form.querySelectorAll('input[name=jobs]')) {
             checkbox.checked = config.jobs[checkbox.value] === true;
         }
-        const mappings = Object.fromEntries(Object.entries(config.mappings).filter(([, values]) => values.length > 0));
-        mappingInput.value = JSON.stringify({ channelAssignments: config.channelAssignments, mappings }, null, 2);
+        for (const key of Object.keys(mappings)) {
+            mappings[key] = key === 'channel'
+                ? config.channelAssignments.map(row => ({
+                    plentyId: String(row.plentyReferrerId), shopwareId: row.shopwareSalesChannelId,
+                }))
+                : config.mappings[key] ?? [];
+        }
+        showMappings();
         showReport(report, 'Entwurf geladen', true);
     } catch (error) {
         draftState.textContent = error.message;
@@ -279,7 +360,7 @@ form.addEventListener('submit', async event => {
         showReport(report, save ? 'Entwurf gespeichert' : 'Entwurf geprüft', save);
         if (save) await loadDrafts(1);
     } catch (error) {
-        result.textContent = error instanceof SyntaxError ? 'Die Zuordnungen enthalten ungültiges JSON.' : error.message;
+        result.textContent = error.message;
     } finally {
         for (const action of actions) action.disabled = false;
     }

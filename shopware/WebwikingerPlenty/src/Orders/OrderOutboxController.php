@@ -1,0 +1,111 @@
+<?php
+// SPDX-License-Identifier: GPL-3.0-only
+
+declare(strict_types=1);
+
+namespace Webwikinger\Plenty\Orders;
+
+use Shopware\Core\Checkout\Order\OrderEntity;
+use Shopware\Core\Defaults;
+use Shopware\Core\Framework\Context;
+use Shopware\Core\Framework\DataAbstractionLayer\EntityRepository;
+use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
+use Shopware\Core\Framework\Routing\ApiRouteScope;
+use Shopware\Core\PlatformRequest;
+use Shopware\Core\System\SystemConfig\SystemConfigService;
+use Symfony\Component\HttpFoundation\JsonResponse;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\Routing\Attribute\Route;
+
+#[Route(
+    path: '/api/_action/webwikinger-plenty/v1',
+    defaults: [PlatformRequest::ATTRIBUTE_ROUTE_SCOPE => [ApiRouteScope::ID]]
+)]
+final class OrderOutboxController
+{
+    private const ID_PATTERN = '[a-f0-9]{32}';
+
+    public function __construct(
+        private readonly EntityRepository $orders,
+        private readonly SystemConfigService $configuration,
+        private readonly OrderOutbox $outbox,
+    ) {
+    }
+
+    #[Route(path: '/health', name: 'api.action.webwikinger_plenty.health',
+        defaults: ['_acl' => ['order:read']], methods: ['GET'])]
+    public function health(): JsonResponse
+    {
+        return new JsonResponse(['protocol' => 1, 'orderOutbox' => true]);
+    }
+
+    #[Route(path: '/channels/{salesChannelId}/pending-orders', name: 'api.action.webwikinger_plenty.pending_orders',
+        defaults: ['_acl' => ['order:read']], requirements: ['salesChannelId' => self::ID_PATTERN], methods: ['GET'])]
+    public function pending(string $salesChannelId, Request $request): JsonResponse
+    {
+        $limit = filter_var($request->query->get('limit', '50'), FILTER_VALIDATE_INT, [
+            'options' => ['min_range' => 1, 'max_range' => 100],
+        ]);
+        if ($limit === false) {
+            return new JsonResponse(['error' => 'invalid_limit'], 400);
+        }
+        $enabled = $this->configuration->getBool(OrderPlacedSubscriber::CONFIG_KEY, $salesChannelId);
+
+        return new JsonResponse([
+            'salesChannelId' => $salesChannelId,
+            'enabled' => $enabled,
+            'entries' => $enabled ? $this->outbox->pending($salesChannelId, $limit) : [],
+        ]);
+    }
+
+    #[Route(path: '/orders/{orderId}', name: 'api.action.webwikinger_plenty.order_reference',
+        defaults: ['_acl' => ['order:read']], requirements: ['orderId' => self::ID_PATTERN], methods: ['GET'])]
+    public function reference(string $orderId): JsonResponse
+    {
+        $reference = $this->outbox->reference($orderId);
+
+        return $reference === null
+            ? new JsonResponse(['error' => 'order_not_queued'], 404)
+            : new JsonResponse($reference);
+    }
+
+    #[Route(path: '/orders/{orderId}/queue', name: 'api.action.webwikinger_plenty.queue_order',
+        defaults: ['_acl' => ['order:read', 'order:update']], requirements: ['orderId' => self::ID_PATTERN], methods: ['POST'])]
+    public function enqueue(string $orderId, Context $context): JsonResponse
+    {
+        if ($context->getVersionId() !== Defaults::LIVE_VERSION) {
+            return new JsonResponse(['error' => 'live_order_required'], 409);
+        }
+        $order = $this->orders->search(new Criteria([$orderId]), $context)->first();
+        if (!$order instanceof OrderEntity) {
+            return new JsonResponse(['error' => 'order_not_found'], 404);
+        }
+        $channelId = $order->getSalesChannelId();
+        if (!$this->configuration->getBool(OrderPlacedSubscriber::CONFIG_KEY, $channelId)) {
+            return new JsonResponse(['error' => 'order_capture_disabled'], 409);
+        }
+        $this->outbox->enqueue($orderId, $channelId);
+
+        return $this->reference($orderId);
+    }
+
+    #[Route(path: '/orders/{orderId}/confirm', name: 'api.action.webwikinger_plenty.confirm_order',
+        defaults: ['_acl' => ['order:update']], requirements: ['orderId' => self::ID_PATTERN], methods: ['PUT'])]
+    public function confirm(string $orderId, Request $request): JsonResponse
+    {
+        $body = json_decode($request->getContent(), true);
+        $plentyOrderId = $body['plentyOrderId'] ?? null;
+        if (!is_string($plentyOrderId) || !preg_match('/\A[1-9][0-9]{0,30}\z/', $plentyOrderId)) {
+            return new JsonResponse(['error' => 'invalid_plenty_order_id'], 400);
+        }
+        $reference = $this->outbox->confirm($orderId, $plentyOrderId);
+        if ($reference === null) {
+            return new JsonResponse(['error' => 'order_not_queued'], 404);
+        }
+        if ($reference['plentyOrderId'] !== $plentyOrderId) {
+            return new JsonResponse(['error' => 'order_already_confirmed'], 409);
+        }
+
+        return new JsonResponse($reference);
+    }
+}
