@@ -3,7 +3,7 @@
 import { OrderJournal } from './order-journal.mjs';
 import { planOrder, shopwareOrderId } from './order-plan.mjs';
 import { writeOrder } from './order-write.mjs';
-import { syncLateOrderPayment } from './order-payment.mjs';
+import { syncLateOrderPayment, syncOrderCaptures } from './order-payment.mjs';
 import { plentyAccessToken } from './plenty-session.mjs';
 import { ShopwareAdmin, shopwareOrigin, shopwareAccessToken, assertShopwareInstallation } from './shopware.mjs';
 import { automationGuard } from './automation-guard.mjs';
@@ -74,6 +74,11 @@ try {
             const bound = await state(config.connectionKey);
             await assertShopwareInstallation(shop, bound.targetIdentity);
         }
+        const opted = config.mappings.payment.filter(mapping => mapping.importPaid === true);
+        const captures = opted.filter(mapping => mapping.importCaptures === true);
+        const aggregatePayments = opted.filter(mapping => mapping.importCaptures !== true);
+        const capabilities = opted.length ? await shop.orderPaymentCapabilities() : {};
+        if (captures.length && !capabilities.captures) throw new Error('shopware_capture_queue_unavailable');
         const entries = [];
         let queue;
         let cursor = null;
@@ -86,7 +91,7 @@ try {
                     const plan = await planOrder(source, assignment, config, request);
                     if (!apply) {
                         entries.push({ orderId, status: 'ready', itemCount: plan.order.orderItems.length,
-                            ...(plan.payment ? { paymentPlanned: true } : {}) });
+                            ...(plan.payment || plan.captures ? { paymentPlanned: true } : {}) });
                         continue;
                     }
 
@@ -111,31 +116,52 @@ try {
             }
             cursor = queue.nextCursor;
         } while (queue.enabled && cursor !== null);
-        const paymentMethods = [...new Set(config.mappings.payment.filter(mapping => mapping.importPaid === true)
-            .map(mapping => mapping.shopwareId))];
-        if (queue.enabled && paymentMethods.length && await shop.supportsOrderPayments()) {
+        if (queue.enabled && opted.length) {
             const processed = new Set(entries.map(row => row.orderId));
             const paymentContext = { instance: origin.origin, journal, request, beforeWrite,
                 readSource: id => shop.orderPaymentMetadata(id) };
-            for (let offset = 0; offset < paymentMethods.length; offset += 100) {
-                const methods = paymentMethods.slice(offset, offset + 100);
-                let paymentCursor = null;
-                let payments;
-                do {
-                    payments = await shop.pendingOrderPayments(channel, methods, 25, paymentCursor);
-                    for (const entry of payments.entries) {
-                        if (processed.has(entry.orderId)) continue;
-                        processed.add(entry.orderId);
-                        try {
-                            const plentyOrderId = await syncLateOrderPayment(entry, assignment, config, paymentContext);
-                            if (apply) await shop.confirmTransferredPayment(entry.orderId, entry.transactionId, plentyOrderId);
-                            entries.push({ orderId: entry.orderId, kind: 'payment', status: apply ? 'confirmed' : 'ready', plentyOrderId });
-                        } catch (error) {
-                            entries.push({ orderId: entry.orderId, kind: 'payment', status: 'blocked', issue: safeError(error) });
+            const queues = [
+                { kind: 'payment', enabled: capabilities.payments, mappings: aggregatePayments,
+                    pending: (...args) => shop.pendingOrderPayments(...args),
+                    transfer: async entry => {
+                        const orderId = await syncLateOrderPayment(entry, assignment, config, paymentContext);
+                        if (apply) await shop.confirmTransferredPayment(entry.orderId, entry.transactionId, orderId);
+                        return orderId;
+                    } },
+                { kind: 'captures', enabled: capabilities.captures, mappings: captures,
+                    pending: (...args) => shop.pendingOrderCaptures(...args),
+                    transfer: async entry => {
+                        const { orderId, captureIds } = await syncOrderCaptures(entry, assignment, config, paymentContext);
+                        if (apply) {
+                            for (const captureId of captureIds) {
+                                await beforeWrite();
+                                await shop.confirmTransferredCapture(entry.orderId, captureId, orderId);
+                            }
                         }
-                    }
-                    paymentCursor = payments.nextCursor;
-                } while (payments.enabled && paymentCursor !== null);
+                        return orderId;
+                    } },
+            ];
+            for (const mode of queues.filter(row => row.enabled)) {
+                const paymentMethods = [...new Set(mode.mappings.map(mapping => mapping.shopwareId))];
+                for (let offset = 0; offset < paymentMethods.length; offset += 100) {
+                    const methods = paymentMethods.slice(offset, offset + 100);
+                    let paymentCursor = null;
+                    let payments;
+                    do {
+                        payments = await mode.pending(channel, methods, 25, paymentCursor);
+                        for (const entry of payments.entries) {
+                            if (processed.has(entry.orderId)) continue;
+                            processed.add(entry.orderId);
+                            try {
+                                const plentyOrderId = await mode.transfer(entry);
+                                entries.push({ orderId: entry.orderId, kind: mode.kind, status: apply ? 'confirmed' : 'ready', plentyOrderId });
+                            } catch (error) {
+                                entries.push({ orderId: entry.orderId, kind: mode.kind, status: 'blocked', issue: safeError(error) });
+                            }
+                        }
+                        paymentCursor = payments.nextCursor;
+                    } while (payments.enabled && paymentCursor !== null);
+                }
             }
         }
         console.log(JSON.stringify({ connectionKey: config.connectionKey, revision, channel,

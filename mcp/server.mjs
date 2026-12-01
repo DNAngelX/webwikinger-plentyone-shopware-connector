@@ -6,6 +6,7 @@ import { z } from "zod";
 import { referenceKinds, ShopwareAdmin, shopwareAccessToken, shopwareOrigin } from "../relay/shopware.mjs";
 import { verifyDomain } from "../relay/domain-probe.mjs";
 import { legacySettingsApi, listLegacySettings, reviewLegacySettings } from "../relay/legacy-settings.mjs";
+import { inspectPaymentCaptures } from "../relay/order-plan.mjs";
 import { reviewLegacyProducts } from "../relay/legacy-product-preflight.mjs";
 import { captureLegacyCatalogueFilters, listLegacyCatalogues, migrateLegacyCatalogue, previewLegacyCatalogue } from "../ui/legacy-catalogue.js";
 
@@ -88,7 +89,7 @@ const configuration = z.strictObject({
         currency: z.string().regex(/^[A-Z]{3}$/),
     }).optional(),
     mappings: z.strictObject({
-        payment: z.array(mapping.extend({ importPaid: z.boolean().optional() })).max(250).optional(),
+        payment: z.array(mapping.extend({ importPaid: z.boolean().optional(), importCaptures: z.boolean().optional() })).max(250).optional(),
         shipping: mappingList, tax: mappingList,
         mediaFolder: mappingList, customerGroup: mappingList, price: mappingList,
         manufacturer: mappingList, deliveryTime: mappingList, unit: mappingList,
@@ -374,6 +375,25 @@ if (process.env.SHOPWARE_CONNECTOR_URL) {
         },
         annotations: { readOnlyHint: true },
     }, ({ salesChannelId, paymentMethodIds, limit, after }) => shopwareCall(shop => shop.pendingOrderPayments(salesChannelId, paymentMethodIds, limit, after)));
+
+    server.registerTool("shopware_pending_order_captures", {
+        description: "Read orders with confirmed provider captures pending transfer. Requires companion 0.1.11 or later.",
+        inputSchema: {
+            salesChannelId: shopwareId, paymentMethodIds: z.array(shopwareId).min(1).max(100),
+            limit: z.number().int().min(1).max(100).optional(), after: z.string().regex(/^[1-9]\d{0,18}$/).optional(),
+        },
+        annotations: { readOnlyHint: true },
+    }, ({ salesChannelId, paymentMethodIds, limit, after }) => shopwareCall(shop => shop.pendingOrderCaptures(salesChannelId, paymentMethodIds, limit, after)));
+
+    server.registerTool("shopware_order_payment_evidence", {
+        description: "Read captured and refunded amounts in minor currency units from the Shopware order, without customer data.",
+        inputSchema: { salesChannelId: shopwareId, orderId: shopwareId },
+        annotations: { readOnlyHint: true },
+    }, ({ salesChannelId, orderId }) => shopwareCall(async shop => {
+        const order = await shop.orderPaymentMetadata(orderId);
+        if (order.salesChannelId !== salesChannelId) throw new Error('queued_order_channel_mismatch');
+        return { orderId, salesChannelId, ...inspectPaymentCaptures(order) };
+    }));
 
     server.registerTool("shopware_queue_order", {
         description: "Queue an existing Shopware order for transfer in its enabled sales channel. The worker performs the transfer separately.",

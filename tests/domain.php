@@ -129,6 +129,12 @@ $paymentDraft['mappings']['payment'] = [['plentyId' => '4', 'shopwareId' => str_
 $paidConfiguration = SetupConfiguration::normalize($paymentDraft);
 same(true, $paidConfiguration['mappings']['payment'][0]['importPaid'], 'The booking flag belongs to a payment mapping');
 same($paidConfiguration, SetupConfiguration::normalize($paidConfiguration), 'The booking flag survives storing a draft');
+$paymentDraft['mappings']['payment'][0]['importCaptures'] = true;
+same(true, SetupConfiguration::normalize($paymentDraft)['mappings']['payment'][0]['importCaptures'],
+    'An opted-in payment mapping can transfer individual captures');
+$paymentDraft['mappings']['payment'][0]['importPaid'] = false;
+rejected(fn () => SetupConfiguration::normalize($paymentDraft), 'payment_import_mapping_invalid');
+unset($paymentDraft['mappings']['payment'][0]['importCaptures']);
 $paymentDraft['mappings']['payment'][0]['importPaid'] = false;
 same(false, isset(SetupConfiguration::normalize($paymentDraft)['mappings']['payment'][0]['importPaid']), 'Disabled is compatible with older drafts');
 $paymentDraft['mappings']['payment'][0]['importPaid'] = 'true';

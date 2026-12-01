@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { planLateOrderPayment, restRows } from './order-plan.mjs';
+import { planLateOrderPayment, planOrderCaptures, restRows } from './order-plan.mjs';
 
 const transactionProperty = 1;
 const bookedPayment = 2;
@@ -17,8 +17,19 @@ function matchesPayment(row, plan) {
         && exactAmount(row.amount, plan.gross);
 }
 
-export async function writeOrderPayment(plan, orderId, scope, journal, request, beforeWrite) {
-    const linked = () => request('payments/orders/' + orderId + '?itemsPerPage=2').then(restRows);
+function existingPayments(orderId, request) {
+    return request('payments/orders/' + orderId + '?itemsPerPage=100').then(restRows);
+}
+
+export async function writeOrderPayment(plan, orderId, scope, journal, request, beforeWrite, otherPayments = null) {
+    const linked = async () => {
+        const rows = await existingPayments(orderId, request);
+        if (!otherPayments) return rows;
+        if ([...otherPayments].some(id => rows.filter(row => row.id === id).length !== 1)) {
+            throw new Error('order_existing_payment_conflict');
+        }
+        return rows.filter(row => !otherPayments.has(row.id));
+    };
     const byReference = async () => {
         const rows = restRows(await request('payments/property/' + transactionProperty + '/' + plan.reference + '?itemsPerPage=2'));
         if (rows.length === 0) return null;
@@ -29,7 +40,7 @@ export async function writeOrderPayment(plan, orderId, scope, journal, request, 
     const identifiedPayment = await byReference();
     if (linkedBeforeWrite.length > 0) {
         if (linkedBeforeWrite.length === 1 && linkedBeforeWrite[0].id === identifiedPayment
-            && matchesPayment(linkedBeforeWrite[0], plan)) return;
+            && matchesPayment(linkedBeforeWrite[0], plan)) return identifiedPayment;
         throw new Error('order_existing_payment_conflict');
     }
 
@@ -69,10 +80,12 @@ export async function writeOrderPayment(plan, orderId, scope, journal, request, 
     };
     await journal.ensure(scope, 'payment_link', confirmedLink, async () => {
         if (await confirmedLink() !== null) return paymentId;
-        await request('payment/' + paymentId + '/order/' + orderId + '/validation', {});
+        // The relay verifies every linked capture and the outstanding balance before using the explicit association route.
+        await request('payment/' + paymentId + '/order/' + orderId + (otherPayments ? '' : '/validation'), {});
         return paymentId;
     }, beforeWrite);
     if (await confirmedLink() !== paymentId) throw new Error('order_payment_link_unverified');
+    return paymentId;
 }
 
 export function verifyOrderPaidAmount(amount, plan) {
@@ -115,4 +128,61 @@ export async function syncLateOrderPayment(entry, assignment, configuration, { i
     verifyOrderPaidAmount(amount, plan);
     await guard();
     return orderId;
+}
+
+async function linkedCaptureEvidence(plan, orderId, amount, request) {
+    const entries = await existingPayments(orderId, request);
+    if (entries.length > plan.payments.length || new Set(entries.map(row => row.id)).size !== entries.length) {
+        throw new Error('order_existing_payment_conflict');
+    }
+    const known = new Map(plan.payments.map(payment => [payment.reference, payment]));
+    const observed = new Map();
+    let gross = 0;
+    let aggregate = false;
+    for (const row of entries) {
+        if (!positiveInt(row.id)) throw new Error('order_existing_payment_conflict');
+        const properties = restRows(await request('payments/' + row.id + '/properties?itemsPerPage=50'));
+        const references = properties.filter(property => property.typeId === transactionProperty);
+        if (references.length !== 1 || references[0].paymentId !== row.id) throw new Error('order_existing_payment_conflict');
+        const reference = references[0].value;
+        if (reference === plan.originalReference && entries.length === 1 && plan.paid === plan.gross && matchesPayment(row, plan)) {
+            gross = plan.gross;
+            aggregate = true;
+            break;
+        }
+        const payment = known.get(reference);
+        if (!payment || observed.has(reference) || !matchesPayment(row, payment)) throw new Error('order_existing_payment_conflict');
+        observed.set(reference, row.id);
+        gross += payment.gross;
+    }
+    if (!exactAmount(amount?.paidAmount, gross)) throw new Error('order_paid_amount_unverified');
+    return { aggregate, observed };
+}
+
+export async function syncOrderCaptures(entry, assignment, configuration, { instance, journal, request, beforeWrite, readSource }) {
+    const sourcePlan = async () => planOrderCaptures(await readSource(entry.orderId), entry, assignment, configuration);
+    const plan = await sourcePlan();
+    const { orderId, amount } = await readLatePaymentOrder(plan, entry, assignment, configuration, request);
+    const existing = await linkedCaptureEvidence(plan, orderId, amount, request);
+    const captureIds = plan.payments.map(payment => payment.id);
+    if (!journal) return { orderId, captureIds };
+
+    const guard = async () => {
+        await beforeWrite();
+        if (JSON.stringify(await sourcePlan()) !== JSON.stringify(plan)) throw new Error('order_payment_source_changed');
+    };
+    if (!existing.aggregate) {
+        const others = new Set(existing.observed.values());
+        const scope = instance + '/' + configuration.plentyClientId + '/ww-sw-' + entry.orderId;
+        for (const payment of plan.payments) {
+            if (existing.observed.has(payment.reference)) continue;
+            const id = await writeOrderPayment(payment, orderId, scope + '/capture/' + payment.id, journal, request, guard, others);
+            others.add(id);
+        }
+    }
+    const confirmed = await readLatePaymentOrder(plan, entry, assignment, configuration, request);
+    const evidence = await linkedCaptureEvidence(plan, orderId, confirmed.amount, request);
+    if (!evidence.aggregate && evidence.observed.size !== plan.payments.length) throw new Error('order_payment_link_unverified');
+    await guard();
+    return { orderId, captureIds };
 }

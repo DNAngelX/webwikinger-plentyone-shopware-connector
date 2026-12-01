@@ -117,11 +117,13 @@ The authenticated Shopware API prefix is `/api/_action/webwikinger-plenty/v1`.
 | `GET /health` | Installed companion protocol and queue capability |
 | `GET /channels/{salesChannelId}/pending-orders` | Up to 100 pending order references for an enabled channel. Since companion 0.1.1, follow `nextCursor` with `after`. |
 | `GET /channels/{salesChannelId}/pending-payments` | Fully paid transactions on transferred orders without a receipt. Requires companion 0.1.9 and `methods`, a comma-separated list of up to 100 Shopware payment method IDs. Follow `nextCursor` with `after`. |
+| `GET /channels/{salesChannelId}/pending-captures` | Orders with individual completed captures awaiting receipt, including partial payments. Requires companion 0.1.11 and the same method filter and pagination. |
 | `GET /channels/{salesChannelId}/order-overview` | Order numbers, counts and confirmation references, with `status`, `limit` and a `before` cursor for older entries. |
 | `POST /orders/{orderId}/queue` | Queue an existing order for its enabled channel. `salesChannelId` optionally checks the expected channel before queueing. |
 | `GET /orders/{orderId}` | Read queue entry and mapped PlentyONE order ID |
 | `PUT /orders/{orderId}/confirm` | Confirm a transferred order with its `plentyOrderId` string |
 | `PUT /orders/{orderId}/payments/{transactionId}/confirm` | Store the receipt for a verified payment against the existing `plentyOrderId`. The same receipt can be confirmed again. |
+| `PUT /orders/{orderId}/captures/{captureId}/confirm` | Store the receipt for a verified individual capture against the existing `plentyOrderId`. |
 | `PUT /products/{productId}/catalogue-associations` | Apply the supplied category, property option or tag groups for a confirmed live product and a connector scope. Requires companion 0.1.6 or later. |
 
 Use the existing Shopware order read and update permissions. Queueing the
@@ -158,8 +160,16 @@ that were already transferred. On the next order-job run, the relay checks
 the existing PlentyONE order against its Shopware reference, client, order
 origin, currency, total and payment method before recording the payment.
 The Shopware overview shows when the transfer was confirmed. The MCP tool
-`shopware_pending_order_payments` uses the same queue. Authorizations,
-partial payments and refunds require separate handling.
+`shopware_pending_order_payments` uses the same queue.
+
+For Shopware payment methods that save individual provider captures, enable
+**Einzelne Einzüge und Teilzahlungen übernehmen** (`importCaptures: true`) on
+the mapping and install companion 0.1.11 or later. Each completed capture is
+matched by its own reference. The relay checks all linked payments and the
+order balance before acknowledging the captures. The MCP tools
+`shopware_pending_order_captures` and `shopware_order_payment_evidence` show
+pending work and the source amounts in minor currency units. Refunds can be
+inspected using this evidence. Booking refunds and authorizations remains pending.
 
 Use the relay credentials to run
 `node relay/order-import.mjs <draft-revision> <sales-channel-id>` for a detailed

@@ -2242,7 +2242,8 @@
         "properties": {
           "plentyId": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"},
           "shopwareId": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"},
-          "importPaid": {"type": "boolean", "default": false, "description": "Record a fully paid Shopware transaction against the PlentyONE order."}
+          "importPaid": {"type": "boolean", "default": false, "description": "Transfer payments for this Shopware payment method."},
+          "importCaptures": {"type": "boolean", "default": false, "description": "Transfer individually completed provider captures, including partial payments. Requires importPaid and Shopware companion 0.1.11."}
         }
       },
       "SetupReport": {

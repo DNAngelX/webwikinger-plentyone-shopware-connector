@@ -94,6 +94,10 @@ const orderFailureLabels = {
     order_currency_or_tax_mode_unsupported: 'Währung, Rundung oder Besteuerungsart werden für diese Bestellung noch nicht unterstützt.',
     order_or_payment_state_unsupported: 'Der Status der Bestellung oder der Zahlung wird beim Erstimport noch nicht unterstützt.',
     order_paid_mapping_disabled: 'Aktiviere den Zahlungsimport für die zugeordnete Zahlungsart, wenn diese Zahlung übernommen werden soll.',
+    order_capture_mapping_disabled: 'Die Zahlungsart ist für einzelne bestätigte Einzüge noch nicht freigegeben.',
+    order_capture_history_incomplete: 'Shopware liefert keine vollständigen Einzugs- und Erstattungsdaten.',
+    order_capture_amount_mismatch: 'Die Summe der bestätigten Einzüge passt nicht zum Shopware-Zahlungsstatus oder Auftragsbetrag.',
+    order_captured_payment_has_refunds: 'Zu diesem Einzug liegen bereits bestätigte Erstattungen vor. Prüfe Gutschrift und Zahlung gemeinsam.',
     order_payment_transactions_unsupported: 'Für den Zahlungsimport muss genau eine Shopware-Transaktion vorliegen.',
     order_payment_amount_mismatch: 'Die Shopware-Zahlung deckt den Auftragsbetrag nicht genau ab.',
     order_payment_reference_conflict: 'Die Zahlungsreferenz ist in PlentyONE mehrdeutig oder passt zu einer anderen Zahlung.',
@@ -344,9 +348,24 @@ function showMappings() {
                 paymentSwitch.type = 'checkbox';
                 paymentSwitch.checked = entry.importPaid === true;
                 paymentSwitch.setAttribute('aria-label', 'Bezahlte Transaktionen übernehmen · Zuordnung ' + (index + 1));
-                paymentSwitch.addEventListener('change', () => { entry.importPaid = paymentSwitch.checked; });
+                const captureOption = document.createElement('label');
+                const captureSwitch = document.createElement('input');
+                captureSwitch.type = 'checkbox';
+                captureSwitch.checked = entry.importCaptures === true;
+                captureSwitch.disabled = !paymentSwitch.checked;
+                captureSwitch.setAttribute('aria-label', 'Einzelne Einzüge und Teilzahlungen übernehmen · Zuordnung ' + (index + 1));
+                captureSwitch.addEventListener('change', () => { entry.importCaptures = captureSwitch.checked; });
+                paymentSwitch.addEventListener('change', () => {
+                    entry.importPaid = paymentSwitch.checked;
+                    captureSwitch.disabled = !paymentSwitch.checked;
+                    if (!paymentSwitch.checked) {
+                        entry.importCaptures = false;
+                        captureSwitch.checked = false;
+                    }
+                });
                 paymentOption.append(paymentSwitch, ' Bezahlte Transaktionen übernehmen');
-                cell.append(paymentOption);
+                captureOption.append(captureSwitch, ' Einzelne Einzüge und Teilzahlungen übernehmen');
+                cell.append(paymentOption, captureOption);
             }
         }
     }
@@ -661,9 +680,10 @@ function configuration() {
     const hasOrderSettings = Object.values(orderFields).some(Boolean);
     const normalized = {};
     for (const [kind, entries] of Object.entries(mappings)) {
-        const values = entries.map(({ plentyId, shopwareId, excluded, importPaid }) => ({
+        const values = entries.map(({ plentyId, shopwareId, excluded, importPaid, importCaptures }) => ({
             plentyId: plentyId.trim(), shopwareId: excluded ? null : shopwareId.trim(),
             ...(kind === 'payment' && importPaid ? { importPaid: true } : {}),
+            ...(kind === 'payment' && importPaid && importCaptures ? { importCaptures: true } : {}),
         }));
         const incomplete = values.findIndex(({ plentyId, shopwareId, importPaid }) => !plentyId || shopwareId === ''
             || (importPaid && (!/^[1-9][0-9]*$/.test(plentyId) || Number(plentyId) > 2147483647 || !/^[a-f0-9]{32}$/.test(shopwareId)))

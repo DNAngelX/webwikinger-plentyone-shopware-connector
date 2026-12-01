@@ -217,7 +217,7 @@ final class SetupConfiguration
             $entries = [];
             foreach (self::arrayValue($map[$type] ?? [], 'mappings') as $entry) {
                 $entry = self::arrayValue($entry, 'mappings');
-                self::assertKeys($entry, $type === 'payment' ? ['plentyId', 'shopwareId', 'importPaid'] : ['plentyId', 'shopwareId']);
+                self::assertKeys($entry, $type === 'payment' ? ['plentyId', 'shopwareId', 'importPaid', 'importCaptures'] : ['plentyId', 'shopwareId']);
                 $plenty = self::key($entry['plentyId'] ?? null, 'plentyId');
                 $shopware = self::key($entry['shopwareId'] ?? null, 'shopwareId');
                 if ($productType && (filter_var($plenty, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 2147483647]]) === false
@@ -238,6 +238,14 @@ final class SetupConfiguration
                     }
                     if ($entry['importPaid']) {
                         $entries[$plenty]['importPaid'] = true;
+                    }
+                }
+                if ($type === 'payment' && array_key_exists('importCaptures', $entry)) {
+                    if (!is_bool($entry['importCaptures']) || ($entry['importCaptures'] && ($entry['importPaid'] ?? false) !== true)) {
+                        throw new InvalidArgumentException('payment_import_mapping_invalid');
+                    }
+                    if ($entry['importCaptures']) {
+                        $entries[$plenty]['importCaptures'] = true;
                     }
                 }
             }

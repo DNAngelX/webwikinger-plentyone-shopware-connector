@@ -5,6 +5,14 @@ import { createHash } from 'node:crypto';
 const shopwareId = /^[a-f0-9]{32}$/;
 const systemLanguageId = '2fbb5fe2e29a4d70aa5854ce7ce3e20b';
 const privateIpv4 = /^(?:10\.|192\.168\.|172\.(?:1[6-9]|2[0-9]|3[01])\.)(?:\d{1,3}\.)*\d{1,3}$/;
+const captureAssociations = {
+    stateMachineState: {}, captures: { limit: 101, sort: [{ field: 'createdAt', order: 'ASC' }, { field: 'id', order: 'ASC' }],
+        associations: { stateMachineState: {}, refunds: { limit: 101, associations: { stateMachineState: {} } } } },
+};
+const captureIncludes = {
+    order_transaction_capture: ['id', 'stateMachineState', 'amount', 'refunds'],
+    order_transaction_capture_refund: ['id', 'stateMachineState', 'amount'],
+};
 const referenceEntities = new Map([
     ['salesChannel', 'sales-channel'], ['payment', 'payment-method'], ['shipping', 'shipping-method'],
     ['tax', 'tax'], ['customerGroup', 'customer-group'], ['mediaFolder', 'media-folder'],
@@ -252,22 +260,35 @@ export class ShopwareAdmin {
     }
 
     async pendingOrders(salesChannelId, limit = 50, cursor = null) {
-        return this.#pendingOrderTransfer(salesChannelId, limit, cursor, null);
+        return this.#pendingOrderTransfer(salesChannelId, limit, cursor, 'pending-orders', null);
     }
 
     async supportsOrderPayments() {
+        return (await this.orderPaymentCapabilities()).payments;
+    }
+
+    async orderPaymentCapabilities() {
         const result = await this.#request('/api/_action/webwikinger-plenty/v1/health');
-        return result?.protocol === 1 && result.orderPayments === true;
+        return { payments: result?.protocol === 1 && result.orderPayments === true,
+            captures: result?.protocol === 1 && result.orderCaptures === true };
     }
 
     async pendingOrderPayments(salesChannelId, methods, limit = 50, cursor = null) {
+        return this.#pendingPaymentRecords(salesChannelId, methods, limit, cursor, 'pending-payments');
+    }
+
+    async pendingOrderCaptures(salesChannelId, methods, limit = 50, cursor = null) {
+        return this.#pendingPaymentRecords(salesChannelId, methods, limit, cursor, 'pending-captures');
+    }
+
+    async #pendingPaymentRecords(salesChannelId, methods, limit, cursor, endpoint) {
         if (!Array.isArray(methods) || methods.length < 1 || methods.length > 100 || methods.some(id => !shopwareId.test(id ?? ''))) {
             throw new Error('invalid_payment_queue_query');
         }
-        return this.#pendingOrderTransfer(salesChannelId, limit, cursor, methods);
+        return this.#pendingOrderTransfer(salesChannelId, limit, cursor, endpoint, methods);
     }
 
-    async #pendingOrderTransfer(salesChannelId, limit, cursor, methods) {
+    async #pendingOrderTransfer(salesChannelId, limit, cursor, endpoint, methods) {
         const cursorPattern = /^[1-9][0-9]{0,18}$/;
         if (!shopwareId.test(salesChannelId ?? '') || !Number.isInteger(limit) || limit < 1 || limit > 100
             || (cursor !== null && (typeof cursor !== 'string' || !cursorPattern.test(cursor)))) {
@@ -277,7 +298,6 @@ export class ShopwareAdmin {
         const query = new URLSearchParams({ limit: String(limit) });
         if (cursor !== null) query.set('after', cursor);
         if (methods) query.set('methods', methods.join(','));
-        const endpoint = methods ? 'pending-payments' : 'pending-orders';
         const result = await this.#request(path + salesChannelId + '/' + endpoint + '?' + query);
         const nextCursor = result?.nextCursor ?? null;
         if (result?.salesChannelId !== salesChannelId || typeof result.enabled !== 'boolean'
@@ -292,11 +312,19 @@ export class ShopwareAdmin {
     }
 
     async confirmTransferredPayment(orderId, transactionId, plentyOrderId) {
-        if (!shopwareId.test(orderId ?? '') || !shopwareId.test(transactionId ?? '')
+        return this.#confirmPaymentRecord(orderId, transactionId, plentyOrderId, 'payments', 'transactionId');
+    }
+
+    async confirmTransferredCapture(orderId, captureId, plentyOrderId) {
+        return this.#confirmPaymentRecord(orderId, captureId, plentyOrderId, 'captures', 'captureId');
+    }
+
+    async #confirmPaymentRecord(orderId, recordId, plentyOrderId, kind, idKey) {
+        if (!shopwareId.test(orderId ?? '') || !shopwareId.test(recordId ?? '')
             || !Number.isSafeInteger(plentyOrderId) || plentyOrderId < 1) throw new Error('invalid_payment_confirmation');
-        const path = '/api/_action/webwikinger-plenty/v1/orders/' + orderId + '/payments/' + transactionId + '/confirm';
+        const path = '/api/_action/webwikinger-plenty/v1/orders/' + orderId + '/' + kind + '/' + recordId + '/confirm';
         const result = await this.#request(path, { method: 'PUT', data: { plentyOrderId: String(plentyOrderId) } });
-        if (result?.orderId !== orderId || result.transactionId !== transactionId
+        if (result?.orderId !== orderId || result[idKey] !== recordId
             || result.plentyOrderId !== String(plentyOrderId) || typeof result.confirmedAt !== 'string') {
             throw new Error('shopware_payment_confirmation_mismatch');
         }
@@ -319,13 +347,14 @@ export class ShopwareAdmin {
                 currency: ['id', 'isoCode', 'itemRounding', 'totalRounding'],
                 order_customer: ['id', 'customerId', 'email', 'firstName', 'lastName', 'company', 'vatIds'],
                 state_machine_state: ['id', 'technicalName'],
+                ...captureIncludes,
             },
         } : { associations: {}, orderFields: [], lineFields: [], includes: {} };
         return this.#orderSource(id, {
             associations: {
                 lineItems: { limit: 251, sort: [{ field: 'id', order: 'ASC' }] },
                 transactions: { limit: 2, sort: [{ field: 'createdAt', order: 'DESC' }],
-                    ...(includeDetails ? { associations: { stateMachineState: {} } } : {}) },
+                    ...(includeDetails ? { associations: captureAssociations } : {}) },
                 deliveries: { limit: 2, sort: [{ field: 'createdAt', order: 'DESC' }],
                     ...(includeDetails ? { associations: { shippingOrderAddress: { associations: { country: {} } } } } : {}) },
                 ...details.associations,
@@ -333,7 +362,7 @@ export class ShopwareAdmin {
             includes: {
                 order: [...orderFields, ...details.orderFields],
                 order_line_item: [...lineFields, ...details.lineFields],
-                order_transaction: ['id', 'paymentMethodId', ...(includeDetails ? ['stateMachineState', 'amount'] : [])],
+                order_transaction: ['id', 'paymentMethodId', ...(includeDetails ? ['stateMachineState', 'amount', 'captures'] : [])],
                 order_delivery: ['id', 'shippingMethodId', 'shippingOrderAddressId',
                     ...(includeDetails ? ['shippingOrderAddress'] : [])],
                 ...details.includes,
@@ -344,13 +373,14 @@ export class ShopwareAdmin {
     async orderPaymentMetadata(id) {
         return this.#orderSource(id, {
             associations: {
-                transactions: { limit: 2, sort: [{ field: 'createdAt', order: 'DESC' }], associations: { stateMachineState: {} } },
+                transactions: { limit: 2, sort: [{ field: 'createdAt', order: 'DESC' }], associations: captureAssociations },
                 stateMachineState: {}, currency: {},
             },
             includes: {
                 order: ['id', 'salesChannelId', 'primaryOrderTransactionId', 'transactions', 'currency', 'currencyFactor',
                     'amountTotal', 'stateMachineState'],
-                order_transaction: ['id', 'paymentMethodId', 'stateMachineState', 'amount'],
+                order_transaction: ['id', 'paymentMethodId', 'stateMachineState', 'amount', 'captures'],
+                ...captureIncludes,
                 currency: ['id', 'isoCode', 'totalRounding'],
                 state_machine_state: ['id', 'technicalName'],
             },

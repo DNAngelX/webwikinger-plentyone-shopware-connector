@@ -8,6 +8,7 @@ const money = value => typeof value === 'number' && Number.isFinite(value) && va
 export const cents = value => Math.sign(value) * Math.round(Math.abs(value) * 100);
 const couponTypes = new Set(['promotion', 'easy-coupon']);
 const paymentStates = new Set(['open', 'paid']);
+const capturedStates = new Set(['paid_partially', 'paid']);
 
 function mapTarget(rows, target) {
     const matches = rows.filter(row => row.shopwareId === target);
@@ -149,9 +150,85 @@ function planPayment(order, transaction, assignment, configuration, paymentId, g
     if (!money(transaction.amount?.totalPrice) || gross <= 0 || Math.abs(transaction.amount.totalPrice * 100 - gross) > 0.0001) {
         throw new Error('order_payment_amount_mismatch');
     }
+    if (transaction.captures?.length) {
+        const { captures } = inspectPaymentCaptures(order);
+        if (captures.some(capture => capture.refunds.length)) throw new Error('order_captured_payment_has_refunds');
+        if (captures.reduce((sum, capture) => sum + capture.amount, 0) !== gross) throw new Error('order_capture_amount_mismatch');
+    }
     const reference = 'ww-sw-pay-' + createHash('sha256')
         .update([configuration.plentyClientId, assignment.shopwareSalesChannelId, order.id, transaction.id].join(':')).digest('hex').slice(0, 40);
     return { reference, shopwareTransactionId: transaction.id, methodId: Number(paymentId), currency: configuration.orderImport.currency, gross };
+}
+
+function exactMinor(value) {
+    if (!money(value) || Math.abs(value * 100 - cents(value)) > 0.0001) throw new Error('order_payment_amount_mismatch');
+    return cents(value);
+}
+
+export function inspectPaymentCaptures(order) {
+    if (order.transactions?.length !== 1) throw new Error('order_payment_transactions_unsupported');
+    const transaction = primary(order.transactions, order.primaryOrderTransactionId);
+    const records = transaction?.captures;
+    if (!shopwareOrderId.test(transaction?.id ?? '') || !Array.isArray(records) || records.length > 100) {
+        throw new Error('order_capture_history_incomplete');
+    }
+    const ids = new Set();
+    const captures = [];
+    for (const record of records) {
+        if (!shopwareOrderId.test(record.id ?? '') || ids.has(record.id)) throw new Error('order_capture_history_incomplete');
+        ids.add(record.id);
+        const state = record.stateMachineState?.technicalName;
+        if (state === 'pending' || state === 'failed') continue;
+        if (state !== 'completed' || !Array.isArray(record.refunds) || record.refunds.length > 100) {
+            throw new Error('order_capture_history_incomplete');
+        }
+        const amount = exactMinor(record.amount?.totalPrice);
+        if (amount <= 0) throw new Error('order_payment_amount_mismatch');
+        const refunds = [];
+        for (const refund of record.refunds) {
+            if (!shopwareOrderId.test(refund.id ?? '') || ids.has(refund.id)) throw new Error('order_capture_history_incomplete');
+            ids.add(refund.id);
+            const refundState = refund.stateMachineState?.technicalName;
+            if (!['open', 'in_progress', 'cancelled', 'failed', 'completed'].includes(refundState)) {
+                throw new Error('order_capture_history_incomplete');
+            }
+            if (refundState !== 'completed') continue;
+            const refunded = exactMinor(refund.amount?.totalPrice);
+            if (refunded <= 0) throw new Error('order_payment_amount_mismatch');
+            refunds.push({ id: refund.id, amount: refunded });
+        }
+        if (refunds.reduce((sum, refund) => sum + refund.amount, 0) > amount) throw new Error('order_payment_amount_mismatch');
+        captures.push({ id: record.id, amount, refunds: refunds.sort((a, b) => a.id.localeCompare(b.id)) });
+    }
+    return { transactionId: transaction.id, state: transaction.stateMachineState?.technicalName,
+        currency: order.currency?.isoCode, total: exactMinor(order.amountTotal), captures: captures.sort((a, b) => a.id.localeCompare(b.id)) };
+}
+
+export function planOrderCaptures(order, expected, assignment, configuration) {
+    if (order.id !== expected.orderId || !shopwareOrderId.test(order.id ?? '') || order.salesChannelId !== assignment.shopwareSalesChannelId) {
+        throw new Error('queued_order_channel_mismatch');
+    }
+    const ledger = inspectPaymentCaptures(order);
+    const transaction = order.transactions[0];
+    if (ledger.transactionId !== expected.transactionId || !capturedStates.has(ledger.state)
+        || !['open', 'in_progress', 'completed'].includes(order.stateMachineState?.technicalName)) throw new Error('order_payment_source_changed');
+    if (!configuration.orderImport || ledger.currency !== configuration.orderImport.currency || order.currencyFactor !== 1
+        || order.currency?.totalRounding?.decimals !== 2) throw new Error('order_currency_or_tax_mode_unsupported');
+    const paymentId = mapTarget(configuration.mappings.payment, transaction.paymentMethodId);
+    if (!paymentId) throw new Error('payment_mapping_missing_or_ambiguous');
+    if (!configuration.mappings.payment.some(row => row.importCaptures === true && row.plentyId === paymentId
+        && row.shopwareId === transaction.paymentMethodId)) throw new Error('order_capture_mapping_disabled');
+    if (ledger.captures.some(capture => capture.refunds.length)) throw new Error('order_captured_payment_has_refunds');
+    const paid = ledger.captures.reduce((sum, capture) => sum + capture.amount, 0);
+    if (!paid || paid > ledger.total || exactMinor(transaction.amount?.totalPrice) !== ledger.total
+        || (ledger.state === 'paid' && paid !== ledger.total) || (ledger.state === 'paid_partially' && paid === ledger.total)) {
+        throw new Error('order_capture_amount_mismatch');
+    }
+    const scope = [configuration.plentyClientId, assignment.shopwareSalesChannelId, order.id, ledger.transactionId].join(':');
+    const reference = value => createHash('sha256').update(value).digest('hex').slice(0, 40);
+    const common = { methodId: Number(paymentId), currency: ledger.currency };
+    return { ...common, gross: ledger.total, paid, originalReference: 'ww-sw-pay-' + reference(scope),
+        payments: ledger.captures.map(({ id, amount }) => ({ ...common, id, gross: amount, reference: 'ww-sw-cap-' + reference(scope + ':' + id) })) };
 }
 
 export function planLateOrderPayment(order, expected, assignment, configuration) {
@@ -180,7 +257,9 @@ export async function planOrder(order, assignment, configuration, read) {
     if (summary.issues.length) throw new Error(summary.issues[0]);
     if (!shopwareOrderId.test(order.id ?? '') || order.deliveries.length !== 1) throw new Error('order_split_delivery_unsupported');
     const transaction = primary(order.transactions, order.primaryOrderTransactionId);
-    if (order.stateMachineState?.technicalName !== 'open' || !paymentStates.has(transaction?.stateMachineState?.technicalName)) {
+    const paymentMapping = configuration.mappings.payment.find(row => row.plentyId === summary.paymentId);
+    const captureMode = paymentMapping?.importCaptures === true && capturedStates.has(transaction?.stateMachineState?.technicalName);
+    if (order.stateMachineState?.technicalName !== 'open' || (!captureMode && !paymentStates.has(transaction?.stateMachineState?.technicalName))) {
         throw new Error('order_or_payment_state_unsupported');
     }
     const settings = configuration.orderImport;
@@ -239,13 +318,14 @@ export async function planOrder(order, assignment, configuration, read) {
         });
     }
     if (gross !== cents(order.amountTotal)) throw new Error('order_gross_total_mismatch');
-    const payment = planPayment(order, transaction, assignment, configuration, summary.paymentId, gross);
+    const payment = captureMode ? null : planPayment(order, transaction, assignment, configuration, summary.paymentId, gross);
+    const captures = captureMode ? planOrderCaptures(order, { orderId: order.id, transactionId: transaction.id }, assignment, configuration) : null;
     const customerKey = requiredText(customer.customerId ?? customer.id, 80, 'order_customer_invalid');
     const contactId = 'ww-sw-' + createHash('sha256')
         .update(configuration.plentyClientId + ':' + assignment.shopwareSalesChannelId + ':' + customerKey).digest('hex').slice(0, 32);
 
     return {
-        externalId, gross, billing, shipping, ...(payment ? { payment } : {}),
+        externalId, gross, billing, shipping, ...(payment ? { payment } : {}), ...(captures ? { captures } : {}),
         contact: {
             typeId: 1, externalId: contactId, plentyId: configuration.plentyClientId, referrerId: assignment.plentyReferrerId,
             firstName: requiredText(customer.firstName, 128, 'order_customer_invalid'),
