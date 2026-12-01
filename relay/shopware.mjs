@@ -10,8 +10,8 @@ const captureAssociations = {
         associations: { stateMachineState: {}, refunds: { limit: 101, associations: { stateMachineState: {} } } } },
 };
 const captureIncludes = {
-    order_transaction_capture: ['id', 'stateMachineState', 'amount', 'refunds'],
-    order_transaction_capture_refund: ['id', 'stateMachineState', 'amount'],
+    order_transaction_capture: ['id', 'stateId', 'stateMachineState', 'amount', 'refunds'],
+    order_transaction_capture_refund: ['id', 'stateId', 'stateMachineState', 'amount'],
 };
 const referenceEntities = new Map([
     ['salesChannel', 'sales-channel'], ['payment', 'payment-method'], ['shipping', 'shipping-method'],
@@ -367,7 +367,7 @@ export class ShopwareAdmin {
                     ...(includeDetails ? ['shippingOrderAddress'] : [])],
                 ...details.includes,
             },
-        });
+        }, includeDetails);
     }
 
     async orderPaymentMetadata(id) {
@@ -384,10 +384,10 @@ export class ShopwareAdmin {
                 currency: ['id', 'isoCode', 'totalRounding'],
                 state_machine_state: ['id', 'technicalName'],
             },
-        });
+        }, true);
     }
 
-    async #orderSource(id, criteria) {
+    async #orderSource(id, criteria, resolveCaptures) {
         if (!shopwareId.test(id ?? '')) throw new Error('invalid_shopware_order_id');
         const result = await this.#request('/api/search/order', {
             method: 'POST',
@@ -396,7 +396,26 @@ export class ShopwareAdmin {
         const order = result?.data?.[0];
         if (!order) throw new Error('queued_order_not_found');
         if (order.id !== id) throw new Error('unexpected_shopware_order');
-        return order.attributes ?? order;
+        const fields = order.attributes ?? order;
+        if (resolveCaptures) await this.#resolveCaptureStates(fields.transactions);
+        return fields;
+    }
+
+    async #resolveCaptureStates(transactions) {
+        const captures = (transactions ?? []).flatMap(transaction => transaction.captures ?? []);
+        const unresolved = [...captures, ...captures.flatMap(capture => capture.refunds ?? [])]
+            .filter(row => !row.stateMachineState?.technicalName && shopwareId.test(row.stateId ?? ''));
+        if (!unresolved.length) return;
+        const stateIds = [...new Set(unresolved.map(row => row.stateId))];
+        const result = await this.#request('/api/search/state-machine-state', { method: 'POST', data: {
+            limit: stateIds.length, filter: [{ type: 'equalsAny', field: 'id', value: stateIds }],
+            includes: { state_machine_state: ['id', 'technicalName'] },
+        } });
+        const states = new Map((result?.data ?? []).map(row => [row.id, (row.attributes ?? row).technicalName]));
+        for (const row of unresolved) {
+            const technicalName = states.get(row.stateId);
+            if (technicalName) row.stateMachineState = { id: row.stateId, technicalName };
+        }
     }
 
     async orderOverview(salesChannelId, { status = 'all', limit = 25, before } = {}) {

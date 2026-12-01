@@ -17,7 +17,7 @@ const fetchOriginal = globalThis.fetch;
 let response = Response.json(report);
 globalThis.fetch = async (target, options) => {
     requests.push({ path: new URL(target).pathname, query: new URL(target).searchParams, method: options.method });
-    return response;
+    return typeof response === 'function' ? response(new URL(target), options) : response;
 };
 
 try {
@@ -56,6 +56,20 @@ try {
     assert.equal((await admin.confirmTransferredPayment(order, transactionId, 501)).plentyOrderId, '501');
     assert.equal(requests.at(-1).method, 'PUT');
     await assert.rejects(() => admin.confirmTransferredPayment(order, transactionId, 502), /shopware_payment_confirmation_mismatch/);
+
+    const captureState = 'e'.repeat(32);
+    const refundState = 'f'.repeat(32);
+    response = (url, options) => {
+        if (url.pathname === '/api/search/order') return Response.json({ data: [{ id: order, transactions: [{
+            id: transactionId, captures: [{ stateId: captureState, stateMachineState: null, refunds: [{ stateId: refundState, stateMachineState: null }] }],
+        }] }] });
+        assert.equal(url.pathname, '/api/search/state-machine-state');
+        assert.deepEqual(JSON.parse(options.body).filter[0].value, [captureState, refundState]);
+        return Response.json({ data: [{ id: captureState, technicalName: 'completed' }, { id: refundState, technicalName: 'failed' }] });
+    };
+    const capture = (await admin.orderPaymentMetadata(order)).transactions[0].captures[0];
+    assert.equal(capture.stateMachineState.technicalName, 'completed');
+    assert.equal(capture.refunds[0].stateMachineState.technicalName, 'failed');
 } finally {
     globalThis.fetch = fetchOriginal;
 }
