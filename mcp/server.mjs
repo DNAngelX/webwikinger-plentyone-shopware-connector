@@ -9,6 +9,7 @@ import { legacySettingsApi, listLegacySettings, reviewLegacySettings } from "../
 import { inspectPaymentCaptures } from "../relay/order-plan.mjs";
 import { orderStatusActions } from "../relay/order-status.mjs";
 import { orderDocumentTypes } from "../relay/order-document.mjs";
+import { syncActiveOrderAddresses } from "../relay/order-address-change.mjs";
 import { reviewLegacyProducts } from "../relay/legacy-product-preflight.mjs";
 import { legacyReferenceId } from "../relay/legacy-product-references.mjs";
 import { reviewLegacyVisibility } from "../relay/legacy-visibility.mjs";
@@ -534,6 +535,30 @@ if (process.env.SHOPWARE_CONNECTOR_URL) {
         },
         annotations: { readOnlyHint: true },
     }, ({ salesChannelId, ...filters }) => shopwareCall(shop => shop.orderOverview(salesChannelId, filters)));
+
+    const addressChangeInput = { connectionKey: key, salesChannelId: shopwareId, orderId: shopwareId };
+    const orderAddresses = async ({ connectionKey, salesChannelId, orderId }, apply) => {
+        try {
+            const result = await syncActiveOrderAddresses({ connection: connectionKey, channel: salesChannelId, orderId, apply }, { origin: endpoint, token });
+            return { structuredContent: result, content: [{ type: "text", text: JSON.stringify(result) }] };
+        } catch (error) {
+            const code = /^[a-zA-Z0-9_]{1,140}$/.test(error?.message ?? '') ? error.message : 'order_address_change_failed';
+            return { isError: true, content: [{ type: "text", text: code }] };
+        }
+    };
+    server.registerTool("order_address_preview", {
+        description: "Check which addresses changed on one transferred order. Results contain order IDs and address roles.",
+        inputSchema: addressChangeInput,
+        annotations: { readOnlyHint: true },
+    }, input => orderAddresses(input, false));
+
+    if (process.env.PLENTY_ORDER_JOURNAL) {
+        server.registerTool("order_address_apply", {
+            description: "Apply the current Shopware address changes to one eligible, already transferred PlentyONE order.",
+            inputSchema: addressChangeInput,
+            annotations: { destructiveHint: true, idempotentHint: true },
+        }, input => orderAddresses(input, true));
+    }
 
     server.registerTool("shopware_pending_order_payments", {
         description: "Read fully paid Shopware transactions pending transfer for existing PlentyONE orders. Requires companion 0.1.9 or later.",

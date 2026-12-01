@@ -485,6 +485,26 @@ export class ShopwareAdmin {
         });
     }
 
+    async orderAddressMetadata(id) {
+        return this.#orderSource(id, {
+            associations: {
+                stateMachineState: {}, billingAddress: { associations: { country: {} } },
+                orderCustomer: { associations: { customer: {} } },
+                deliveries: { limit: 2, associations: { stateMachineState: {}, shippingOrderAddress: { associations: { country: {} } } } },
+            },
+            includes: {
+                order: ['id', 'salesChannelId', 'stateMachineState', 'billingAddressId', 'billingAddress', 'orderCustomer', 'deliveries'],
+                order_delivery: ['id', 'stateMachineState', 'shippingOrderAddressId', 'shippingOrderAddress'],
+                state_machine_state: ['id', 'technicalName'],
+                order_customer: ['id', 'customerId', 'email', 'customer'],
+                customer: ['id', 'guest'],
+                country: ['id', 'iso'],
+                order_address: ['id', 'firstName', 'lastName', 'company', 'street', 'zipcode', 'city', 'country',
+                    'additionalAddressLine1', 'additionalAddressLine2', 'phoneNumber'],
+            },
+        });
+    }
+
     async applyOrderShipment(id, data) {
         if (!shopwareId.test(id ?? '')) throw new Error('invalid_shopware_order_id');
         const path = '/api/_action/webwikinger-plenty/v1/orders/' + id + '/shipment';

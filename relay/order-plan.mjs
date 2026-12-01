@@ -64,7 +64,7 @@ function requiredText(value, length, error) {
     return value;
 }
 
-function addressPlan(address, id, countries, email, externalId) {
+export function addressPlan(address, id, countries, email, externalId) {
     if (address?.id !== id) throw new Error('order_address_mismatch');
     const matching = countries.filter(country => country.isoCode2 === address.country?.iso);
     if (matching.length !== 1 || !positiveInt(matching[0].id) || Number(matching[0].isCountryStateMandatory) === 1) {
@@ -88,6 +88,11 @@ function addressPlan(address, id, countries, email, externalId) {
             options,
         },
     };
+}
+
+export function orderContactReference(customer, clientId, salesChannelId) {
+    const customerKey = requiredText(customer.customerId ?? customer.id, 80, 'order_customer_invalid');
+    return 'ww-sw-' + createHash('sha256').update(clientId + ':' + salesChannelId + ':' + customerKey).digest('hex').slice(0, 32);
 }
 
 function resolveVat(rows, timestamp) {
@@ -343,9 +348,7 @@ export async function planOrder(order, assignment, configuration, read, lookupMa
     if (gross !== cents(order.amountTotal)) throw new Error('order_gross_total_mismatch');
     const payment = captureMode ? null : planPayment(order, transaction, assignment, configuration, summary.paymentId, gross);
     const captures = captureMode ? planOrderCaptures(order, { orderId: order.id, transactionId: transaction.id }, assignment, configuration) : null;
-    const customerKey = requiredText(customer.customerId ?? customer.id, 80, 'order_customer_invalid');
-    const contactId = 'ww-sw-' + createHash('sha256')
-        .update(configuration.plentyClientId + ':' + assignment.shopwareSalesChannelId + ':' + customerKey).digest('hex').slice(0, 32);
+    const contactId = orderContactReference(customer, configuration.plentyClientId, assignment.shopwareSalesChannelId);
 
     return {
         externalId, gross, billing, shipping, ...(payment ? { payment } : {}), ...(captures ? { captures } : {}),

@@ -251,6 +251,18 @@ its recorded capture, the credit note's origin and the amount before booking
 a debit on the note. This payment record accounts for a refund the provider
 has already completed. `shopware_pending_order_refunds` lists the pending orders.
 
+Run `node relay/sync-order-addresses.mjs <connection-key> <sales-channel-id>
+<shopware-order-id>` to review changes to the billing or shipping address of
+an already transferred order. The preview reports the affected roles with no
+address values. Append `--apply` to update the order through the active
+connection. MCP offers `order_address_preview` and `order_address_apply`.
+Apply uses the same durable `PLENTY_ORDER_JOURNAL` as the order worker.
+The update is available for registered customers on open, unshipped orders
+before documents have been created, starting ten minutes after import. It
+creates an order-specific address snapshot, then verifies the updated relation.
+An existing manually linked address or an adopted legacy reference requires
+manual review. Address changes currently use these on-demand commands.
+
 For shipping confirmation, enable **Versandstatus und Sendungsnummern an
 Shopware übertragen** (`exportShipments: true`) in the released connection,
 enable the **Bestellungen** job, and install companion 0.1.13 or later. In

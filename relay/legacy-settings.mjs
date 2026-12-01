@@ -2,6 +2,9 @@
 
 import { createHash } from 'node:crypto';
 import { ShopwareAdmin, shopwareOrigin, shopwareAccessToken } from './shopware.mjs';
+import { plentyApi as legacySettingsApi } from './plenty-session.mjs';
+
+export { legacySettingsApi };
 
 const wizardPath = 'wizards/psc-configuration-assistant/data';
 const connector = 'webwikinger-shopware/v1/';
@@ -22,29 +25,6 @@ const options = { item_cross_selling: 'exportCrossSelling', variation_overwrite:
     variation_copy: 'exportMainVariationCopies' };
 const mediaKeys = new Map([['product', 'default'], ['file_type_properties', 'productFiles']]);
 const bidirectional = new Set(['payment', 'shipping', 'channel']);
-
-export function legacySettingsApi(origin, token) {
-    const url = new URL(origin);
-    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash
-        || url.pathname !== '/' || typeof token !== 'string' || token === '') {
-        throw new Error('invalid_plenty_configuration');
-    }
-    return async (path, body, method = body === undefined ? 'GET' : 'POST', responseType = 'json') => {
-        const headers = { Accept: 'application/json', Authorization: 'Bearer ' + token };
-        const options = { method, headers, redirect: 'error', signal: AbortSignal.timeout(20000) };
-        if (body !== undefined) {
-            headers['Content-Type'] = 'application/json';
-            options.body = JSON.stringify(body);
-        }
-        const reply = await fetch(new URL('/rest/' + path, url), options);
-        if (!reply.ok) throw new Error('plenty_http_' + reply.status);
-        if (responseType === 'status') {
-            await reply.body?.cancel();
-            return true;
-        }
-        return reply.json();
-    };
-}
 
 function entries(data) {
     if (data?.wizardKey !== 'psc-configuration-assistant' || !data.data || typeof data.data !== 'object') {
