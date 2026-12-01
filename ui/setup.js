@@ -21,6 +21,7 @@ const productMappingSetId = form.elements.namedItem('productMappingSetId');
 const productCopyMappingSetId = form.elements.namedItem('productCopyMappingSetId');
 const productMappingRole = document.getElementById('product-mapping-role');
 const productMappingSearch = document.getElementById('product-mapping-search');
+const productMappingSearchType = document.getElementById('product-mapping-search-type');
 const productMappingResults = document.getElementById('product-mapping-results');
 const productMappingRows = document.getElementById('product-mapping-set-rows');
 const productMappingStatus = document.getElementById('product-mapping-status');
@@ -400,6 +401,12 @@ async function api(path, body) {
         if (data.error === 'product_mapping_removal_stale' || data.error === 'product_mapping_removal_selection_missing') {
             throw new Error('Die Auswahl passt nicht zur geladenen Revision. Lade den Entwurf und prüfe die Auswahl erneut.');
         }
+        if (data.error === 'product_mapping_sku_ambiguous') {
+            throw new Error('Die SKU ist mehrdeutig. Suche stattdessen nach der PlentyONE-Varianten-ID.');
+        }
+        if (data.error === 'product_mapping_sku_unavailable') {
+            throw new Error('PlentyONE konnte die SKU gerade nicht nachschlagen.');
+        }
         if (typeof data.error === 'string' && Object.hasOwn(shipmentErrors, data.error)) {
             throw new Error(shipmentErrors[data.error]);
         }
@@ -668,21 +675,40 @@ async function showProductMappingList(page) {
     const showCopies = productMappingRole.value === 'copy';
     const id = (showCopies ? productCopyMappingSetId : productMappingSetId).value.trim();
     const search = productMappingSearch.value.trim();
-    if (!/^[a-f0-9]{64}$/.test(id) || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(connection)) {
+    const sku = search && productMappingSearchType.value === 'sku' ? productMappingSearch.value : '';
+    const saved = productMappingRemovalBase();
+    if (sku && !saved) {
+        productMappingStatus.textContent = 'Speichere oder lade den Entwurf, um nach einer SKU zu suchen.';
+        return;
+    }
+    if (!sku && (!/^[a-f0-9]{64}$/.test(id) || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(connection))) {
         productMappingStatus.textContent = 'Gib eine Listen-ID und einen gültigen Verbindungsschlüssel ein.';
         return;
     }
     const query = new URLSearchParams({ page: String(page) });
-    if (/^[a-f0-9]{32}$/.test(search)) query.set('shopwareId', search);
-    else if (/^[1-9][0-9]{0,9}$/.test(search)) query.set('variationId', search);
-    else if (search) {
-        productMappingStatus.textContent = 'Gib eine Varianten-ID oder eine vollständige Shopware-Produkt-ID ein.';
-        return;
+    if (!sku) {
+        if (/^[a-f0-9]{32}$/.test(search)) query.set('shopwareId', search);
+        else if (/^[1-9][0-9]{0,9}$/.test(search)) query.set('variationId', search);
+        else if (search) {
+            productMappingStatus.textContent = 'Gib eine Varianten-ID oder eine vollständige Shopware-Produkt-ID ein.';
+            return;
+        }
     }
     loadProductMappings.disabled = true;
     productMappingStatus.textContent = 'Liste wird geladen …';
     try {
-        const view = await api('/connections/' + encodeURIComponent(connection) + '/product-mapping-sets/' + id + '?' + query);
+        let view;
+        if (sku) {
+            const searchQuery = new URLSearchParams({ sku, role: showCopies ? 'copy' : 'main' });
+            const { entry, setId } = await api('/setup/drafts/' + saved.revision + '/product-mapping?' + searchQuery);
+            if (setId !== (id || null) || (entry !== null && (!Number.isInteger(entry?.variationId) || entry.variationId < 1
+                || (entry.shopwareId !== null && !/^[a-f0-9]{32}$/.test(entry.shopwareId ?? ''))))) {
+                throw new Error('Die Zuordnung zur SKU konnte nicht bestätigt werden.');
+            }
+            view = { page: 1, pages: 1, count: entry === null ? 0 : 1, entries: entry === null ? [] : [entry] };
+        } else {
+            view = await api('/connections/' + encodeURIComponent(connection) + '/product-mapping-sets/' + id + '?' + query);
+        }
         if (request !== productMappingRequest) return;
         productMappingPage = view.page;
         previousProductMappings.disabled = view.page <= 1;
@@ -747,6 +773,7 @@ productMappingRole.addEventListener('change', () => {
     showProductMappingList(1);
 });
 productMappingSearch.addEventListener('input', () => resetProductMappingList(false));
+productMappingSearchType.addEventListener('change', () => resetProductMappingList(false));
 form.elements.namedItem('connectionKey').addEventListener('input', resetProductMappingList);
 productMappingSearch.addEventListener('keydown', event => {
     if (event.key === 'Enter') {

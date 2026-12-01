@@ -173,7 +173,8 @@
               </div>
               <div class="actions reference-actions">
                 <label>Zuordnungstyp<select id="product-mapping-role"><option value="main">Produkt</option><option value="copy">Variantenkopie</option></select></label>
-                <label>Varianten-ID oder Shopware-Produkt-ID<input id="product-mapping-search" maxlength="32" type="search" spellcheck="false"></label>
+                <label>Suchfeld<select id="product-mapping-search-type"><option value="id">Varianten-ID oder Shopware-ID</option><option value="sku">PlentyONE-SKU</option></select></label>
+                <label>Suchwert<input id="product-mapping-search" maxlength="64" type="search" spellcheck="false"></label>
                 <button type="button" id="load-product-mappings">Anzeigen</button>
                 <button type="button" id="previous-product-mappings" disabled>Zurück</button>
                 <button type="button" id="next-product-mappings" disabled>Weiter</button>

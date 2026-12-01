@@ -1644,6 +1644,8 @@
           {"name": "revision", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"}},
           {"name": "variationId", "in": "query", "schema": {"type": "integer", "minimum": 1}},
           {"name": "shopwareId", "in": "query", "schema": {"type": "string", "pattern": "^[a-f0-9]{32}$"}},
+          {"name": "sku", "in": "query", "schema": {"type": "string", "minLength": 1, "maxLength": 64},
+            "description": "Exact PlentyONE variation number. Supply only one lookup field."},
           {"name": "role", "in": "query", "schema": {"type": "string", "enum": ["main", "copy"], "default": "main"},
             "description": "Use copy to look up an explicitly mapped sellable child of a PlentyONE main variation."}
         ],
@@ -1651,7 +1653,8 @@
           "200": {"description": "Effective entry and mapping set ID, each nullable"},
           "403": {"description": "Backend administrator required"},
           "404": {"description": "Draft or mapping set not found"},
-          "422": {"description": "Supply exactly one valid product or variation ID"}
+          "422": {"description": "Supply one valid lookup field. Ambiguous variation numbers are rejected."},
+          "502": {"description": "PlentyONE SKU lookup or mapping storage temporarily unavailable"}
         }
       }
     },

@@ -1097,6 +1097,9 @@ The REST API offers block upload, sealing, paging and lookup. MCP exposes
 `product_mapping_store_block`, `product_mapping_seal_set`,
 `product_mapping_read_page` and `product_mapping_lookup`. Pass `role=copy` to
 the REST lookup or `role: "copy"` to the MCP tool to look up a sellable copy.
+Choose **PlentyONE-SKU** in the grid, or send `sku` in REST or MCP, to search
+the saved draft by its exact PlentyONE variation number. The lookup resolves
+the effective assignment, including an individual override or exclusion.
 Use the REST removal preview and confirmation routes or the MCP tools
 `product_mapping_preview_removal` and `product_mapping_remove_from_draft`
 to save the same change. Pass `role: "copy"` to both calls to keep the parent.

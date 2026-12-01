@@ -11,6 +11,7 @@ use Plenty\Plugin\Http\Response;
 use RuntimeException;
 use Throwable;
 use WebwikingerShopware\Setup\Administrator;
+use WebwikingerShopware\Setup\CoreAccountApi;
 use WebwikingerShopware\Setup\DraftRepository;
 use WebwikingerShopware\Setup\ProductMappingRemoval;
 use WebwikingerShopware\Setup\ProductMappingRepository;
@@ -89,19 +90,28 @@ class ProductMappingController extends Controller
         }
     }
 
-    public function lookup(string $revision, Request $request, Response $response)
+    public function lookup(string $revision, Request $request, Response $response, CoreAccountApi $account)
     {
         try {
             $configuration = $this->configuration($revision, $request);
             $variationInput = $request->get('variationId');
             $product = $request->get('shopwareId');
+            $sku = $request->get('sku');
             $variation = filter_var($variationInput, FILTER_VALIDATE_INT);
             $role = $request->get('role', 'main');
-            if (($variationInput === null) === ($product === null)
+            if (count(array_filter([$variationInput, $product, $sku], static fn ($value): bool => $value !== null)) !== 1
                 || ($variationInput !== null && ($variation === false || $variation < 1))
                 || ($product !== null && !ProductMappingRepository::isProductId($product))
                 || !in_array($role, ['main', 'copy'], true)) {
                 throw new InvalidArgumentException('product_mapping_lookup_invalid');
+            }
+            if ($sku !== null) {
+                $variation = $this->skuVariationId($sku, $request, $account);
+                if ($variation === null) {
+                    $setField = $role === 'copy' ? 'productCopyMappingSetId' : 'productMappingSetId';
+
+                    return $response->json(['setId' => $configuration[$setField] ?? null, 'entry' => null]);
+                }
             }
             if ($role === 'copy') {
                 $setId = $configuration['productCopyMappingSetId'] ?? null;
@@ -134,6 +144,30 @@ class ProductMappingController extends Controller
         } catch (Throwable $exception) {
             return $this->failure($response, $exception);
         }
+    }
+
+    private function skuVariationId($sku, Request $request, CoreAccountApi $account): ?int
+    {
+        if (!is_string($sku) || trim($sku) === '' || preg_match('/\A[^\x00-\x1f\x7f]{1,64}\z/u', $sku) !== 1) {
+            throw new InvalidArgumentException('product_mapping_lookup_invalid');
+        }
+        $result = $account->variationBySku($request, $sku)['data'] ?? null;
+        if (!is_array($result['entries'] ?? null) || !is_bool($result['isLastPage'] ?? null)) {
+            throw new RuntimeException('product_mapping_sku_unavailable');
+        }
+        $matches = array_values(array_filter($result['entries'], static fn ($row): bool => ($row['number'] ?? null) === $sku));
+        if (!$result['isLastPage'] || count($matches) > 1) {
+            throw new InvalidArgumentException('product_mapping_sku_ambiguous');
+        }
+        if ($matches === []) {
+            return null;
+        }
+        $id = $matches[0]['id'] ?? null;
+        if (!is_int($id) || $id < 1 || $id > 2147483647) {
+            throw new RuntimeException('product_mapping_sku_unavailable');
+        }
+
+        return $id;
     }
 
     public function removalPreview(string $revision, Request $request, Response $response, ProductMappingRemoval $removal)
@@ -187,6 +221,9 @@ class ProductMappingController extends Controller
         }
         if (in_array($code, ['connection_update_in_progress', 'connection_key_mismatch', 'connection_detached', 'product_mapping_removal_stale'], true)) {
             return $response->json(['error' => $code], 409);
+        }
+        if ($code === 'product_mapping_sku_unavailable') {
+            return $response->json(['error' => $code], 502);
         }
 
         return $response->json(['error' => 'product_mapping_storage_unavailable'], 502);

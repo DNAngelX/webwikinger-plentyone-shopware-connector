@@ -114,6 +114,11 @@ class CoreAccountApi
         return $this->get($request, 'items/variations?itemsPerPage=100&isMain=true&itemId=' . rawurlencode(implode(',', $itemIds)));
     }
 
+    public function variationBySku(Request $request, string $sku): array
+    {
+        return $this->get($request, 'items/variations?itemsPerPage=2&numberExact=' . rawurlencode($sku));
+    }
+
     public function cataloguePage(Request $request, int $page): array
     {
         return $this->get($request, 'catalogs/catalogs?itemsPerPage=50&page=' . $page);
