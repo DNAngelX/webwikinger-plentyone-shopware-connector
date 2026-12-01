@@ -97,10 +97,10 @@ server.registerTool("catalogue_template", {
 }, () => call("catalogue/template"));
 
 server.registerTool("catalogue_preview", {
-    description: "Check the first 25 records of the catalogue referenced by a setup draft.",
-    inputSchema: { revision: z.string().regex(/^[a-f0-9]{64}$/) },
+    description: "Check the first 25 records or a specific native catalogue page referenced by a setup draft.",
+    inputSchema: { revision: z.string().regex(/^[a-f0-9]{64}$/), page: z.number().int().min(1).max(10000).optional() },
     annotations: { readOnlyHint: true },
-}, ({ revision }) => call("setup/drafts/" + revision + "/catalogue-preview"));
+}, ({ revision, page }) => call("setup/drafts/" + revision + "/catalogue-preview" + (page ? '?page=' + page : '')));
 
 server.registerTool("sync_list_runs", {
     description: "List completed connector runs and their confirmed product and image counts.",

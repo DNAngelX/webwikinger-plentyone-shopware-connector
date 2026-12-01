@@ -49,8 +49,12 @@ export async function collectImagePlans(products, entries, configuration, read) 
     const validEntries = entries.filter(row => row.issues.length === 0);
     if (validEntries.length === 0) return new Map();
     const variationIds = validEntries.map(row => row.variationId);
-    const listing = await read('pim/variations?' + new URLSearchParams({ ids: variationIds.join(','), with: 'base' }));
-    const items = new Map(listing.entries.map(row => [Number(row.id), Number(row.base?.itemId)]));
+    const items = new Map();
+    for (let index = 0; index < variationIds.length; index += 25) {
+        const ids = variationIds.slice(index, index + 25);
+        const listing = await read('pim/variations?' + new URLSearchParams({ ids: ids.join(','), with: 'base', itemsPerPage: '25' }));
+        for (const row of listing.entries) items.set(Number(row.id), Number(row.base?.itemId));
+    }
     const productVariations = new Map(validEntries.map(row => [row.productNumber, row.variationId]));
     const plans = new Map();
     const itemsWithImages = new Map();

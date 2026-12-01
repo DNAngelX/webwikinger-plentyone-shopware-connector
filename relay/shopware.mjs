@@ -95,6 +95,7 @@ export class ShopwareAdmin {
             if (parent?.data?.id !== payload.parentId) {
                 throw new Error('parent_not_confirmed');
             }
+            await this.#confirmVariantOptions(payload.parentId, payload.options ?? []);
         }
 
         await this.#upsert('product', payload);
@@ -106,11 +107,34 @@ export class ShopwareAdmin {
         return { id: payload.id, productNumber: payload.productNumber };
     }
 
-    async attachImage({ productId, bytes, extension, position, cover, title, alt, sourceKey }) {
+    async #confirmVariantOptions(parentId, options) {
+        if (!Array.isArray(options) || options.some(option => !shopwareId.test(option?.id ?? ''))) {
+            throw new Error('invalid_variant_options');
+        }
+        if (options.length === 0) return;
+        const ids = [...new Set(options.map(option => option.id))];
+        const existing = await this.#request('/api/search/product-configurator-setting', {
+            method: 'POST',
+            data: {
+                limit: ids.length,
+                filter: [{ type: 'equals', field: 'productId', value: parentId },
+                    { type: 'equalsAny', field: 'optionId', value: ids }],
+            },
+        });
+        const assigned = new Set((existing?.data ?? []).map(row => (row.attributes ?? row).optionId));
+        for (const optionId of ids) {
+            if (assigned.has(optionId)) continue;
+            const id = createHash('sha256').update(parentId + ':option:' + optionId).digest('hex').slice(0, 32);
+            await this.#upsert('product_configurator_setting', { id, productId: parentId, optionId });
+        }
+    }
+
+    async attachImage({ productId, bytes, extension, position, cover, title, alt, sourceKey, mediaFolderId }) {
         if (!shopwareId.test(productId) || !Buffer.isBuffer(bytes) || bytes.length < 1
             || bytes.length > 12_000_000 || !['png', 'jpg', 'webp'].includes(extension)
             || typeof sourceKey !== 'string' || sourceKey.length < 1 || sourceKey.length > 120
-            || !Number.isSafeInteger(position) || position < 0 || typeof cover !== 'boolean') {
+            || !Number.isSafeInteger(position) || position < 0 || typeof cover !== 'boolean'
+            || (mediaFolderId !== undefined && !shopwareId.test(mediaFolderId))) {
             throw new Error('invalid_image_work');
         }
         const product = await this.#request('/api/product/' + productId);
@@ -121,7 +145,7 @@ export class ShopwareAdmin {
         const productMediaId = this.#id('attachment', productId, sourceKey);
         const media = await this.#request('/api/media/' + mediaId, { allowNotFound: true });
         if (!media) {
-            await this.#upsert('media', { id: mediaId, private: false });
+            await this.#upsert('media', { id: mediaId, private: false, ...(mediaFolderId ? { mediaFolderId } : {}) });
         }
         if (!entityFields(media)?.fileName) {
             const query = new URLSearchParams({ extension, fileName: 'ww-' + mediaId });
@@ -136,8 +160,14 @@ export class ShopwareAdmin {
         }
         const normalizedTitle = typeof title === 'string' ? title : '';
         const normalizedAlt = typeof alt === 'string' ? alt : '';
-        if ((uploadedFields.title ?? '') !== normalizedTitle || (uploadedFields.alt ?? '') !== normalizedAlt) {
-            await this.#upsert('media', { id: mediaId, title: normalizedTitle || null, alt: normalizedAlt || null });
+        if ((uploadedFields.title ?? '') !== normalizedTitle || (uploadedFields.alt ?? '') !== normalizedAlt
+            || (mediaFolderId && uploadedFields.mediaFolderId !== mediaFolderId)) {
+            await this.#upsert('media', { id: mediaId, title: normalizedTitle || null, alt: normalizedAlt || null,
+                ...(mediaFolderId ? { mediaFolderId } : {}) });
+            if (mediaFolderId) {
+                const updated = await this.#request('/api/media/' + mediaId);
+                if (entityFields(updated)?.mediaFolderId !== mediaFolderId) throw new Error('media_folder_not_confirmed');
+            }
         }
 
         await this.#upsert('product_media', { id: productMediaId, productId, mediaId, position });

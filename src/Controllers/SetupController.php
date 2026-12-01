@@ -163,9 +163,14 @@ class SetupController extends Controller
         if ($currencyId !== null && (!is_string($currencyId) || !preg_match('/\A[0-9a-f]{32}\z/', $currencyId))) {
             return $response->json(['error' => 'currency_id_invalid'], 422);
         }
+        $requestedPage = $request->get('page');
+        $page = $requestedPage === null ? null : filter_var($requestedPage, FILTER_VALIDATE_INT);
+        if ($page === false || ($page !== null && ($page < 1 || $page > 10000))) {
+            return $response->json(['error' => 'invalid_catalogue_page'], 422);
+        }
         $sourceKey = $application->getPlentyId() . ':' . $draft->connectionKey;
         try {
-            return $response->json($catalogues->preview($draft->configuration, $currencyId, $sourceKey));
+            return $response->json($catalogues->preview($draft->configuration, $currencyId, $sourceKey, $page));
         } catch (InvalidArgumentException $exception) {
             return $response->json(['error' => $exception->getMessage()], 422);
         } catch (Throwable $exception) {

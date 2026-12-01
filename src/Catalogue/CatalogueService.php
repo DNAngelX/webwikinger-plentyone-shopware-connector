@@ -25,7 +25,12 @@ class CatalogueService
         $this->templates = $templates;
     }
 
-    public function preview(array $configuration, ?string $currencyId = null, ?string $sourceKey = null): array
+    public function preview(
+        array $configuration,
+        ?string $currencyId = null,
+        ?string $sourceKey = null,
+        ?int $pageNumber = null
+    ): array
     {
         $id = $configuration['catalogueId'];
         if ($id === null) {
@@ -40,18 +45,30 @@ class CatalogueService
         $taxes = array_column($configuration['mappings']['tax'], 'shopwareId', 'plentyId');
         $export = $this->exports->exportById($id);
         $export->setItemsPerPage(25);
+        if ($pageNumber !== null) {
+            $export->setPage($pageNumber);
+        }
         $rows = [];
         foreach ($export->getResult() as $page) {
             foreach ($page as $row) {
                 if (is_array($row)) {
                     $rows[] = $row;
                 }
-                if (count($rows) >= 25) {
+                if ($pageNumber === null && count($rows) >= 25) {
                     break 2;
                 }
             }
+            if ($pageNumber !== null) {
+                break;
+            }
         }
 
-        return ['catalogueId' => $id] + ProductPreview::batch($rows, $taxes, $currencyId, $sourceKey);
+        $result = ['catalogueId' => $id] + ProductPreview::batch($rows, $taxes, $currencyId, $sourceKey);
+        if ($pageNumber !== null) {
+            $result['page'] = $pageNumber;
+            $result['nextPage'] = $rows === [] ? null : $pageNumber + 1;
+        }
+
+        return $result;
     }
 }

@@ -8,14 +8,18 @@ const revisionPattern = /^[a-f0-9]{64}$/;
 const shopwareId = /^[a-f0-9]{32}$/;
 const [revision, ...options] = process.argv.slice(2);
 const flags = new Set(options);
+const pages = options.filter(option => option.startsWith('--page='));
+const page = pages.length === 1 ? Number(pages[0].slice(7)) : null;
 const apply = flags.has('--apply');
 const images = flags.has('--images');
 const record = flags.has('--record-run');
 const requireActive = flags.has('--require-active');
 if (!revisionPattern.test(revision ?? '') || flags.size !== options.length
     || ((record || requireActive) && !apply)
-    || options.some(option => !['--apply', '--images', '--record-run', '--require-active'].includes(option))) {
-    process.stderr.write('Usage: node relay/run-plan.mjs <draft-revision> [--apply [--record-run] [--require-active]] [--images]\n');
+    || pages.length > 1 || (page !== null && (!/^[1-9][0-9]{0,4}$/.test(pages[0].slice(7)) || page > 10000))
+    || options.some(option => !option.startsWith('--page=')
+        && !['--apply', '--images', '--record-run', '--require-active'].includes(option))) {
+    process.stderr.write('Usage: node relay/run-plan.mjs <draft-revision> [--apply [--record-run] [--require-active]] [--images] [--page=N]\n');
     process.exit(2);
 }
 
@@ -71,13 +75,25 @@ try {
     }
     const currency = required('SHOPWARE_CURRENCY_ID');
     if (!shopwareId.test(currency)) throw new Error('invalid_SHOPWARE_CURRENCY_ID');
-    const preview = await request(api + 'setup/drafts/' + revision + '/catalogue-preview?currencyId=' + currency);
+    const query = new URLSearchParams({ currencyId: currency });
+    if (page !== null) query.set('page', String(page));
+    const preview = await request(api + 'setup/drafts/' + revision + '/catalogue-preview?' + query);
+    if (page !== null && (preview.page !== page || (preview.nextPage !== null && preview.nextPage !== page + 1))) {
+        throw new Error('catalogue_pagination_unavailable');
+    }
 
     const summary = { scanned: preview.entries.length, valid: preview.validCount, confirmed: [], failed: [] };
+    if (page !== null) {
+        summary.page = page;
+        summary.nextPage = preview.nextPage;
+    }
     let origins;
     let plans;
+    let mediaFolderId;
     if (images) {
         if (!draft.configuration.jobs.images) throw new Error('image_job_disabled');
+        mediaFolderId = draft.configuration.mappings.mediaFolder.find(item => item.plentyId === 'default')?.shopwareId;
+        if (mediaFolderId !== undefined && !shopwareId.test(mediaFolderId)) throw new Error('media_folder_id_invalid');
         origins = mediaOrigins(required('PLENTY_MEDIA_ORIGINS'));
         plans = await collectImagePlans(preview.products, preview.entries, draft.configuration, request);
         summary.images = { waitingForProduct: [...plans.values()].flat().length, confirmed: 0, failed: [] };
@@ -100,7 +116,7 @@ try {
                 try {
                     const file = await downloadImage(image.source, origins);
                     await shopware.attachImage({ ...file, productId: product.id, sourceKey: String(image.id),
-                        position: image.position, cover: image.cover, title: image.title, alt: image.alt });
+                        position: image.position, cover: image.cover, title: image.title, alt: image.alt, mediaFolderId });
                     summary.images.confirmed++;
                 } catch (error) {
                     const code = error instanceof Error && /^[a-zA-Z0-9_:.]{1,140}$/.test(error.message)

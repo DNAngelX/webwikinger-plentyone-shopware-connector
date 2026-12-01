@@ -34,8 +34,7 @@ final class RunReport
             }
             $counts[$key] = $count;
         }
-        if ($counts['scanned'] > 25 || $counts['valid'] > $counts['scanned']
-            || $counts['confirmed'] + $counts['failed'] !== $counts['valid']) {
+        if ($counts['valid'] > $counts['scanned'] || $counts['confirmed'] + $counts['failed'] !== $counts['valid']) {
             throw new InvalidArgumentException('run_count_inconsistent');
         }
         $failed = $counts['scanned'] - $counts['valid'] + $counts['failed'] + $counts['imagesFailed'];

@@ -101,7 +101,9 @@ any Shopware writes. The setup UI can run this catalogue preview from a saved
 draft.
 
 `GET /setup/drafts/{revision}/catalogue-preview` reports up to 25 export rows.
-Pass `currencyId` to also receive prepared product payloads.
+Pass `currencyId` to also receive prepared product payloads. Request a native
+PlentyONE batch with `page`, or use `--page=N` in the relay. The response has
+`nextPage` for a non-empty batch, and `null` at the end of the export.
 
 `node relay/run-plan.mjs <revision>` previews the plan. A deliberate run with
 `--apply` writes this batch and reads each product back to confirm it. Set
@@ -119,6 +121,9 @@ image job in the draft and set `PLENTY_MEDIA_ORIGINS` to a comma-separated
 list of trusted HTTPS media origins. When `--apply` is also present, the
 relay downloads and attaches each image after confirming the product in
 Shopware. Failed product writes leave those images waiting in the run report.
+The relay accepts JPEG, PNG and WebP files.
+Use the `default` entry in `mappings.mediaFolder` to choose a Shopware media
+folder for catalogue images.
 
 Use `--apply --record-run` to store the finished run in PlentyONE. The UI
 shows the latest runs for the selected connection and MCP exposes them through

@@ -75,17 +75,25 @@ class ReferenceLookup
         $entries = [];
         $prices = pluginApp(SalesPriceRepositoryContract::class)->all([], 50, $page)->getResult();
         foreach ($prices as $price) {
-            $label = (string) $price->id;
-            foreach ($price->names as $name) {
-                $candidate = (string) ($name->nameInternal ?: $name->nameExternal);
+            $id = (string) (is_array($price) ? $price['id'] ?? '' : $price->id);
+            if ($id === '') {
+                continue;
+            }
+            $label = $id;
+            $names = is_array($price) ? $price['names'] ?? [] : $price->names ?? [];
+            foreach ($names as $name) {
+                $internal = is_array($name) ? $name['nameInternal'] ?? '' : $name->nameInternal ?? '';
+                $external = is_array($name) ? $name['nameExternal'] ?? '' : $name->nameExternal ?? '';
+                $lang = is_array($name) ? $name['lang'] ?? '' : $name->lang ?? '';
+                $candidate = (string) ($internal ?: $external);
                 if ($candidate !== '') {
                     $label = $candidate;
-                    if ($name->lang === 'de') {
+                    if ($lang === 'de') {
                         break;
                     }
                 }
             }
-            $entries[] = ['id' => (string) $price->id, 'label' => $label];
+            $entries[] = ['id' => $id, 'label' => $label];
         }
 
         return $entries;

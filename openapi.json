@@ -395,6 +395,12 @@
               "pattern": "^[a-f0-9]{32}$"
             },
             "description": "When supplied, return proposed Shopware product payloads for this currency."
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 10000 },
+            "description": "Request a native PlentyONE page. Rows from the same item may be returned together."
           }
         ],
         "responses": {
@@ -414,9 +420,10 @@
                     "catalogueId": {
                       "type": "string"
                     },
+                    "page": { "type": "integer", "minimum": 1 },
+                    "nextPage": { "type": ["integer", "null"], "minimum": 1 },
                     "entries": {
                       "type": "array",
-                      "maxItems": 25,
                       "items": {
                         "type": "object",
                         "properties": {
@@ -446,8 +453,7 @@
                     },
                     "validCount": {
                       "type": "integer",
-                      "minimum": 0,
-                      "maximum": 25
+                      "minimum": 0
                     },
                     "products": {
                       "type": "array",
