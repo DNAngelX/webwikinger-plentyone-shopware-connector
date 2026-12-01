@@ -23,8 +23,10 @@ const records = async path => (await readFile(path, 'utf8')).split('\n').filter(
 if (fixture) {
     const record = data => appendFile(fixture, JSON.stringify(data) + '\n');
     const catalogueMode = process.env.WEBWIKINGER_CROSS_SELLING_TEST_CATALOGUE;
+    const oldMappings = catalogueMode === 'old-mappings';
     const configuration = { connectionKey: 'fixture', shopwareUrl: 'https://shop.example.invalid',
-        transport: 'direct', exportCrossSelling: true, jobs: { products: true }, incrementalProducts: Boolean(catalogueMode) };
+        transport: 'direct', exportCrossSelling: true, jobs: { products: true }, incrementalProducts: Boolean(catalogueMode) && !oldMappings,
+        ...(oldMappings ? { productMappingSetId: '4'.repeat(64) } : {}) };
     const isPaused = () => process.env.WEBWIKINGER_CROSS_SELLING_TEST_PAUSE === '1' && process.argv[1].endsWith('run-released.mjs');
     globalThis.fetch = async (input, options) => {
         const url = new URL(input);
@@ -43,7 +45,7 @@ if (fixture) {
         }
         if (path.endsWith('/catalogue-preview')) {
             const page = Number(url.searchParams.get('page'));
-            if (catalogueMode) {
+            if (catalogueMode && !oldMappings) {
                 assert.equal(url.searchParams.get('catalogueFingerprint'), fingerprint);
                 assert.equal(url.searchParams.get('updatedSince'), catalogueMode === 'full' ? null : String(updatedSince));
                 await record({ previewPage: page });
@@ -101,7 +103,7 @@ if (fixture) {
             SHOPWARE_CONNECTOR_URL: 'https://shop.example.invalid', SHOPWARE_CONNECTOR_CONNECTION_KEY: 'fixture',
             SHOPWARE_ACCESS_TOKEN: 'test-token', SHOPWARE_CURRENCY_ID: 'c'.repeat(32),
         } }).catch(error => {
-            if ((paused || catalogueMode === 'old') && error.stdout?.trim()) return { stdout: error.stdout };
+            if ((paused || catalogueMode.startsWith('old')) && error.stdout?.trim()) return { stdout: error.stdout };
             throw error;
         });
         return { result: JSON.parse(stdout), events: await records(fixture) };
@@ -131,6 +133,9 @@ if (fixture) {
         const old = await run(false, 'old');
         assert.equal(old.result.interruption, 'catalogue_window_unavailable');
         assert.ok(old.events.every(event => !event.product && !event.crossSelling));
+        const oldMappings = await run(false, 'old-mappings');
+        assert.equal(oldMappings.result.interruption, 'catalogue_product_mapping_set_unavailable');
+        assert.ok(oldMappings.events.every(event => !event.product && !event.crossSelling));
         console.log('The released relay waited for a later catalogue page and honoured a pause before writing Cross-Selling.');
     } finally {
         await rm(directory, { recursive: true, force: true });

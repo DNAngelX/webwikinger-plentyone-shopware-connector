@@ -13,10 +13,12 @@ namespace {
     use WebwikingerShopware\Catalogue\CrossSellingSource;
     use WebwikingerShopware\Catalogue\ProductPreview;
     use WebwikingerShopware\Setup\CoreAccountApi;
+    use WebwikingerShopware\Setup\ProductMappingRepository;
 
     require __DIR__ . '/../src/Setup/CoreAccountApi.php';
     require __DIR__ . '/../src/Catalogue/CrossSellingSource.php';
     require __DIR__ . '/../src/Catalogue/ProductPreview.php';
+    require __DIR__ . '/../src/Setup/ProductMappingRepository.php';
 
     final class CrossSellingApi extends CoreAccountApi
     {
@@ -74,6 +76,22 @@ namespace {
     expect(['groups' => $empty], $result[2]['_crossSelling'], 'An empty source explicitly clears the owned groups.');
     expect(['issue' => 'cross_selling_source_variation_missing'], $result[3]['_crossSelling'], 'Missing source does not clear a recommendation.');
     expect([[7, 8, 9, 10], [12, 13, 11]], $api->requests, 'Resolve each source and related item once per page.');
+    $storedProduct = str_repeat('b', 32);
+    $mappingRepository = new class($storedProduct) extends ProductMappingRepository {
+        public function __construct(private string $target)
+        {
+        }
+
+        public function resolve(array $configuration, array $variationIds): array
+        {
+            expect([112, 113, 111], $variationIds, 'Bulk lookup includes targets beyond the source page.');
+
+            return [112 => $this->target, 113 => null, 111 => null];
+        }
+    };
+    $mapped = $service->enrich($request, $rows, $scope, [], [7 => true], $mappingRepository, ['productMappingSetId' => str_repeat('c', 64)]);
+    expect(['groups' => ['Accessory' => [$storedProduct]] + $empty], $mapped[0]['_crossSelling'],
+        'Cross-selling reads the sealed set and honors its exclusions.');
     $api->missing = [13];
     $result = $service->enrich($request, $rows, $scope, [], [7 => true]);
     expect(['issue' => 'cross_selling_target_main_variation_missing:13'], $result[0]['_crossSelling'],
