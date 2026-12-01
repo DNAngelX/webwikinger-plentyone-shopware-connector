@@ -10,7 +10,7 @@ final class LegacySettingsInput
 {
     private const REPORT_KEYS = ['legacyConnectionId', 'connectionKey', 'baseRevision', 'installationId', 'records', 'manualReview', 'reviewId'];
     private const RECORD_KEYS = ['id', 'kind', 'plentyId', 'shopwareId', 'plentyClientId', 'importPaid', 'job', 'option', 'enabled', 'status',
-        'context', 'channelRecordId', 'shopwareSalesChannelId', 'countryCode', 'currencyCode', 'shopwareCurrencyId', 'tiers', 'ruleId',
+        'context', 'priority', 'channelRecordId', 'shopwareSalesChannelId', 'countryCode', 'currencyCode', 'shopwareCurrencyId', 'tiers', 'ruleId',
         'quantityEnd', 'salesPriceId', 'listPriceId', 'settings', 'maxStatusId', 'customerStatusId', 'fallbackStatusId'];
 
     public static function hash($value, int $length = 64): string

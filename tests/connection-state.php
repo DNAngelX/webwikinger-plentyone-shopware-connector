@@ -628,6 +628,8 @@ namespace {
         'installationId' => str_repeat('a', 32), 'legacyConnectionId' => 12, 'manualReview' => ['catalogue'], 'records' => [
             ['id' => $match, 'kind' => 'option', 'option' => 'activateMainWithActiveVariants', 'enabled' => true, 'status' => 'matched'],
             ['id' => $blocked, 'kind' => 'tax', 'plentyId' => '0', 'shopwareId' => str_repeat('b', 32), 'status' => 'shopware_reference_missing'],
+            ['id' => str_repeat('e', 63) . '1', 'kind' => 'priceContext', 'priority' => 1, 'plentyId' => '8.02',
+                'shopwareId' => str_repeat('c', 32), 'channelRecordId' => null, 'context' => null, 'status' => 'legacy_price_channel_unverified'],
         ]];
     $finish = ['jobId' => $previewJob['id'], 'workerKey' => $secondWorker, 'report' => $review];
     expect('legacy_settings_lease_changed', $migration->execute($migrationKey, 'finish', array_replace($finish, ['workerKey' => $firstWorker]))['error'],
