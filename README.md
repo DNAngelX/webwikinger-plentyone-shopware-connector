@@ -98,10 +98,10 @@ complete PlentyONE manufacturer and responsible-person addresses into the
 Shopware custom fields `custom_manufacturer_address` and
 `custom_manufacturer_gpsr` on manufacturers managed by this connector. It
 passes the address components to Shopware, where the companion formats them
-for existing layouts. An incomplete address is skipped. Existing manual
+for existing layouts. Registered contact fields must be of type HTML. An incomplete address is skipped. Existing manual
 manufacturer mappings keep their own fields. Use `exportManufacturerContacts`
 in the setup draft via REST or MCP, or select the option in the legacy
-settings review. This requires PlentyONE 0.2.91 and companion 0.1.37.
+settings review. This requires PlentyONE 0.2.91 and companion 0.1.38.
 
 To include the item categories in `plentyCategoryIds`, enter an existing
 Shopware category ID in **Shopware-Oberkategorie für Katalogkategorien** or set

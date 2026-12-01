@@ -49,6 +49,12 @@ final class CatalogueReferences
                 return ['error' => 'catalogue_reference_manual_conflict'];
             }
             $expected = $fields;
+            if ($kind === 'manufacturer') {
+                $expected = $this->normalizedManufacturer($fields);
+                if ($expected === null) {
+                    return ['error' => 'catalogue_manufacturer_contact_field_invalid'];
+                }
+            }
             if ($kind === 'category') {
                 $parentId = $fields['parentId'];
                 $parent = $repository->search(new Criteria([$parentId]), $context)->first();
@@ -97,6 +103,35 @@ final class CatalogueReferences
 
             return ['kind' => $kind, 'id' => $id, 'scope' => $scope, 'changed' => $changed];
         });
+    }
+
+    private function normalizedManufacturer(array $fields): ?array
+    {
+        $typePrefix = 'product_manufacturer_translation.';
+        if (isset($fields['description'])) {
+            $description = $this->sanitizer->sanitize($fields['description'], [], false, $typePrefix . 'description');
+            $fields['description'] = $description === '' ? null : $description;
+        }
+        if (isset($fields['link'])) {
+            $link = strip_tags($fields['link']);
+            $fields['link'] = $link === '' ? null : $link;
+        }
+        if (!isset($fields['customFields'])) {
+            return $fields;
+        }
+        $types = $this->database->fetchAllKeyValue('SELECT name, type FROM custom_field WHERE active = 1 AND name IN (?)',
+            [array_keys($fields['customFields'])], [ArrayParameterType::STRING]);
+        foreach ($fields['customFields'] as $name => $html) {
+            if (!isset($types[$name])) {
+                continue;
+            }
+            if ($types[$name] !== 'html') {
+                return null;
+            }
+            $fields['customFields'][$name] = $this->sanitizer->sanitize($html, [], false, $typePrefix . $name);
+        }
+
+        return $fields;
     }
 
     private function normalizedCategoryTranslation(array $fields): array
