@@ -58,10 +58,10 @@ class ConnectionRepository
             if (($current?->stateVersion) !== $expected) {
                 return ['error' => 'connection_changed'];
             }
-            if ($revision === null) {
+            if ($revision === null || $revision === '') {
                 return ['error' => 'connection_unconfigured'];
             }
-            if ($draft !== null && $current !== null && $current->revision !== $draft->revision) {
+            if ($draft !== null && $current !== null && $current->revision !== '' && $current->revision !== $draft->revision) {
                 $previous = $this->drafts->get($current->revision);
                 if ($previous === null) {
                     return ['error' => 'connection_revision_missing'];

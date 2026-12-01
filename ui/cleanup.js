@@ -30,7 +30,7 @@ const maintenanceLabels = {
     drafts: 'Entwürfe mit Zuordnungen', retries: 'Wiederholungen', runs: 'Laufprotokolle',
 };
 const maintenanceStates = {
-    unconfigured: 'Verbindung nicht eingerichtet', active: 'Verbindung aktiv',
+    unconfigured: 'Verbindung nicht eingerichtet', draft_only: 'Nur als Entwurf gespeichert', active: 'Verbindung aktiv',
     paused: 'Verbindung pausiert', detached: 'Verbindung getrennt', purged: 'Konfiguration entfernt',
 };
 
@@ -55,7 +55,7 @@ function renderMaintenance(view, report) {
     maintenanceStatus.textContent = maintenanceStates[report.status] ?? '';
     maintenanceActions.hidden = report.status === 'unconfigured';
     maintenanceDetach.hidden = retired;
-    maintenanceDetach.disabled = report.status !== 'paused';
+    maintenanceDetach.disabled = !['paused', 'draft_only'].includes(report.status);
     maintenanceRestore.hidden = report.status !== 'detached';
     maintenanceRestore.disabled = started;
     maintenancePlan.hidden = !retired || started;

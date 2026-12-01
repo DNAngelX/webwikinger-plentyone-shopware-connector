@@ -369,10 +369,12 @@ connection key and a separate migration.
 
 ### Detach a connection and clean up its PlentyONE data
 
-Pause the connection and let its active jobs finish. In **Verbindung und
-Connector-Daten verwalten**, load the connection key and detach it. This
-preserves its drafts and history. **Getrennte Verbindung wiederherstellen**
-returns it to the paused state so it can be reviewed and released again.
+Pause a released connection and let its active jobs finish. In **Verbindung
+und Connector-Daten verwalten**, load the connection key and detach it.
+A connection that has only been saved as a draft can be detached directly.
+Detaching preserves its data. **Getrennte Verbindung wiederherstellen**
+returns a previously released connection to the paused state and a draft-only
+connection to draft-only.
 
 Cleanup is a separate action. Select configuration and mappings, catalogue
 errors, retries or run history, then review the per-table counts. Enter the

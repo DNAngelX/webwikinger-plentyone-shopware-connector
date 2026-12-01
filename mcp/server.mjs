@@ -256,8 +256,8 @@ server.registerTool("connection_maintenance_status", {
 }, ({ connectionKey }) => call("connections/" + encodeURIComponent(connectionKey) + "/maintenance"));
 
 server.registerTool("connection_detach_or_restore", {
-    description: "Detach a paused connection while retaining its data, or restore a detached connection in the paused state.",
-    inputSchema: { connectionKey: key, action: z.enum(['detach', 'restore']), expectedStateVersion: issueId },
+    description: "Detach a paused or draft-only connection while retaining its data, or restore the detached connection.",
+    inputSchema: { connectionKey: key, action: z.enum(['detach', 'restore']), expectedStateVersion: issueId.nullable() },
     annotations: { destructiveHint: false, idempotentHint: true },
 }, ({ connectionKey, action, expectedStateVersion }) => call(
     "connections/" + encodeURIComponent(connectionKey) + "/maintenance/" + action, { expectedStateVersion },

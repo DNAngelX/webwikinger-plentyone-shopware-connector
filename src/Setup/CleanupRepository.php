@@ -10,6 +10,7 @@ use RuntimeException;
 use Throwable;
 use WebwikingerShopware\Models\ConnectionCleanup;
 use WebwikingerShopware\Models\ConnectionState;
+use WebwikingerShopware\Models\SetupDraft;
 
 class CleanupRepository
 {
@@ -24,7 +25,10 @@ class CleanupRepository
 
     public function status(string $key): array
     {
-        return $this->report($key, $this->lifecycle->find($key), $this->find($key));
+        $state = $this->lifecycle->find($key);
+        $draft = $state === null ? $this->findDraft($key) : null;
+
+        return $this->report($draft?->connectionKey ?? $key, $state, $this->find($key), $draft !== null);
     }
 
     public function execute(string $key, string $action, array $input): array
@@ -37,7 +41,22 @@ class CleanupRepository
         try {
             $state = $this->lifecycle->find($key);
             if ($state === null) {
-                return ['error' => 'connection_unconfigured'];
+                if ($action !== 'detach' || !array_key_exists('expectedStateVersion', $input) || $input['expectedStateVersion'] !== null) {
+                    return ['error' => 'connection_unconfigured'];
+                }
+                $draft = $this->findDraft($key);
+                if ($draft === null) {
+                    return ['error' => 'connection_unconfigured'];
+                }
+                if ($draft->connectionKey !== $key) {
+                    return ['error' => 'connection_key_mismatch'];
+                }
+                $state = pluginApp(ConnectionState::class);
+                $state->connectionKey = $key;
+                $state->status = 'unconfigured';
+                $this->setState($state, 'detached');
+
+                return $this->report($key, $state, null);
             }
             if ($state->connectionKey !== $key) {
                 return ['error' => 'connection_key_mismatch'];
@@ -59,15 +78,15 @@ class CleanupRepository
     private function changeState(ConnectionState $state, array $plan, string $action, array $input): ?array
     {
         $expected = CleanupSelection::hash($input, 'expectedStateVersion');
-        $next = $action === 'detach' ? 'detached' : 'paused';
-        $previous = $action === 'detach' ? 'paused' : 'detached';
+        $next = $action === 'detach' ? 'detached' : ($state->revision === '' ? 'unconfigured' : 'paused');
+        $previous = $action === 'detach' ? ['paused', 'unconfigured'] : ['detached'];
         if ($state->status === $next) {
             return null;
         }
         if ($state->stateVersion !== $expected) {
             return ['error' => 'connection_changed'];
         }
-        if ($state->status !== $previous) {
+        if (!in_array($state->status, $previous, true)) {
             return ['error' => $action === 'detach' ? 'cleanup_pause_first' : 'cleanup_restore_unavailable'];
         }
         if (in_array($plan['status'] ?? '', ['running', 'partial'], true)) {
@@ -197,6 +216,13 @@ class CleanupRepository
         return $cleanup instanceof ConnectionCleanup ? $cleanup : null;
     }
 
+    private function findDraft(string $key): ?SetupDraft
+    {
+        $draft = $this->query($key, SetupDraft::class)->limit(1)->get()[0] ?? null;
+
+        return $draft instanceof SetupDraft ? $draft : null;
+    }
+
     private function savePlan(ConnectionCleanup $cleanup): void
     {
         if (!($this->database->save($cleanup) instanceof ConnectionCleanup)) {
@@ -229,15 +255,20 @@ class CleanupRepository
         return $counts;
     }
 
-    private function report(string $key, ?ConnectionState $state, ?ConnectionCleanup $cleanup): array
+    private function report(string $key, ?ConnectionState $state, ?ConnectionCleanup $cleanup, bool $draftOnly = false): array
     {
         $plan = $cleanup?->plan ?? [];
         if (($plan['status'] ?? '') === 'planned' && $plan['stateVersion'] !== $state?->stateVersion) {
             $plan['status'] = 'stale';
         }
 
+        $status = $state?->status ?? 'unconfigured';
+        if ($status === 'unconfigured' && ($draftOnly || $state !== null)) {
+            $status = 'draft_only';
+        }
+
         return [
-            'connectionKey' => $state?->connectionKey ?? $key, 'status' => $state?->status ?? 'unconfigured', 'stateVersion' => $state?->stateVersion,
+            'connectionKey' => $state?->connectionKey ?? $key, 'status' => $status, 'stateVersion' => $state?->stateVersion,
             'plan' => $plan === [] ? null : $plan,
         ];
     }

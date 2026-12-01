@@ -47,10 +47,10 @@
       ],
       "post": {
         "operationId": "detachConnection",
-        "summary": "Detach a paused connection while retaining its data",
+        "summary": "Detach a paused or draft-only connection while retaining its data",
         "responses": {
           "200": {
-            "description": "Detach a paused connection while retaining its data",
+            "description": "Detach a paused or draft-only connection while retaining its data",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ConnectionMaintenance"}}}
           },
           "403": {"description": "Administrator required"},
@@ -63,7 +63,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {"expectedStateVersion": {"type": "string", "pattern": "^[a-f0-9]{64}$"}},
+                "properties": {"expectedStateVersion": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"}},
                 "required": ["expectedStateVersion"]
               }
             }
@@ -1562,7 +1562,7 @@
         "type": "object",
         "properties": {
           "connectionKey": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"},
-          "status": {"enum": ["unconfigured", "active", "paused", "detached", "purged"]},
+          "status": {"enum": ["unconfigured", "draft_only", "active", "paused", "detached", "purged"]},
           "stateVersion": {"anyOf": [{"type": "string", "pattern": "^[a-f0-9]{64}$"}, {"type": "null"}]},
           "plan": {"anyOf": [{"$ref": "#/components/schemas/ConnectionCleanupPlan"}, {"type": "null"}]}
         },

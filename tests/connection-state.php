@@ -208,5 +208,12 @@ namespace {
     expect($complete, $cleanup->execute('domain-test', 'purge', $confirmation), 'A repeated successful request is idempotent');
     expect([$other->revision], array_keys($database->rows(SetupDraft::class)), 'Other connection drafts survive');
     expect([$other->revision], array_keys($database->rows(SyncRun::class)), 'Other connection history survives');
+    expect('draft_only', $cleanup->status('other-connection')['status'], 'A saved draft can be found before it has ever been released');
+    $draftOnlyDetached = $cleanup->execute('other-connection', 'detach', ['expectedStateVersion' => null]);
+    expect('detached', $draftOnlyDetached['status'], 'A never-released scope can be detached directly');
+    $draftOnlyRestored = $cleanup->execute('other-connection', 'restore', ['expectedStateVersion' => $draftOnlyDetached['stateVersion']]);
+    expect('draft_only', $draftOnlyRestored['status'], 'Restoring a draft-only scope does not release it');
+    expect('active', $repo->change('other-connection', 'active', $other, $draftOnlyRestored['stateVersion'])['status'],
+        'The first release remains available after restoring a draft-only scope');
     echo "Connection cleanup preview, isolation and recovery passed.\n";
 }
