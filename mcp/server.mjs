@@ -6,6 +6,7 @@ import { z } from "zod";
 import { referenceKinds, ShopwareAdmin, shopwareAccessToken, shopwareOrigin } from "../relay/shopware.mjs";
 import { verifyDomain } from "../relay/domain-probe.mjs";
 import { legacySettingsApi, listLegacySettings, reviewLegacySettings } from "../relay/legacy-settings.mjs";
+import { reviewLegacyProducts } from "../relay/legacy-product-preflight.mjs";
 import { captureLegacyCatalogueFilters, listLegacyCatalogues, migrateLegacyCatalogue, previewLegacyCatalogue } from "../ui/legacy-catalogue.js";
 
 const endpoint = new URL(process.env.PLENTY_CONNECTOR_URL ?? "");
@@ -423,6 +424,26 @@ if (process.env.SHOPWARE_CONNECTOR_URL) {
         annotations: { destructiveHint: false, idempotentHint: true },
     }, ({ revision, legacyConnectionId, ...review }) => legacyTool(() =>
         reviewLegacySettings(revision, legacyConnectionId, readLegacy, process.env, review)));
+    const productSelection = { revision: issueId, selection: z.strictObject({
+        legacyMarketId: z.number().positive(),
+        legacyAccountId: z.number().int().nonnegative(),
+        includeVariantOptions: z.boolean().optional(),
+        items: z.array(z.strictObject({
+            itemId: z.number().int().positive(), variationId: z.number().int().positive(),
+            productNumber: z.string().min(1).max(64),
+        })).min(1).max(100),
+    }) };
+    server.registerTool("legacy_products_preview", {
+        description: "Verify legacy product links and optionally reconstruct variant option mappings from confirmed variants.",
+        inputSchema: productSelection,
+        annotations: { readOnlyHint: true },
+    }, ({ revision, selection }) => legacyTool(() => reviewLegacyProducts(revision, selection, readLegacy, process.env)));
+    server.registerTool("legacy_products_save_review", {
+        description: "Recheck the reviewed product and variant option mappings and save the selected proposals to an unpublished draft.",
+        inputSchema: { ...productSelection, reviewId: issueId, variationIds: z.array(z.number().int().positive()).max(100).optional(),
+            attributeValueIds: z.array(z.number().int().positive()).max(250).optional() },
+        annotations: { destructiveHint: false, idempotentHint: true },
+    }, ({ revision, selection, ...review }) => legacyTool(() => reviewLegacyProducts(revision, selection, readLegacy, process.env, review)));
 }
 
 await server.connect(new StdioServerTransport());

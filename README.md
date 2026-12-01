@@ -631,11 +631,26 @@ new catalogue for each selected product.
 
 The report proposes overrides for uniquely verified targets. It flags
 conflicts with the draft, ambiguous SKUs, missing target products and product
-number differences. To save a reviewed subset, create `review.json` with the
-`reviewId` from the report and a `variationIds` array containing only the
-proposals to include. Run the same command with `--apply-review review.json`
+number differences.
+
+Set `includeVariantOptions` to `true` to recover attribute value mappings
+from verified variants. Include the main variations in the product selection
+when reusing both parent and variant product IDs. The relay checks the main
+variation's legacy SKU against the Shopware parent. It compares current
+attribute and option names and checks that every observed option occurs on
+the same verified variants as the PlentyONE value. Review the
+`variantOptions.entries` for ambiguity, renamed values and conflicts with
+existing mappings. The proposals use the regular `mappings.variantOption`
+configuration.
+
+To save a reviewed subset, create `review.json` with the report's `reviewId`
+and the selected `variationIds` and/or `attributeValueIds`. Run the same
+command with `--apply-review review.json`
 after the selection file. The relay repeats the verification and stops if the
 report has changed. A successful response gives the new draft revision. The
 draft retains existing mappings and can be opened in PlentyONE for review.
 Releasing it is a separate operation. Existing PlentyONE SKUs and Shopware
 products are read only throughout this workflow.
+
+Use `legacy_products_preview` and `legacy_products_save_review` for the
+same workflow in MCP. Pass the CLI selection JSON as `selection`.

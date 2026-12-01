@@ -358,6 +358,52 @@ export class ShopwareAdmin {
         return product.productNumber;
     }
 
+    async productVariantById(id) {
+        if (!shopwareId.test(id ?? '')) throw new Error('invalid_shopware_product_id');
+        const result = await this.#request('/api/product/' + id, { allowNotFound: true });
+        if (!result) return null;
+        const fields = entityFields(result);
+        const parentId = fields?.parentId ?? null;
+        const optionIds = fields?.optionIds ?? [];
+        if (result.data?.id !== id || typeof fields?.productNumber !== 'string'
+            || (parentId !== null && !shopwareId.test(parentId)) || !Array.isArray(optionIds)
+            || optionIds.some(optionId => !shopwareId.test(optionId ?? ''))) {
+            throw new Error('unexpected_shopware_product');
+        }
+        return { parentId, productNumber: fields.productNumber, optionIds: [...new Set(optionIds)].sort() };
+    }
+
+    async variantOptionDescriptors(ids) {
+        if (!Array.isArray(ids) || ids.some(id => !shopwareId.test(id ?? ''))) throw new Error('domain_reference_id_invalid');
+        const result = new Map();
+        const names = row => [row?.name, row?.translated?.name, ...(row?.translations ?? []).map(translation => translation.name)]
+            .filter(value => typeof value === 'string' && value.trim() !== '');
+        for (let offset = 0; offset < ids.length; offset += 100) {
+            const batch = ids.slice(offset, offset + 100);
+            const response = await this.#request('/api/search/property-group-option', {
+                method: 'POST',
+                data: {
+                    limit: batch.length, filter: [{ type: 'equalsAny', field: 'id', value: batch }],
+                    associations: { translations: {}, group: { associations: { translations: {} } } },
+                    includes: {
+                        property_group_option: ['id', 'groupId', 'name', 'translated', 'translations', 'group'],
+                        property_group: ['id', 'name', 'translated', 'translations'],
+                        property_group_option_translation: ['name'],
+                        property_group_translation: ['name'],
+                    },
+                },
+            });
+            if (!Array.isArray(response?.data)) throw new Error('shopware_variant_options_unavailable');
+            for (const row of response.data) {
+                const { groupId, group, ...fields } = row.attributes ?? row;
+                if (!batch.includes(row.id) || result.has(row.id)) throw new Error('shopware_variant_options_unavailable');
+                if (!shopwareId.test(groupId ?? '') || group?.id !== groupId) continue;
+                result.set(row.id, { groupId, names: names(fields), groupNames: names(group) });
+            }
+        }
+        return result;
+    }
+
     async confirmTransferredOrder(id, plentyOrderId) {
         if (!shopwareId.test(id ?? '') || !Number.isSafeInteger(plentyOrderId) || plentyOrderId < 1) {
             throw new Error('invalid_order_confirmation');

@@ -3,20 +3,25 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
+import { legacySettingsApi } from './legacy-settings.mjs';
+import { inspectLegacyVariantOptions } from './legacy-variant-options.mjs';
 import { ShopwareAdmin, shopwareOrigin, shopwareAccessToken } from './shopware.mjs';
 
 const shopwareId = /^[a-f0-9]{32}$/;
+const revisionPattern = /^[a-f0-9]{64}$/;
 const positiveInt = value => Number.isSafeInteger(value) && value > 0;
+const root = 'webwikinger-shopware/v1/';
 
 function readPlan(input) {
-    const { legacyMarketId, legacyAccountId, items } = input;
+    const { legacyMarketId, legacyAccountId, items, includeVariantOptions = false } = input ?? {};
     if (typeof legacyMarketId !== 'number' || !Number.isFinite(legacyMarketId) || legacyMarketId <= 0
         || !Number.isSafeInteger(legacyAccountId) || legacyAccountId < 0
-        || !Array.isArray(items) || items.length < 1 || items.length > 100) {
+        || !Array.isArray(items) || items.length < 1 || items.length > 100 || typeof includeVariantOptions !== 'boolean') {
         throw new Error('invalid_legacy_selection');
     }
     const variations = new Set();
-    for (const { itemId, variationId, productNumber } of items) {
+    for (const item of items) {
+        const { itemId, variationId, productNumber } = item ?? {};
         if (!positiveInt(itemId) || !positiveInt(variationId) || variations.has(variationId)
             || typeof productNumber !== 'string' || productNumber.trim() !== productNumber
             || productNumber === '' || Buffer.byteLength(productNumber) > 64) {
@@ -24,7 +29,7 @@ function readPlan(input) {
         }
         variations.add(variationId);
     }
-    return { legacyMarketId, legacyAccountId, items };
+    return { legacyMarketId, legacyAccountId, items, ...(includeVariantOptions ? { includeVariantOptions } : {}) };
 }
 
 function list(data) {
@@ -33,14 +38,18 @@ function list(data) {
     return data.entries;
 }
 
-async function check(item, plan, assignments, reserved, plentyRead, shopware) {
-    const { itemId, variationId, productNumber } = item;
+async function legacySkuCandidates(itemId, variationId, plan, plentyRead) {
     const rows = list(await plentyRead('items/' + itemId + '/variations/' + variationId + '/variation_skus'));
-    const candidates = [...new Set(rows.filter(row => Number(row.variationId) === variationId
+    return [...new Set(rows.filter(row => Number(row.variationId) === variationId
         && !row.deletedAt && String(row.status ?? '').toUpperCase() !== 'INACTIVE'
         && row.marketId != null && Number(row.marketId) === plan.legacyMarketId
         && row.accountId != null && Number(row.accountId) === plan.legacyAccountId
         && shopwareId.test(row.sku ?? '')).map(row => row.sku))];
+}
+
+async function check(item, plan, assignments, reserved, plentyRead, shopware) {
+    const { itemId, variationId, productNumber } = item;
+    const candidates = await legacySkuCandidates(itemId, variationId, plan, plentyRead);
     if (candidates.length === 0) return { variationId, status: 'no_legacy_sku' };
     if (candidates.length > 1) return { variationId, status: 'legacy_sku_ambiguous' };
     const [target] = candidates;
@@ -60,12 +69,14 @@ export async function inspectLegacyProducts(draft, input, origin, plentyRead, sh
     const assignments = new Map((config.productOverrides ?? []).map(row => [row.variationId, row.shopwareId]));
     const reserved = new Map([...assignments].filter(([, target]) => target !== null).map(([id, target]) => [target, id]));
     const entries = [];
-    for (const item of plan.items) {
-        try {
-            entries.push(await check(item, plan, assignments, reserved, plentyRead, shopware));
-        } catch (error) {
-            entries.push({ variationId: item.variationId, status: safeError(error) });
-        }
+    for (let offset = 0; offset < plan.items.length; offset += 8) {
+        entries.push(...await Promise.all(plan.items.slice(offset, offset + 8).map(async item => {
+            try {
+                return await check(item, plan, assignments, reserved, plentyRead, shopware);
+            } catch (error) {
+                return { variationId: item.variationId, status: safeError(error) };
+            }
+        })));
     }
     const claims = new Map();
     for (const entry of entries) {
@@ -82,76 +93,94 @@ export async function inspectLegacyProducts(draft, input, origin, plentyRead, sh
             proposedOverrides.push({ variationId: entry.variationId, shopwareId: entry.shopwareId });
         }
     }
-    const report = { revision, connectionKey: config.connectionKey, entries, proposedOverrides };
+    const variantOptions = plan.includeVariantOptions
+        ? await inspectLegacyVariantOptions(plan.items, entries, config, plentyRead, shopware,
+            (itemId, variationId) => legacySkuCandidates(itemId, variationId, plan, plentyRead))
+        : null;
+    const report = { revision, connectionKey: config.connectionKey, entries, proposedOverrides,
+        ...(variantOptions === null ? {} : { variantOptions }) };
     const reviewId = createHash('sha256').update(JSON.stringify([origin, plan, report])).digest('hex');
     return { ...report, reviewId };
 }
 
 export function withReviewedOverrides(draft, report, review) {
-    if (report.reviewId !== review?.reviewId) throw new Error('legacy_product_review_stale');
-    const selected = review.variationIds;
-    if (!Array.isArray(selected) || selected.length < 1 || selected.length > 100
-        || !selected.every(positiveInt) || new Set(selected).size !== selected.length) {
+    if (report.reviewId !== review?.reviewId || report.revision !== draft.revision) throw new Error('legacy_product_review_stale');
+    const selected = review.variationIds ?? [];
+    const selectedValues = review.attributeValueIds ?? [];
+    if (!validSelection(selected, 100) || !validSelection(selectedValues, 250) || selected.length + selectedValues.length === 0) {
         throw new Error('invalid_legacy_product_review_selection');
     }
     const proposals = new Map(report.proposedOverrides.map(row => [row.variationId, row]));
-    if (selected.some(id => !proposals.has(id))) throw new Error('legacy_product_review_selection_unverified');
+    const optionProposals = new Map((report.variantOptions?.proposedMappings ?? []).map(row => [Number(row.plentyId), row]));
+    if (selected.some(id => !proposals.has(id)) || selectedValues.some(id => !optionProposals.has(id))) {
+        throw new Error('legacy_product_review_selection_unverified');
+    }
+    const config = draft.configuration;
+    const productOverrides = [...(config.productOverrides ?? []), ...selected.map(id => proposals.get(id))];
+    const variantOption = [...(config.mappings?.variantOption ?? []), ...selectedValues.map(id => optionProposals.get(id))];
+    if (productOverrides.length > 250 || variantOption.length > 250) throw new Error('legacy_product_review_limit');
+    const destinations = new Map(productOverrides.map(row => [row.variationId, row.shopwareId]));
+    for (const row of report.variantOptions?.variants ?? []) {
+        if (row.status === 'confirmed' && selected.includes(row.variationId)
+            && destinations.get(row.parentVariationId) !== row.shopwareParentId) {
+            throw new Error('legacy_parent_override_required');
+        }
+    }
     return {
-        ...draft.configuration,
-        productOverrides: [...(draft.configuration.productOverrides ?? []), ...selected.map(id => proposals.get(id))],
+        ...config,
+        ...(selected.length ? { productOverrides } : {}),
+        ...(selectedValues.length ? { mappings: { ...config.mappings, variantOption } } : {}),
     };
+}
+
+function validSelection(ids, limit) {
+    return Array.isArray(ids) && ids.length <= limit && ids.every(positiveInt) && new Set(ids).size === ids.length;
+}
+
+export async function reviewLegacyProducts(revision, input, request, environment, review = null) {
+    if (!revisionPattern.test(revision ?? '')) throw new Error('unexpected_connector_revision');
+    const drafts = root + 'setup/drafts';
+    const draft = await request(drafts + '/' + revision);
+    const config = draft.configuration;
+    if (draft.revision !== revision || !config) throw new Error('unexpected_connector_revision');
+    const options = { allowPrivateHttp: config.transport === 'lanRelay' };
+    const origin = shopwareOrigin(environment.SHOPWARE_CONNECTOR_URL, options);
+    if (config.shopwareUrl === null
+        ? environment.SHOPWARE_CONNECTOR_CONNECTION_KEY !== config.connectionKey
+        : origin !== config.shopwareUrl) throw new Error('unexpected_shopware_target');
+    const shopware = new ShopwareAdmin(origin, await shopwareAccessToken(origin, environment, options), options);
+    const state = await request(root + 'connections/' + encodeURIComponent(config.connectionKey) + '/state');
+    if (state.targetIdentity && await shopware.installationId() !== state.targetIdentity) {
+        throw new Error('unexpected_shopware_installation');
+    }
+    const report = await inspectLegacyProducts(draft, input, origin, request, shopware);
+    if (review === null) return report;
+
+    const candidate = withReviewedOverrides(draft, report, review);
+    const expected = await request(root + 'setup/preview', candidate);
+    if (!revisionPattern.test(expected.revision ?? '') || expected.state !== 'draft'
+        || expected.configuration?.connectionKey !== config.connectionKey) throw new Error('legacy_product_draft_not_confirmed');
+    const saved = await request(drafts, expected.configuration);
+    if (saved.revision !== expected.revision || saved.state !== 'draft'
+        || JSON.stringify(saved.configuration) !== JSON.stringify(expected.configuration)) {
+        throw new Error('legacy_product_draft_not_confirmed');
+    }
+    return { connectionKey: config.connectionKey, baseRevision: revision, draftRevision: saved.revision,
+        reviewId: report.reviewId, ...(review.variationIds ? { variationIds: review.variationIds } : {}),
+        ...(review.attributeValueIds ? { attributeValueIds: review.attributeValueIds } : {}), released: false };
 }
 
 async function main(args) {
     const [revision, sourceFile, action, reviewFile, ...extra] = args;
-    if (!/^[a-f0-9]{64}$/.test(revision ?? '') || !sourceFile || extra.length > 0
+    if (!revisionPattern.test(revision ?? '') || !sourceFile || extra.length > 0
         || (action !== undefined && (action !== '--apply-review' || !reviewFile))) {
         throw new Error('usage_legacy_product_preflight_requires_revision_and_input');
     }
     const input = JSON.parse(await readFile(sourceFile, 'utf8'));
     const review = reviewFile === undefined ? null : JSON.parse(await readFile(reviewFile, 'utf8'));
-    const plenty = new URL(process.env.PLENTY_CONNECTOR_URL ?? '');
-    const token = process.env.PLENTY_CONNECTOR_TOKEN;
-    if (plenty.protocol !== 'https:' || plenty.username || plenty.password || plenty.hash || plenty.search
-        || plenty.pathname !== '/' || !token) throw new Error('invalid_plenty_configuration');
-    const request = async (path, body) => {
-        const headers = { Accept: 'application/json', Authorization: 'Bearer ' + token };
-        const options = { headers, redirect: 'error', signal: AbortSignal.timeout(20000) };
-        if (body !== undefined) {
-            headers['Content-Type'] = 'application/json';
-            options.method = 'POST';
-            options.body = JSON.stringify(body);
-        }
-        const response = await fetch(new URL('/rest/' + path, plenty), options);
-        if (!response.ok) throw new Error('plenty_http_' + response.status);
-        return response.json();
-    };
-    const drafts = 'webwikinger-shopware/v1/setup/drafts';
-    const draft = await request(drafts + '/' + revision);
-    const config = draft.configuration;
-    if (draft.revision !== revision || !config) throw new Error('unexpected_connector_revision');
-    const options = { allowPrivateHttp: config.transport === 'lanRelay' };
-    const origin = shopwareOrigin(process.env.SHOPWARE_CONNECTOR_URL, options);
-    if (config.shopwareUrl === null
-        ? process.env.SHOPWARE_CONNECTOR_CONNECTION_KEY !== config.connectionKey
-        : origin !== config.shopwareUrl) throw new Error('unexpected_shopware_target');
-    const shopware = new ShopwareAdmin(origin, await shopwareAccessToken(origin, process.env, options), options);
-    const report = await inspectLegacyProducts(draft, input, origin, request, shopware);
-    if (reviewFile === undefined) {
-        console.log(JSON.stringify(report));
-        return;
-    }
-
-    const candidate = withReviewedOverrides(draft, report, review);
-    const saved = await request(drafts, candidate);
-    const savedOverrides = new Map((saved.configuration?.productOverrides ?? []).map(row => [row.variationId, row.shopwareId]));
-    if (!/^[a-f0-9]{64}$/.test(saved.revision ?? '') || saved.state !== 'draft'
-        || saved.configuration?.connectionKey !== config.connectionKey || savedOverrides.size !== candidate.productOverrides.length
-        || candidate.productOverrides.some(row => savedOverrides.get(row.variationId) !== row.shopwareId)) {
-        throw new Error('legacy_product_draft_not_confirmed');
-    }
-    console.log(JSON.stringify({ connectionKey: config.connectionKey, baseRevision: revision, draftRevision: saved.revision,
-        reviewId: report.reviewId, variationIds: review.variationIds, released: false }));
+    if (reviewFile !== undefined && review === null) throw new Error('invalid_legacy_product_review_selection');
+    const request = legacySettingsApi(process.env.PLENTY_CONNECTOR_URL ?? '', process.env.PLENTY_CONNECTOR_TOKEN);
+    console.log(JSON.stringify(await reviewLegacyProducts(revision, input, request, process.env, review)));
 }
 
 function safeError(error) {
