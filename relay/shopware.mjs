@@ -1255,11 +1255,20 @@ export class ShopwareAdmin {
         };
         const current = await read();
         if (translationFieldsMatch(current, fields)) return false;
+        let expected = fields;
+        if (fields.description !== undefined && current?.description !== fields.description) {
+            const sanitized = await this.#request('/api/_admin/sanitize-html', { method: 'POST', data: {
+                html: fields.description, field: 'product_translation.description',
+            } });
+            if (typeof sanitized?.preview !== 'string') throw new Error('product_translation_description_unconfirmed');
+            expected = { ...fields, description: sanitized.preview || null };
+            if (translationFieldsMatch(current, expected)) return false;
+        }
         const values = { ...fields };
         if (fields.customFields) values.customFields = { ...current?.customFields, ...fields.customFields };
         await beforeWrite();
         await this.#upsert('product_translation', { productId, languageId, ...values });
-        if (!translationFieldsMatch(await read(), fields)) throw new Error('product_translation_write_unconfirmed');
+        if (!translationFieldsMatch(await read(), expected)) throw new Error('product_translation_write_unconfirmed');
         return true;
     }
 

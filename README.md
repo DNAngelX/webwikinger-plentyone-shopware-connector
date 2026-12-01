@@ -704,8 +704,9 @@ an existing Shopware product. Map the desired `name`, `description`, `metaTitle`
 and `translationCustomFields`. Use comma-separated values for search keywords
 or a list from the source. `translationCustomFields` takes a JSON object with
 scalar values or lists of scalar values. The relay preserves unmapped text and
-unrelated existing custom fields. Unchanged translations need no write. The job
-reports products that still need to be created by the product job.
+unrelated existing custom fields. Shopware's native HTML preview determines the
+stored description, so unchanged sanitized descriptions need no repeat write.
+The job reports products that still need to be created by the product job.
 
 For inspection use `catalogue_translation_preview` in MCP or the REST preview
 route. Release the draft and set a schedule or start **Produktübersetzungen**

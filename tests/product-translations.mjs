@@ -14,7 +14,9 @@ let confirmedNumber = productNumber;
 let result = { productId, languageId, name: 'Old name', metaTitle: 'Manual title', customFields: { manual_marker: 'keep' } };
 let writes = 0;
 let guard = async () => { guardEvents.push('guard'); };
-const plan = { productId, productNumber, languageId, fields: { name: 'First translation', customSearchKeywords: ['one', 'two'],
+const sourceDescription = '<div>Product text<br></div>';
+const shopwareDescription = '<div>Product text</div>';
+const plan = { productId, productNumber, languageId, fields: { name: 'First translation', description: sourceDescription, customSearchKeywords: ['one', 'two'],
     customFields: { imported_count: 7, imported_flag: true } } };
 
 globalThis.fetch = async (target, options) => {
@@ -26,6 +28,10 @@ globalThis.fetch = async (target, options) => {
         assert.deepEqual(body.filter, [{ type: 'equals', field: 'productId', value: productId }, { type: 'equals', field: 'languageId', value: languageId }]);
         return Response.json({ data: result === null ? [] : [result] });
     }
+    if (target === origin + '/api/_admin/sanitize-html') {
+        assert.deepEqual(JSON.parse(options.body), { html: sourceDescription, field: 'product_translation.description' });
+        return Response.json({ preview: shopwareDescription });
+    }
     assert.equal(target, origin + '/api/_action/sync');
     const { entity, payload: [row] } = JSON.parse(options.body).webwikinger;
     assert.equal(entity, 'product_translation');
@@ -33,7 +39,8 @@ globalThis.fetch = async (target, options) => {
     assert.equal(row.productId, productId);
     assert.equal(row.languageId, languageId);
     assert.equal(row.metaTitle, undefined);
-    result = { ...result, ...row };
+    assert.equal(row.description, sourceDescription);
+    result = { ...result, ...row, description: shopwareDescription };
     writes++;
     return new Response(null, { status: 204 });
 };
@@ -41,6 +48,7 @@ globalThis.fetch = async (target, options) => {
 try {
     assert.equal(await shop.syncProductTranslation(plan, guard), true);
     assert.equal(result.metaTitle, 'Manual title');
+    assert.equal(result.description, shopwareDescription);
     assert.deepEqual(result.customFields, { manual_marker: 'keep', imported_count: 7, imported_flag: true });
     assert.equal(await shop.syncProductTranslation(plan, guard), false);
     assert.equal(writes, 1);
