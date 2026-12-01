@@ -51,7 +51,7 @@ class SetupController extends Controller
                 'connection.domain', 'connection.cleanup', 'catalogue.product-details', 'catalogue.product-associations',
                 'catalogue.dynamic-properties', 'catalogue.cross-selling', 'catalogue.contextual-prices', 'catalogue.advanced-prices',
                 'catalogue.purchase-prices', 'catalogue.variant-provisioning', 'catalogue.product-mapping-sets',
-                'catalogue.product-mapping-removal', 'catalogue.read-ahead', 'catalogue.setup', 'catalogue.setup-native-revision-check'],
+                'catalogue.product-mapping-removal', 'catalogue.read-ahead', 'catalogue.setup', 'catalogue.setup-native-api'],
         ]);
     }
 

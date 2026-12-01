@@ -104,7 +104,37 @@ class CoreAccountApi
         return $this->get($request, 'items/variations?itemsPerPage=100&isMain=true&itemId=' . rawurlencode(implode(',', $itemIds)));
     }
 
+    public function cataloguePage(Request $request, int $page): array
+    {
+        return $this->get($request, 'catalogs/catalogs?itemsPerPage=50&page=' . $page);
+    }
+
+    public function catalogue(Request $request, string $id): array
+    {
+        return $this->get($request, 'catalogs/catalogs/' . rawurlencode($id));
+    }
+
+    public function catalogueContent(Request $request, string $id): array
+    {
+        return $this->request($request, 'catalogs/catalogs/' . rawurlencode($id) . '/content', 'GET', null, false);
+    }
+
+    public function createCatalogue(Request $request, string $name, string $template): array
+    {
+        return $this->request($request, 'catalogs/catalogs', 'POST', ['name' => $name, 'template' => $template, 'active' => false]);
+    }
+
+    public function updateCatalogueContent(Request $request, string $id, array $content): array
+    {
+        return $this->request($request, 'catalogs/catalogs/' . rawurlencode($id) . '/content', 'PUT', $content);
+    }
+
     private function get(Request $request, string $path): array
+    {
+        return $this->request($request, $path, 'GET');
+    }
+
+    private function request(Request $request, string $path, string $method, ?array $input = null, bool $associative = true): array
     {
         $authorization = $request->header('Authorization');
         if (is_array($authorization) && count($authorization) === 1) {
@@ -126,19 +156,28 @@ class CoreAccountApi
         curl_setopt($http, CURLOPT_RETURNTRANSFER, true);
         curl_setopt($http, CURLOPT_FOLLOWLOCATION, false);
         curl_setopt($http, CURLOPT_CONNECTTIMEOUT, 3);
-        curl_setopt($http, CURLOPT_TIMEOUT, 5);
-        curl_setopt($http, CURLOPT_HTTPHEADER, ['Accept: application/json', 'Authorization: ' . $authorization]);
+        curl_setopt($http, CURLOPT_TIMEOUT, $input === null ? 5 : 12);
+        $headers = ['Accept: application/json', 'Authorization: ' . $authorization];
+        if ($input !== null) {
+            $headers[] = 'Content-Type: application/json';
+            curl_setopt($http, CURLOPT_CUSTOMREQUEST, $method);
+            curl_setopt($http, CURLOPT_POSTFIELDS, json_encode($input, JSON_THROW_ON_ERROR));
+        }
+        curl_setopt($http, CURLOPT_HTTPHEADER, $headers);
         $body = curl_exec($http);
         $status = curl_getinfo($http, CURLINFO_HTTP_CODE);
         curl_close($http);
         if (!is_string($body) || $status === 0) {
             return ['error' => 'identity_service_unavailable'];
         }
-        if ($status !== 200) {
+        if ($status !== 200 && !($input !== null && in_array($status, [201, 204], true))) {
             return ['error' => 'identity_response_rejected'];
         }
-        $data = json_decode($body, true);
+        if ($status === 204) {
+            return ['data' => []];
+        }
+        $data = json_decode($body, $associative);
 
-        return is_array($data) ? ['data' => $data] : ['error' => 'identity_response_rejected'];
+        return is_array($data) || (!$associative && is_object($data)) ? ['data' => $data] : ['error' => 'identity_response_rejected'];
     }
 }

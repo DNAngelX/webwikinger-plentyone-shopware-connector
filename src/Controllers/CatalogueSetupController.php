@@ -51,7 +51,7 @@ class CatalogueSetupController extends Controller
             $template = ProductTemplate::register($templates);
             $plan = CatalogueSetupPlan::build($draft, $template->getIdentifier(), $input);
 
-            return $response->json($action === 'preview' ? $plan : $catalogues->apply($draft, $plan, $review));
+            return $response->json($action === 'preview' ? $plan : $catalogues->apply($request, $draft, $plan, $review));
         } catch (Throwable $exception) {
             $error = $exception->getMessage();
             if ($exception instanceof InvalidArgumentException && in_array($error, ['catalogue_setup_options_invalid',
@@ -67,7 +67,7 @@ class CatalogueSetupController extends Controller
                 return $response->json(['error' => $error], 409);
             }
             if (!in_array($error, ['catalogue_setup_content_unavailable', 'catalogue_setup_write_unconfirmed', 'catalogue_setup_list_incomplete',
-                'catalogue_setup_list_unavailable'], true)) {
+                'catalogue_setup_list_unavailable', 'catalogue_setup_create_unconfirmed', 'catalogue_setup_target_unavailable'], true)) {
                 $error = 'catalogue_setup_unavailable';
             }
 

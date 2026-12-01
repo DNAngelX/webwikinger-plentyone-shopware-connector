@@ -353,10 +353,10 @@ class CatalogueService
 
     public function fingerprint(?string $catalogueId): string
     {
-        return self::fingerprintFor($this->catalogue($catalogueId));
+        return $this->fingerprintFor($this->catalogue($catalogueId));
     }
 
-    public static function fingerprintFor(Catalog $catalogue): string
+    private function fingerprintFor(Catalog $catalogue): string
     {
         return hash('sha256', json_encode([
             $catalogue->id, $catalogue->template, $catalogue->updatedAt,
@@ -368,7 +368,7 @@ class CatalogueService
     {
         if ($read !== null && $pageNumber !== null) {
             $catalogue = $this->catalogue($catalogueId);
-            $actual = self::fingerprintFor($catalogue);
+            $actual = $this->fingerprintFor($catalogue);
             if (($fingerprint !== null && $fingerprint !== $actual)
                 || ($read['fingerprint'] !== null && $read['fingerprint'] !== $actual)) {
                 throw new InvalidArgumentException('catalogue_definition_changed');
@@ -438,7 +438,7 @@ class CatalogueService
     private function export(?string $id, int $itemsPerPage, ?string $fingerprint = null, ?int $updatedSince = null): CatalogExportServiceContract
     {
         $catalogue = $this->catalogue($id);
-        if ($fingerprint !== null && $fingerprint !== self::fingerprintFor($catalogue)) {
+        if ($fingerprint !== null && $fingerprint !== $this->fingerprintFor($catalogue)) {
             throw new InvalidArgumentException('catalogue_definition_changed');
         }
         return $this->exportCatalogue($catalogue, $itemsPerPage, $updatedSince);
