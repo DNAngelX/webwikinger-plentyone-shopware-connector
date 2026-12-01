@@ -22,7 +22,16 @@ class ConnectorServiceProvider extends ServiceProvider
 
     public function boot(EventProceduresService $procedures): void
     {
-        $procedures->registerProcedure('WebwikingerShopware', ProcedureEntry::EVENT_TYPE_ORDER,
-            ['de' => 'Versand an Shopware übertragen', 'en' => 'Transfer shipment to Shopware'], ShipmentProcedure::class . '@queue');
+        $actions = [
+            'queue' => ['de' => 'Versand an Shopware übertragen', 'en' => 'Transfer shipment to Shopware'],
+            'processOrder' => ['de' => 'Shopware-Bestellung in Bearbeitung setzen', 'en' => 'Mark Shopware order in progress'],
+            'completeOrder' => ['de' => 'Shopware-Bestellung abschließen', 'en' => 'Complete Shopware order'],
+            'cancelOrder' => ['de' => 'Shopware-Bestellung stornieren', 'en' => 'Cancel Shopware order'],
+            'cancelDelivery' => ['de' => 'Shopware-Lieferung stornieren', 'en' => 'Cancel Shopware delivery'],
+            'returnDelivery' => ['de' => 'Shopware-Lieferung als retourniert melden', 'en' => 'Mark Shopware delivery returned'],
+        ];
+        foreach ($actions as $method => $labels) {
+            $procedures->registerProcedure('WebwikingerShopware', ProcedureEntry::EVENT_TYPE_ORDER, $labels, ShipmentProcedure::class . '@' . $method);
+        }
     }
 }

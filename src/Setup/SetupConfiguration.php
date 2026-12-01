@@ -5,6 +5,7 @@
 namespace WebwikingerShopware\Setup;
 
 use InvalidArgumentException;
+use WebwikingerShopware\Jobs\ShipmentOrder;
 
 final class SetupConfiguration
 {
@@ -15,7 +16,7 @@ final class SetupConfiguration
     public static function normalize(array $input): array
     {
         $allowed = ['connectionKey', 'label', 'shopwareUrl', 'transport', 'plentyClientId', 'catalogueId',
-            'channelAssignments', 'mappings', 'jobs', 'productOverrides', 'orderImport', 'priceCurrencyId',
+            'channelAssignments', 'mappings', 'jobs', 'productOverrides', 'orderImport', 'orderStatusExports', 'priceCurrencyId',
             'dynamicProperties', 'exportCrossSelling', 'exportShipments', 'priceContexts', 'advancedPrices', 'purchasePriceCurrencyId', 'variantAttributeGroups'];
         self::assertKeys($input, $allowed);
         $transport = $input['transport'] ?? 'direct';
@@ -57,6 +58,10 @@ final class SetupConfiguration
         }
         if (array_key_exists('orderImport', $input)) {
             $configuration['orderImport'] = self::orderImport($input['orderImport']);
+        }
+        $orderStatusExports = self::orderStatusExports($input['orderStatusExports'] ?? []);
+        if ($orderStatusExports !== []) {
+            $configuration['orderStatusExports'] = $orderStatusExports;
         }
         foreach (['priceCurrencyId', 'purchasePriceCurrencyId'] as $field) {
             if (isset($input[$field])) {
@@ -101,6 +106,9 @@ final class SetupConfiguration
         }
         if (($configuration['exportShipments'] ?? false) && !$configuration['jobs']['orders']) {
             $warnings[] = 'shipment_order_job_required';
+        }
+        if (isset($configuration['orderStatusExports']) && !$configuration['jobs']['orders']) {
+            $warnings[] = 'order_status_job_required';
         }
         if ($configuration['jobs']['prices'] && !isset($configuration['priceCurrencyId']) && !isset($configuration['priceContexts'])) {
             $warnings[] = 'price_currency_required';
@@ -396,6 +404,26 @@ final class SetupConfiguration
             'statusId' => (float) $status,
             'currency' => $currency,
         ];
+    }
+
+    private static function orderStatusExports($value): array
+    {
+        $mapping = self::arrayValue($value, 'orderStatusExports');
+        if (array_diff(array_keys($mapping), ShipmentOrder::STATUS_ACTIONS) !== []) {
+            throw new InvalidArgumentException('orderStatusExports');
+        }
+        foreach ($mapping as $status) {
+            if ((!is_int($status) && !is_float($status)) || !($status > 0 && $status <= PHP_FLOAT_MAX)) {
+                throw new InvalidArgumentException('orderStatusExports');
+            }
+        }
+        $orderStates = array_intersect_key($mapping, ['process' => true, 'complete' => true, 'cancel' => true]);
+        if (count($orderStates) !== count(array_unique($orderStates))) {
+            throw new InvalidArgumentException('orderStatusExports');
+        }
+        ksort($mapping, SORT_STRING);
+
+        return array_map(static fn ($status): float => (float) $status, $mapping);
     }
 
     private static function assertKeys(array $input, array $allowed): void

@@ -8,13 +8,22 @@ use InvalidArgumentException;
 
 final class ShipmentOrder
 {
-    public static function saleId(array $source): int
+    public const STATUS_ACTIONS = ['process', 'complete', 'cancel', 'cancelDelivery', 'returnDelivery'];
+
+    public static function saleId(array $source, string $action = 'shipment'): int
     {
-        if (($source['typeId'] ?? null) === 1 && self::validId($source['id'] ?? null)) {
-            return $source['id'];
-        }
-        if (($source['typeId'] ?? null) !== 2) {
+        $type = $source['typeId'] ?? null;
+        $allowed = match ($action) {
+            'shipment', 'cancelDelivery' => [1, 2, 13],
+            'returnDelivery' => [3],
+            'process', 'complete', 'cancel' => [1],
+            default => [],
+        };
+        if (!in_array($type, $allowed, true) || !self::validId($source['id'] ?? null)) {
             throw new InvalidArgumentException('shipment_source_invalid');
+        }
+        if ($type === 1) {
+            return $source['id'];
         }
         $parents = array_values(array_filter($source['orderReferences'] ?? [], static fn (array $ref): bool =>
             ($ref['referenceType'] ?? null) === 'parent' && ($ref['orderId'] ?? null) === ($source['id'] ?? null)));
@@ -26,9 +35,9 @@ final class ShipmentOrder
         return $saleId;
     }
 
-    public static function scope(array $source, array $sale): array
+    public static function scope(array $source, array $sale, string $action = 'shipment'): array
     {
-        $saleId = self::saleId($source);
+        $saleId = self::saleId($source, $action);
         $client = $sale['plentyId'] ?? null;
         $referrer = $sale['referrerId'] ?? null;
         $references = array_values(array_filter($sale['properties'] ?? [], static fn (array $property): bool =>
@@ -41,12 +50,15 @@ final class ShipmentOrder
         }
 
         return ['plentyOrderId' => $saleId, 'sourceOrderId' => $source['id'], 'shopwareOrderId' => $matches[1],
-            'clientId' => $client, 'referrerId' => (float) $referrer];
+            'clientId' => $client, 'referrerId' => (float) $referrer, 'sourceStatus' => $source['statusId'] ?? null];
     }
 
-    public static function channel(array $scope, array $configuration): ?string
+    public static function channel(array $scope, array $configuration, string $action = 'shipment'): ?string
     {
-        if (($configuration['exportShipments'] ?? false) !== true || ($configuration['jobs']['orders'] ?? false) !== true
+        $status = $configuration['orderStatusExports'][$action] ?? null;
+        $enabled = $action === 'shipment' ? ($configuration['exportShipments'] ?? false) === true
+            : $status !== null && is_numeric($scope['sourceStatus']) && (float) $scope['sourceStatus'] === (float) $status;
+        if (!$enabled || ($configuration['jobs']['orders'] ?? false) !== true
             || $configuration['plentyClientId'] !== $scope['clientId']) {
             return null;
         }

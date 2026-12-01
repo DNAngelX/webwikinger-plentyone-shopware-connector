@@ -69,6 +69,7 @@ const warningLabels = {
     media_folder_mapping_required: 'Für den Bilderjob fehlt die Zuordnung eines Medienordners.',
     order_import_settings_required: 'Für den Bestellimport fehlen Standort, Lager, Startstatus oder Systemwährung.',
     shipment_order_job_required: 'Aktiviere für Versandmeldungen den Job Bestellungen.',
+    order_status_job_required: 'Aktiviere für Statusmeldungen den Job Bestellungen.',
     price_currency_required: 'Für den Preisabgleich fehlt die Shopware-Währungs-ID.',
 };
 const catalogueIssueLabels = {
@@ -113,6 +114,11 @@ const orderFailureLabels = {
     shipment_tracking_invalid: 'Die Sendungsnummern sind ungültig. Prüfe die Versandpakete.',
     shipment_packages_unverified: 'Die Versandpakete ließen sich nicht eindeutig dem PlentyONE-Auftrag zuordnen.',
     shipment_confirmation_mismatch: 'Die Versandmeldung ließ sich in Shopware nach dem Schreiben nicht bestätigen.',
+    order_status_mapping_changed: 'Die PlentyONE-Statuszuordnung hat sich seit der Vormerkung geändert.',
+    order_status_source_unverified: 'Der PlentyONE-Quellauftrag und die Shopware-Referenz konnten nicht bestätigt werden.',
+    order_status_destination_unverified: 'Die bestätigte Shopware-Bestellung, Lieferung oder der Verkaufskanal stimmen nicht überein.',
+    order_status_transition_unavailable: 'Der aktuelle Shopware-Status erlaubt diesen Übergang nicht. Prüfe den Auftrag oder die Lieferung.',
+    order_status_confirmation_mismatch: 'Der Status wurde nach dem Schreiben in Shopware noch nicht bestätigt.',
     order_payment_transactions_unsupported: 'Für den Zahlungsimport muss genau eine Shopware-Transaktion vorliegen.',
     order_payment_amount_mismatch: 'Die Shopware-Zahlung deckt den Auftragsbetrag nicht genau ab.',
     order_payment_reference_conflict: 'Die Zahlungsreferenz ist in PlentyONE mehrdeutig oder passt zu einer anderen Zahlung.',
@@ -295,6 +301,9 @@ async function api(path, body) {
         }
         if (typeof data.error === 'string' && Object.hasOwn(maintenanceErrors, data.error)) {
             throw new Error(maintenanceErrors[data.error]);
+        }
+        if (data.field === 'orderStatusExports') {
+            throw new Error('Prüfe die PlentyONE-Status-IDs. Bearbeitung, Abschluss und Bestellstorno brauchen unterschiedliche Status.');
         }
         if (data.field === 'orderImport') {
             throw new Error('Prüfe Standort-ID, Lager-ID, Startstatus und den dreistelligen Währungscode.');
@@ -713,6 +722,9 @@ function configuration() {
         currency: fields.get('orderCurrency').trim().toUpperCase(),
     };
     const hasOrderSettings = Object.values(orderFields).some(Boolean);
+    const orderStatusExports = Object.fromEntries([...fields]
+        .filter(([name, value]) => name.startsWith('orderStatus_') && value !== '')
+        .map(([name, value]) => [name.slice('orderStatus_'.length), Number(value)]));
     const normalized = {};
     for (const [kind, entries] of Object.entries(mappings)) {
         const values = entries.map(({ plentyId, shopwareId, excluded, importPaid, importCaptures, importRefunds }) => ({
@@ -751,6 +763,7 @@ function configuration() {
         ...(fields.has('manageAdvancedPrices') ? { advancedPrices: normalizedAdvancedPrices() } : {}),
         ...(fields.has('exportCrossSelling') ? { exportCrossSelling: true } : {}),
         ...(fields.has('exportShipments') ? { exportShipments: true } : {}),
+        ...(Object.keys(orderStatusExports).length ? { orderStatusExports } : {}),
         channelAssignments: channel.map(row => ({ plentyReferrerId: Number(row.plentyId), shopwareSalesChannelId: row.shopwareId })),
         mappings: typedMappings,
         ...(dynamicProperties.length ? { dynamicProperties: normalizedDynamicProperties() } : {}),
@@ -889,6 +902,9 @@ async function openDraft(revision) {
         showTransportOptions();
         form.elements.namedItem('exportCrossSelling').checked = config.exportCrossSelling === true;
         form.elements.namedItem('exportShipments').checked = config.exportShipments === true;
+        for (const input of form.querySelectorAll('input[name^=orderStatus_]')) {
+            input.value = config.orderStatusExports?.[input.name.slice('orderStatus_'.length)] ?? '';
+        }
         for (const checkbox of form.querySelectorAll('input[name=jobs]')) {
             checkbox.checked = config.jobs[checkbox.value] === true;
         }
@@ -926,6 +942,32 @@ async function openDraft(revision) {
         draftState.textContent = error.message;
     }
 }
+
+const orderStatusPanel = document.getElementById('order-status-exports');
+const orderStatusReference = document.getElementById('order-status-reference');
+const orderStatusNotice = document.getElementById('order-status-reference-notice');
+let loadingOrderStatuses = false;
+orderStatusPanel.addEventListener('toggle', async () => {
+    if (!orderStatusPanel.open || loadingOrderStatuses || orderStatusReference.options.length > 0) return;
+    loadingOrderStatuses = true;
+    orderStatusNotice.hidden = true;
+    try {
+        const options = [];
+        for (let page = 1; page <= 20; page++) {
+            const result = await api('/reference/orderStatus?page=' + page);
+            for (const { id, label } of result.entries) {
+                if (Number(id) > 0) options.push(new Option(label, id));
+            }
+            if (!result.hasNextPage) break;
+        }
+        orderStatusReference.replaceChildren(...options);
+    } catch (error) {
+        orderStatusNotice.textContent = 'Statusvorschläge konnten nicht geladen werden. Die ID kann direkt eingegeben werden.';
+        orderStatusNotice.hidden = false;
+    } finally {
+        loadingOrderStatuses = false;
+    }
+});
 
 async function loadDrafts(requestedPage) {
     try {
@@ -1067,7 +1109,9 @@ async function loadRunHistory(runId = null) {
                     const item = document.createElement('li');
                     const reference = document.createElement('code');
                     reference.textContent = orderId + ' · ' + code;
-                    const [reason, refundId] = code.split(':');
+                    const [head, detail] = code.split(':');
+                    const reason = /^shopware_http_\d+$/.test(head) && Object.hasOwn(orderFailureLabels, detail) ? detail : head;
+                    const refundId = detail;
                     item.textContent = Object.hasOwn(orderFailureLabels, reason)
                         ? orderFailureLabels[reason] : 'Die Bestellung konnte nicht übertragen werden.';
                     if (reason === 'order_refund_credit_note_missing' && /^[a-f0-9]{32}$/.test(refundId ?? '')) {

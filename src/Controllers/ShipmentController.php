@@ -21,6 +21,16 @@ class ShipmentController extends Controller
 
     public function list(string $connectionKey, Request $request, Response $response)
     {
+        return $this->pending($connectionKey, $request, $response, false);
+    }
+
+    public function listStatuses(string $connectionKey, Request $request, Response $response)
+    {
+        return $this->pending($connectionKey, $request, $response, true);
+    }
+
+    private function pending(string $connectionKey, Request $request, Response $response, bool $statuses)
+    {
         if (!$this->administrator->allows($request)) {
             return $response->json(['error' => 'administrator_required'], 403);
         }
@@ -30,20 +40,32 @@ class ShipmentController extends Controller
             return $response->json(['error' => 'shipment_request_invalid'], 422);
         }
 
-        return $response->json($this->shipments->pending($connectionKey, $channel, $after));
+        return $response->json($this->shipments->pending($connectionKey, $channel, $after, $statuses));
     }
 
     public function queue(string $connectionKey, Request $request, Response $response)
+    {
+        return $this->enqueue($connectionKey, $request, $response, false);
+    }
+
+    public function queueStatus(string $connectionKey, Request $request, Response $response)
+    {
+        return $this->enqueue($connectionKey, $request, $response, true);
+    }
+
+    private function enqueue(string $connectionKey, Request $request, Response $response, bool $statuses)
     {
         if (!$this->administrator->allows($request)) {
             return $response->json(['error' => 'administrator_required'], 403);
         }
         $body = json_decode($request->getContent(), true);
-        if (!ShipmentOrder::validId($body['sourceOrderId'] ?? null) || !self::hex($body['requestKey'] ?? null, 32)) {
+        $action = $statuses ? ($body['action'] ?? null) : 'shipment';
+        if (!ShipmentOrder::validId($body['sourceOrderId'] ?? null) || !self::hex($body['requestKey'] ?? null, 32)
+            || ($statuses && !in_array($action, ShipmentOrder::STATUS_ACTIONS, true))) {
             return $response->json(['error' => 'shipment_request_invalid'], 422);
         }
         try {
-            return $response->json($this->shipments->queue($connectionKey, $body['sourceOrderId'], $body['requestKey']));
+            return $response->json($this->shipments->queue($connectionKey, $body['sourceOrderId'], $body['requestKey'], $action));
         } catch (InvalidArgumentException $exception) {
             return $response->json(['error' => $exception->getMessage()], 422);
         } catch (RuntimeException $exception) {
@@ -53,6 +75,16 @@ class ShipmentController extends Controller
 
     public function confirm(string $connectionKey, string $shipmentId, Request $request, Response $response)
     {
+        return $this->acknowledge($connectionKey, $shipmentId, $request, $response, false);
+    }
+
+    public function confirmStatus(string $connectionKey, string $statusId, Request $request, Response $response)
+    {
+        return $this->acknowledge($connectionKey, $statusId, $request, $response, true);
+    }
+
+    private function acknowledge(string $connectionKey, string $id, Request $request, Response $response, bool $statuses)
+    {
         if (!$this->administrator->allows($request)) {
             return $response->json(['error' => 'administrator_required'], 403);
         }
@@ -61,7 +93,7 @@ class ShipmentController extends Controller
             return $response->json(['error' => 'shipment_request_invalid'], 422);
         }
         try {
-            return $response->json($this->shipments->confirm($connectionKey, $shipmentId, $body['revision']));
+            return $response->json($this->shipments->confirm($connectionKey, $id, $body['revision'], $statuses));
         } catch (RuntimeException $exception) {
             return $this->conflict($exception, $response);
         }

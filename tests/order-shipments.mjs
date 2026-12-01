@@ -2,7 +2,8 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { applyOrderShipment, planOrderShipment, shipmentPage } from '../relay/order-shipment.mjs';
+import { applyOrderShipment, planOrderShipment } from '../relay/order-shipment.mjs';
+import { feedbackPage } from '../relay/order-feedback-source.mjs';
 
 const job = { id: 'f'.repeat(64), shopwareOrderId: 'a'.repeat(32), salesChannelId: 'b'.repeat(32), plentyOrderId: 102, sourceOrderId: 103 };
 const assignment = { shopwareSalesChannelId: job.salesChannelId, plentyReferrerId: 6.1 };
@@ -109,10 +110,10 @@ test('a lost Shopware response is reconciled by reading the delivery on retry', 
 test('shipment queue validates scope and cursor progression', async () => {
     const expected = { connectionKey: 'demo', salesChannelId: job.salesChannelId, entries: [job], nextCursor: null };
     const cursor = 'a'.repeat(64);
-    assert.deepEqual(await shipmentPage(async path => {
+    assert.deepEqual(await feedbackPage(async path => {
         assert.equal(path, 'webwikinger-shopware/v1/connections/demo/shipments?salesChannelId=' + job.salesChannelId + '&after=' + cursor);
         return expected;
-    }, 'demo', job.salesChannelId, cursor), expected);
-    await assert.rejects(shipmentPage(async () => ({ ...expected, nextCursor: cursor }), 'demo', job.salesChannelId, cursor),
+    }, 'demo', job.salesChannelId, cursor, 'shipments'), expected);
+    await assert.rejects(feedbackPage(async () => ({ ...expected, nextCursor: cursor }), 'demo', job.salesChannelId, cursor, 'shipments'),
         /shipment_queue_response_invalid/);
 });

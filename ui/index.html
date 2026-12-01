@@ -75,6 +75,19 @@
             <label><input name="exportShipments" type="checkbox"> Versandstatus und Sendungsnummern an Shopware übertragen</label>
             <p>Der Job Bestellungen verarbeitet die Versandmeldungen nach dem gebuchten Warenausgang.</p>
           </details>
+          <details id="order-status-exports">
+            <summary>Status an Shopware melden</summary>
+            <p>Trage für jede gewünschte Aktion die auslösende PlentyONE-Status-ID ein und verwende denselben Status im Flow. Leere Felder lassen die Aktion ausgeschaltet.</p>
+            <div class="fields">
+              <label>Bestellung in Bearbeitung<input name="orderStatus_process" type="number" min="0.01" step="any" list="order-status-reference"></label>
+              <label>Bestellung abschließen<input name="orderStatus_complete" type="number" min="0.01" step="any" list="order-status-reference"></label>
+              <label>Bestellung stornieren<input name="orderStatus_cancel" type="number" min="0.01" step="any" list="order-status-reference"></label>
+              <label>Lieferung stornieren<input name="orderStatus_cancelDelivery" type="number" min="0.01" step="any" list="order-status-reference"></label>
+              <label>Lieferung als retourniert melden<input name="orderStatus_returnDelivery" type="number" min="0.01" step="any" list="order-status-reference"></label>
+            </div>
+            <datalist id="order-status-reference"></datalist>
+            <p id="order-status-reference-notice" role="status" hidden></p>
+          </details>
           <details>
             <summary>Verkaufskanäle und Zuordnungen</summary>
             <label>Anzeigen<select id="mapping-kind">
@@ -229,8 +242,9 @@
         <p id="automation-status" role="status"></p>
         <div id="automation-jobs" class="automation-grid"></div>
         <form id="shipment-queue" hidden>
-          <h3>Versandmeldung vormerken</h3>
+          <h3>Rückmeldung an Shopware vormerken</h3>
           <label>PlentyONE-Auftrags-ID<input name="sourceOrderId" type="number" min="1" max="2147483647" step="1" required></label>
+          <label>Aktion<select name="action" required></select></label>
           <div class="actions">
             <button type="submit">Für den nächsten Bestelllauf vormerken</button>
             <p id="shipment-status" role="status"></p>

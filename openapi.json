@@ -433,6 +433,63 @@
         }
       }
     },
+    "/connections/{connectionKey}/order-status-updates": {
+      "parameters": [{"name": "connectionKey", "in": "path", "required": true, "schema": {"type": "string"}}],
+      "get": {
+        "operationId": "listPendingOrderStatusUpdates",
+        "summary": "List pending status updates for a Shopware sales channel",
+        "parameters": [
+          {"name": "salesChannelId", "in": "query", "required": true, "schema": {"type": "string", "pattern": "^[a-f0-9]{32}$"}},
+          {"name": "after", "in": "query", "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}
+        ],
+        "responses": {
+          "200": {"description": "Pending status updates", "content": {"application/json": {"schema": {
+            "type": "object", "required": ["connectionKey", "salesChannelId", "entries", "nextCursor"],
+            "properties": {
+              "connectionKey": {"type": "string"}, "salesChannelId": {"type": "string"},
+              "entries": {"type": "array", "maxItems": 25, "items": {"$ref": "#/components/schemas/OrderStatusEntry"}},
+              "nextCursor": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"}
+            }
+          }}}},
+          "403": {"description": "Administrator required"},
+          "422": {"description": "Invalid sales channel or cursor"}
+        }
+      },
+      "post": {
+        "operationId": "enqueueOrderStatusUpdate",
+        "summary": "Queue an order or delivery status action for a verified current PlentyONE status",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "required": ["sourceOrderId", "requestKey", "action"],
+          "properties": {"sourceOrderId": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+            "requestKey": {"type": "string", "pattern": "^[a-f0-9]{32}$"}, "action": {"$ref": "#/components/schemas/OrderStatusAction"}}
+        }}}},
+        "responses": {
+          "200": {"description": "Queued status update", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrderStatusEntry"}}}},
+          "403": {"description": "Administrator required"},
+          "409": {"description": "Source unavailable or connection update in progress"},
+          "422": {"description": "Invalid request, source outside this connection, or source status does not match"}
+        }
+      }
+    },
+    "/connections/{connectionKey}/order-status-updates/{statusId}/confirm": {
+      "parameters": [
+        {"name": "connectionKey", "in": "path", "required": true, "schema": {"type": "string"}},
+        {"name": "statusId", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}
+      ],
+      "post": {
+        "operationId": "confirmOrderStatusUpdate",
+        "summary": "Acknowledge a status update reconciled by the relay for the current release",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "required": ["revision"], "properties": {"revision": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}
+        }}}},
+        "responses": {
+          "200": {"description": "Confirmed status update", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrderStatusEntry"}}}},
+          "403": {"description": "Administrator required"},
+          "409": {"description": "Status update or active release changed"},
+          "422": {"description": "Invalid revision"}
+        }
+      }
+    },
     "/connections/{connectionKey}/automation": {
       "parameters": [
         {
@@ -1108,7 +1165,7 @@
         "operationId": "listReferenceData",
         "summary": "List PlentyONE reference data used during setup",
         "parameters": [
-          { "name": "kind", "in": "path", "required": true, "schema": { "enum": ["client", "referrer", "payment", "shipping", "customerGroup", "price", "manufacturer", "deliveryTime", "unit", "category", "propertyOption", "variantOption", "dynamicProperty", "tag"] } },
+          { "name": "kind", "in": "path", "required": true, "schema": { "enum": ["client", "referrer", "payment", "shipping", "customerGroup", "price", "manufacturer", "deliveryTime", "unit", "category", "propertyOption", "variantOption", "dynamicProperty", "tag", "orderStatus"] } },
           { "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 10000, "default": 1 } },
           { "name": "search", "in": "query", "description": "Filter by ID or label. Sales prices use pagination.", "schema": { "type": "string", "maxLength": 100 } }
         ],
@@ -1734,6 +1791,16 @@
         },
         "required": ["id", "status", "sourceRevision", "stateVersion", "sourceUrl", "targetUrl", "createdAt"]
       },
+      "OrderStatusAction": {"enum": ["process", "complete", "cancel", "cancelDelivery", "returnDelivery"]},
+      "OrderStatusEntry": {
+        "allOf": [
+          {"$ref": "#/components/schemas/ShipmentEntry"},
+          {"type": "object", "required": ["action", "sourceStatus"], "properties": {
+            "action": {"$ref": "#/components/schemas/OrderStatusAction"},
+            "sourceStatus": {"type": "number", "exclusiveMinimum": 0}
+          }}
+        ]
+      },
       "ShipmentEntry": {
         "type": "object",
         "required": ["id", "salesChannelId", "shopwareOrderId", "plentyOrderId", "sourceOrderId", "createdAt", "confirmedAt"],
@@ -1755,6 +1822,7 @@
           "relayLastSeenAt": {"anyOf": [{"type": "integer", "minimum": 1}, {"type": "null"}]},
           "relayOrderWrites": {"type": "boolean"},
           "shipmentExportAvailable": {"type": "boolean"},
+          "orderStatusActions": {"type": "array", "items": {"$ref": "#/components/schemas/OrderStatusAction"}},
           "active": {
             "anyOf": [
               {
@@ -2167,6 +2235,10 @@
           },
           "exportCrossSelling": {"type": "boolean", "default": false, "description": "Synchronize PlentyONE item recommendations for main variations."},
           "exportShipments": {"type": "boolean", "default": false, "description": "Transfer verified PlentyONE shipment information in order runs."},
+          "orderStatusExports": {
+            "type": "object", "description": "PlentyONE status IDs that enable each order or delivery status export action.",
+            "propertyNames": {"$ref": "#/components/schemas/OrderStatusAction"}, "additionalProperties": {"type": "number", "exclusiveMinimum": 0}
+          },
           "variantAttributeGroups": {
             "type": "array",
             "maxItems": 100,

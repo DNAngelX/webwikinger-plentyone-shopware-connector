@@ -5,7 +5,9 @@ import { planOrder, shopwareOrderId } from './order-plan.mjs';
 import { writeOrder } from './order-write.mjs';
 import { syncLateOrderPayment, syncOrderCaptures } from './order-payment.mjs';
 import { prepareOrderRefunds } from './order-refund.mjs';
-import { applyOrderShipment, shipmentPage } from './order-shipment.mjs';
+import { applyOrderShipment } from './order-shipment.mjs';
+import { applyOrderStatus } from './order-status.mjs';
+import { feedbackPage } from './order-feedback-source.mjs';
 import { plentyAccessToken } from './plenty-session.mjs';
 import { ShopwareAdmin, shopwareOrigin, shopwareAccessToken, assertShopwareInstallation } from './shopware.mjs';
 import { automationGuard } from './automation-guard.mjs';
@@ -187,21 +189,28 @@ try {
                 }
             }
         }
-        if (config.exportShipments === true) {
-            let shipmentCursor = null;
-            let shipments;
+        const feedback = [
+            { queue: 'order-status-updates', kind: 'orderStatus', enabled: Object.keys(config.orderStatusExports ?? {}).length > 0,
+                process: applyOrderStatus, confirmationError: 'order_status_confirmation_mismatch' },
+            { queue: 'shipments', kind: 'shipment', enabled: config.exportShipments === true,
+                process: applyOrderShipment, confirmationError: 'shipment_confirmation_mismatch' },
+        ];
+        for (const mode of feedback.filter(row => row.enabled)) {
+            let feedbackCursor = null;
+            let updates;
             do {
-                shipments = await shipmentPage(request, config.connectionKey, channel, shipmentCursor);
-                for (const entry of shipments.entries) {
+                updates = await feedbackPage(request, config.connectionKey, channel, feedbackCursor, mode.queue);
+                for (const entry of updates.entries) {
                     let status = apply ? 'confirmed' : 'ready';
                     let issue = null;
+                    let superseded = false;
                     try {
-                        await applyOrderShipment(entry, assignment, config, { apply, beforeWrite, request, shop });
+                        ({ superseded = false } = await mode.process(entry, assignment, config, { apply, beforeWrite, request, shop }));
                         if (apply) {
                             await beforeWrite();
-                            const path = prefix + 'connections/' + encodeURIComponent(config.connectionKey) + '/shipments/' + entry.id + '/confirm';
+                            const path = prefix + 'connections/' + encodeURIComponent(config.connectionKey) + '/' + mode.queue + '/' + entry.id + '/confirm';
                             const confirmed = await request(path, { revision });
-                            if (confirmed?.id !== entry.id || !confirmed.confirmedAt) throw new Error('shipment_confirmation_mismatch');
+                            if (confirmed?.id !== entry.id || !confirmed.confirmedAt) throw new Error(mode.confirmationError);
                         }
                     } catch (error) {
                         status = 'blocked';
@@ -210,10 +219,11 @@ try {
                     const prior = entries.find(row => row.orderId === entry.shopwareOrderId);
                     if (prior) {
                         if (status === 'blocked' && prior.status !== 'blocked') Object.assign(prior, { status, issue });
-                    } else entries.push({ orderId: entry.shopwareOrderId, kind: 'shipment', status, ...(issue ? { issue } : {}) });
+                    } else entries.push({ orderId: entry.shopwareOrderId, kind: mode.kind, status,
+                        ...(superseded ? { superseded } : {}), ...(issue ? { issue } : {}) });
                 }
-                shipmentCursor = shipments.nextCursor;
-            } while (shipmentCursor !== null);
+                feedbackCursor = updates.nextCursor;
+            } while (feedbackCursor !== null);
         }
         console.log(JSON.stringify({ connectionKey: config.connectionKey, revision, channel,
             applied: apply && (queue.enabled || entries.length > 0), entries }));

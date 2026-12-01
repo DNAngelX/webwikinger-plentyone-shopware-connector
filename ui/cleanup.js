@@ -28,6 +28,7 @@ const maintenanceErrors = {
 const maintenanceLabels = {
     automation: 'Zeitpläne', catalogueIssues: 'Katalogfehler', catalogueReceipts: 'Zugeordnete Empfangsbelege',
     drafts: 'Entwürfe mit Zuordnungen', retries: 'Wiederholungen', shipments: 'Versandmeldungen', runs: 'Laufprotokolle',
+    orderStatuses: 'Statusmeldungen',
 };
 const maintenanceStates = {
     unconfigured: 'Verbindung nicht eingerichtet', draft_only: 'Nur als Entwurf gespeichert', active: 'Verbindung aktiv',

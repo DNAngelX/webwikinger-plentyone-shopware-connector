@@ -80,6 +80,14 @@ same($shipmentChannel, ShipmentOrder::channel($shipmentScope, $shipmentDraft), '
 same(null, ShipmentOrder::channel($shipmentScope, $normalized), 'Shipment export is opt-in');
 same($normalized, SetupConfiguration::normalize($draft + ['exportShipments' => false]), 'False preserves existing revision');
 rejected(fn () => ShipmentOrder::scope(array_replace($shipmentDelivery, ['plentyId' => 2]), $shipmentSale), 'shipment_source_unverified');
+$statusDraft = SetupConfiguration::normalize($shipmentDraft + ['orderStatusExports' => ['returnDelivery' => 9.1, 'process' => 6]]);
+same(['process' => 6.0, 'returnDelivery' => 9.1], $statusDraft['orderStatusExports'], 'Normalize status mappings and revisions');
+rejected(fn () => SetupConfiguration::normalize($shipmentDraft + ['orderStatusExports' => ['process' => 7, 'cancel' => 7]]), 'orderStatusExports');
+$returnOrder = array_replace($shipmentDelivery, ['typeId' => 3, 'statusId' => 9.1]);
+$returnScope = ShipmentOrder::scope($returnOrder, $shipmentSale, 'returnDelivery');
+same($shipmentChannel, ShipmentOrder::channel($returnScope, $statusDraft, 'returnDelivery'), 'Match a return order to the configured status');
+same(null, ShipmentOrder::channel(array_replace($returnScope, ['sourceStatus' => 9]), $statusDraft, 'returnDelivery'), 'Ignore a different return status');
+rejected(fn () => ShipmentOrder::scope($shipmentSale, $shipmentSale, 'returnDelivery'), 'shipment_source_invalid');
 $purchaseCurrency = str_repeat('b', 32);
 same($purchaseCurrency, SetupConfiguration::normalize($draft + ['purchasePriceCurrencyId' => $purchaseCurrency])['purchasePriceCurrencyId'],
     'Accept an explicit purchase currency');

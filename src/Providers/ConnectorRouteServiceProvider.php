@@ -19,7 +19,7 @@ class ConnectorRouteServiceProvider extends RouteServiceProvider
                 $router->get($base . '/health', 'SetupController@health');
                 $router->get($base . '/catalogue/template', 'SetupController@catalogueTemplate');
                 $router->get($base . '/reference/{kind}', 'SetupController@referenceData')
-                    ->where('kind', 'client|referrer|payment|shipping|customerGroup|price|manufacturer|deliveryTime|unit|category|propertyOption|variantOption|dynamicProperty|tag');
+                    ->where('kind', 'client|referrer|payment|shipping|customerGroup|price|manufacturer|deliveryTime|unit|category|propertyOption|variantOption|dynamicProperty|tag|orderStatus');
                 $router->post($base . '/setup/preview', 'SetupController@preview');
                 $router->get($base . '/setup/drafts', 'SetupController@listDrafts');
                 $router->post($base . '/setup/drafts', 'SetupController@saveDraft');
@@ -55,6 +55,12 @@ class ConnectorRouteServiceProvider extends RouteServiceProvider
                     ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}');
                 $router->post($base . '/connections/{connectionKey}/shipments/{shipmentId}/confirm', 'ShipmentController@confirm')
                     ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}')->where('shipmentId', '[0-9a-f]{64}');
+                $router->get($base . '/connections/{connectionKey}/order-status-updates', 'ShipmentController@listStatuses')
+                    ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}');
+                $router->post($base . '/connections/{connectionKey}/order-status-updates', 'ShipmentController@queueStatus')
+                    ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}');
+                $router->post($base . '/connections/{connectionKey}/order-status-updates/{statusId}/confirm', 'ShipmentController@confirmStatus')
+                    ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}')->where('statusId', '[0-9a-f]{64}');
                 $router->post($base . '/connections/{connectionKey}/automation/{action}', 'AutomationController@update')
                     ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}')->where('action', 'settings|start|claim|renew|finish');
                 $router->get($base . '/connections/{connectionKey}/state', 'SetupController@connectionState')

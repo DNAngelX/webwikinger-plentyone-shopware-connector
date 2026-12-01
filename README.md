@@ -55,7 +55,7 @@ and verifies the deployed manifest version after the build.
 | `POST /connections/{connectionKey}/maintenance/detach` or `/restore` | Detach or restore a paused connection or one saved only as a draft |
 | `POST /connections/{connectionKey}/maintenance/plan` | Count selected connector-owned PlentyONE records |
 | `POST /connections/{connectionKey}/maintenance/purge` | Confirm, execute or resume the reviewed cleanup |
-| `GET /reference/{kind}` | Look up PlentyONE clients, origins, payment methods, shipping profiles, customer classes, sales prices, manufacturers, availabilities, units, categories, property selections or tags |
+| `GET /reference/{kind}` | Look up PlentyONE clients, origins, payment methods, shipping profiles, order statuses, customer classes, sales prices, manufacturers, availabilities, units, categories, property selections or tags |
 
 Example setup request body:
 
@@ -127,6 +127,8 @@ The authenticated Shopware API prefix is `/api/_action/webwikinger-plenty/v1`.
 | `PUT /orders/{orderId}/captures/{captureId}/confirm` | Store the receipt for a verified individual capture against the existing `plentyOrderId`. |
 | `PUT /orders/{orderId}/refunds/{refundId}/confirm` | Store the receipt for a verified refund. Supply the original `plentyOrderId` and the matching `plentyCreditNoteId` as strings. |
 | `PUT /orders/{orderId}/shipment` | Merge tracking numbers and apply the native delivery transition for a verified, previously transferred order. Requires companion 0.1.13. |
+| `PUT /orders/{orderId}/status` | Apply an available Shopware order transition for a verified receipt. Requires companion 0.1.14. |
+| `PUT /orders/{orderId}/delivery-status` | Apply an available Shopware cancellation or return transition to the sole, verified delivery of an order. Requires companion 0.1.14. |
 | `PUT /products/{productId}/catalogue-associations` | Apply the supplied category, property option or tag groups for a confirmed live product and a connector scope. Requires companion 0.1.6 or later. |
 
 Use the existing Shopware order read and update permissions. Queueing the
@@ -198,6 +200,19 @@ receipt before changing Shopware. A dispatched child delivery marks the sole
 Shopware delivery partially shipped until the sale has its own completed date.
 Existing tracking numbers are retained. Orders with multiple Shopware deliveries
 require a manual check and appear in the run diagnostics.
+
+For other order and delivery statuses, configure **Status an Shopware melden**
+and install companion 0.1.14 or later. Each entry in `orderStatusExports` links
+one action to the PlentyONE status ID that enables it. Available actions are
+`process`, `complete`, `cancel`, `cancelDelivery`, and `returnDelivery`.
+Use the corresponding action from **Plugins (Legacy)** in Flow Studio on a
+status change, with the matching status and order origin. Delivery returns
+take a PlentyONE return order linked to the original sale. The relay checks
+the current source status before any write, only uses available transitions,
+and never issues a payment or refund from these actions. Use **Automatisierung**,
+`order_status_enqueue` in MCP, or `POST /connections/{connectionKey}/order-status-updates`
+for an explicit retry. The corresponding GET route and `order_status_list`
+show pending updates for a single sales channel.
 
 Use the relay credentials to run
 `node relay/order-import.mjs <draft-revision> <sales-channel-id>` for a detailed

@@ -433,6 +433,15 @@ export class ShopwareAdmin {
         return result;
     }
 
+    async applyOrderStatus(id, data) {
+        if (!shopwareId.test(id ?? '')) throw new Error('invalid_shopware_order_id');
+        const path = '/api/_action/webwikinger-plenty/v1/orders/' + id + (data.deliveryId ? '/delivery-status' : '/status');
+        const result = await this.#request(path, { method: 'PUT', data });
+        if (result?.orderId !== id || result.entityId !== (data.deliveryId ?? id) || result.state !== data.state
+            || typeof result.changed !== 'boolean') throw new Error('order_status_confirmation_mismatch');
+        return result;
+    }
+
     async #orderSource(id, criteria, resolveCaptures) {
         if (!shopwareId.test(id ?? '')) throw new Error('invalid_shopware_order_id');
         const result = await this.#request('/api/search/order', {

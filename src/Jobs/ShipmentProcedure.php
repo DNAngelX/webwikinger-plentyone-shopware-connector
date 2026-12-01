@@ -18,15 +18,45 @@ class ShipmentProcedure
 
     public function queue(EventProceduresTriggered $event): void
     {
+        $this->capture($event, 'shipment');
+    }
+
+    public function processOrder(EventProceduresTriggered $event): void
+    {
+        $this->capture($event, 'process');
+    }
+
+    public function completeOrder(EventProceduresTriggered $event): void
+    {
+        $this->capture($event, 'complete');
+    }
+
+    public function cancelOrder(EventProceduresTriggered $event): void
+    {
+        $this->capture($event, 'cancel');
+    }
+
+    public function cancelDelivery(EventProceduresTriggered $event): void
+    {
+        $this->capture($event, 'cancelDelivery');
+    }
+
+    public function returnDelivery(EventProceduresTriggered $event): void
+    {
+        $this->capture($event, 'returnDelivery');
+    }
+
+    private function capture(EventProceduresTriggered $event, string $action): void
+    {
         $id = $event->getOrder()?->id;
         if (!ShipmentOrder::validId($id)) {
             return;
         }
         try {
             $requestKey = substr(hash('sha256', uniqid((string) $id, true)), 0, 32);
-            $this->shipments->queue(null, $id, $requestKey);
+            $this->shipments->queue(null, $id, $requestKey, $action);
         } catch (InvalidArgumentException $exception) {
-            $this->getLogger(__METHOD__)->warning('Shipment could not be queued', ['sourceOrderId' => $id,
+            $this->getLogger(__METHOD__)->warning('Order update could not be queued', ['sourceOrderId' => $id, 'action' => $action,
                 'reason' => $exception->getMessage()]);
         }
     }

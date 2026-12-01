@@ -8,6 +8,7 @@ use Plenty\Modules\Account\Contact\Contracts\ContactClassRepositoryContract;
 use Plenty\Modules\Item\Availability\Contracts\AvailabilityRepositoryContract;
 use Plenty\Modules\Order\Referrer\Contracts\OrderReferrerRepositoryContract;
 use Plenty\Modules\Order\Shipping\Contracts\ParcelServicePresetRepositoryContract;
+use Plenty\Modules\Order\Status\Contracts\OrderStatusRepositoryContract;
 use Plenty\Modules\Payment\Method\Contracts\PaymentMethodRepositoryContract;
 use Plenty\Modules\System\Contracts\WebstoreRepositoryContract;
 use Plenty\Plugin\Http\Request;
@@ -55,6 +56,7 @@ class ReferenceLookup
             'client' => $this->map(pluginApp(WebstoreRepositoryContract::class)->loadAll(), $kind),
             'customerGroup' => $this->customerGroups(),
             'deliveryTime' => $this->map(pluginApp(AvailabilityRepositoryContract::class)->all(), $kind),
+            'orderStatus' => $this->map(pluginApp(OrderStatusRepositoryContract::class)->all(), $kind),
         };
 
         if ($search !== '') {
@@ -78,6 +80,7 @@ class ReferenceLookup
             [$value, $name] = match ($kind) {
                 'payment' => [$row->id, $row->name],
                 'shipping' => [$row->id, $row->backendName],
+                'orderStatus' => [$row->statusId, $row->names['de'] ?? $row->names['en'] ?? null],
                 'referrer' => [$row->id, $row->name ?: $row->backendName],
                 'client' => [$row->storeIdentifier, $row->name],
                 'deliveryTime' => [$row->id, $this->localizedName($row->names) ?: $row->averageDays . ' d'],

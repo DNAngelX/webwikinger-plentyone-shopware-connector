@@ -7,6 +7,7 @@ import { referenceKinds, ShopwareAdmin, shopwareAccessToken, shopwareOrigin } fr
 import { verifyDomain } from "../relay/domain-probe.mjs";
 import { legacySettingsApi, listLegacySettings, reviewLegacySettings } from "../relay/legacy-settings.mjs";
 import { inspectPaymentCaptures } from "../relay/order-plan.mjs";
+import { orderStatusActions } from "../relay/order-status.mjs";
 import { reviewLegacyProducts } from "../relay/legacy-product-preflight.mjs";
 import { captureLegacyCatalogueFilters, listLegacyCatalogues, migrateLegacyCatalogue, previewLegacyCatalogue } from "../ui/legacy-catalogue.js";
 
@@ -23,6 +24,7 @@ const mapping = z.strictObject({ plentyId: key, shopwareId: key });
 const mappingList = z.array(mapping).max(250).optional();
 const shopwareId = z.string().regex(/^[a-f0-9]{32}$/);
 const issueId = z.string().regex(/^[a-f0-9]{64}$/);
+const orderStatusAction = z.enum(orderStatusActions);
 const issueFilters = z.strictObject({
     job: z.enum(['catalogue', 'price-stock', 'images']).optional(),
     phase: z.enum(['validation', 'product', 'media']).optional(),
@@ -64,6 +66,7 @@ const configuration = z.strictObject({
     })).max(100).optional(),
     exportCrossSelling: z.boolean().optional(),
     exportShipments: z.boolean().optional(),
+    orderStatusExports: z.partialRecord(orderStatusAction, z.number().positive()).optional(),
     channelAssignments: z.array(z.strictObject({
         shopwareSalesChannelId: key,
         plentyReferrerId: z.number().positive(),
@@ -240,7 +243,7 @@ server.registerTool("automation_start", {
 server.registerTool("setup_reference_data", {
     description: "Load PlentyONE reference data used during setup, including selections and free-value product properties.",
     inputSchema: {
-        kind: z.enum(['client', 'referrer', 'payment', 'shipping', 'customerGroup', 'price', 'manufacturer', 'deliveryTime', 'unit', 'category', 'propertyOption', 'variantOption', 'dynamicProperty', 'tag']),
+        kind: z.enum(['client', 'referrer', 'payment', 'shipping', 'customerGroup', 'price', 'manufacturer', 'deliveryTime', 'unit', 'category', 'propertyOption', 'variantOption', 'dynamicProperty', 'tag', 'orderStatus']),
         page: z.number().int().min(1).max(10000).optional(),
         search: z.string().max(100).optional(),
     },
@@ -269,6 +272,19 @@ server.registerTool("shipment_enqueue", {
     inputSchema: { connectionKey: key, sourceOrderId: z.number().int().min(1).max(2147483647), requestKey: shopwareId },
     annotations: { destructiveHint: false, idempotentHint: true },
 }, ({ connectionKey, ...shipment }) => call("connections/" + encodeURIComponent(connectionKey) + "/shipments", shipment));
+
+server.registerTool("order_status_list", {
+    description: "List pending PlentyONE order and delivery status updates for a Shopware sales channel.",
+    inputSchema: { connectionKey: key, salesChannelId: shopwareId, after: issueId.optional() },
+    annotations: { readOnlyHint: true },
+}, ({ connectionKey, salesChannelId, after }) => call("connections/" + encodeURIComponent(connectionKey) + "/order-status-updates?"
+    + new URLSearchParams({ salesChannelId, ...(after ? { after } : {}) })));
+
+server.registerTool("order_status_enqueue", {
+    description: "Queue a configured order or delivery status action for a verified PlentyONE source order. The order run can change the matching Shopware order. Reuse the request key on retry.",
+    inputSchema: { connectionKey: key, action: orderStatusAction, sourceOrderId: z.number().int().min(1).max(2147483647), requestKey: shopwareId },
+    annotations: { destructiveHint: true, idempotentHint: true },
+}, ({ connectionKey, ...update }) => call("connections/" + encodeURIComponent(connectionKey) + "/order-status-updates", update));
 
 server.registerTool("setup_change_connection_state", {
     description: "Release a saved draft for guarded relay runs or pause a connection. Read its current state version first.",

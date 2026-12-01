@@ -116,6 +116,7 @@ class AutomationRepository
             'images' => $jobs['images'] ?? false,
             'orders' => $jobs['orders'] ?? false,
             'exportShipments' => $draft?->configuration['exportShipments'] ?? false,
+            'orderStatusExports' => array_keys($draft?->configuration['orderStatusExports'] ?? []),
         ];
     }
 }
