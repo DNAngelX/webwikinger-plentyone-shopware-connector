@@ -30,6 +30,7 @@ const productDetailFields = [
 ];
 const productTranslationTextLimits = { name: 255, description: 100_000, metaTitle: 255, metaDescription: 255,
     keywords: 255, packUnit: 255, packUnitPlural: 255 };
+const technicalDataField = 'plentymarkets_technicalData';
 
 function validTranslationFields(fields) {
     if (!fields || Array.isArray(fields) || typeof fields !== 'object' || !Object.keys(fields).length) return false;
@@ -42,9 +43,11 @@ function validTranslationFields(fields) {
             return Array.isArray(value) && value.length <= 100 && value.every(word => typeof word === 'string'
                 && word !== '' && Buffer.byteLength(word) <= 255);
         }
-        return key === 'customFields' && value && !Array.isArray(value) && typeof value === 'object'
-            && Object.keys(value).length <= 50 && Buffer.byteLength(JSON.stringify(value)) <= 16_384
-            && Object.entries(value).every(([field, item]) => /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(field)
+        if (key !== 'customFields' || !value || Array.isArray(value) || typeof value !== 'object') return false;
+        const { [technicalDataField]: technicalData, ...otherFields } = value;
+        return Object.keys(value).length <= 50 && Buffer.byteLength(JSON.stringify(otherFields)) <= 16_384
+            && (technicalData == null || (typeof technicalData === 'string' && Buffer.byteLength(technicalData) <= 100_000))
+            && Object.entries(otherFields).every(([field, item]) => /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(field)
                 && (Array.isArray(item) ? item.length <= 100 && item.every(scalar) : scalar(item)));
     });
 }
@@ -1394,16 +1397,27 @@ export class ShopwareAdmin {
         const current = await read();
         if (translationFieldsMatch(current, fields)) return false;
         let expected = fields;
+        let payload = fields;
+        const sanitize = async (html, field) => {
+            const result = await this.#request('/api/_admin/sanitize-html', { method: 'POST', data: { html, ...(field ? { field } : {}) } });
+            if (typeof result?.preview !== 'string') {
+                throw new Error(field ? 'product_translation_description_unconfirmed' : 'product_technical_data_unconfirmed');
+            }
+            return result.preview;
+        };
         if (fields.description !== undefined && current?.description !== fields.description) {
-            const sanitized = await this.#request('/api/_admin/sanitize-html', { method: 'POST', data: {
-                html: fields.description, field: 'product_translation.description',
-            } });
-            if (typeof sanitized?.preview !== 'string') throw new Error('product_translation_description_unconfirmed');
-            expected = { ...fields, description: sanitized.preview || null };
-            if (translationFieldsMatch(current, expected)) return false;
+            const description = await sanitize(fields.description, 'product_translation.description');
+            expected = { ...fields, description: description || null };
         }
+        const technicalData = fields.customFields?.[technicalDataField];
+        if (typeof technicalData === 'string' && technicalData !== '' && current?.customFields?.[technicalDataField] !== technicalData) {
+            const customFields = { ...fields.customFields, [technicalDataField]: await sanitize(technicalData) };
+            expected = { ...expected, customFields };
+            payload = { ...fields, customFields };
+        }
+        if (translationFieldsMatch(current, expected)) return false;
         await beforeWrite();
-        await this.#upsert('product_translation', { productId, languageId, ...fields });
+        await this.#upsert('product_translation', { productId, languageId, ...payload });
         if (!translationFieldsMatch(await read(), expected)) throw new Error('product_translation_write_unconfirmed');
         return true;
     }
