@@ -37,6 +37,10 @@ const referenceNext = document.getElementById('reference-next');
 const referenceStatus = document.getElementById('reference-status');
 const referenceResults = document.getElementById('reference-results');
 const referenceRows = document.getElementById('reference-rows');
+const connectionPanel = document.getElementById('connection-state');
+const connectionStatus = document.getElementById('connection-status');
+const connectionActivate = document.getElementById('connection-activate');
+const connectionPause = document.getElementById('connection-pause');
 const warningLabels = {
     catalogue_required: 'Für den Produktjob fehlt ein Katalog.',
     channel_assignment_required: 'Es fehlt eine Zuordnung von Verkaufskanal und Herkunft.',
@@ -68,6 +72,8 @@ let catalogueRevision = null;
 let runConnection = null;
 let referencePage = 1;
 let referenceQuery = '';
+let stateDraft = null;
+let connectionState = null;
 
 function showTransportOptions() {
     const usesRelay = transport.value === 'lanRelay';
@@ -104,6 +110,18 @@ async function api(path, body) {
         const data = await response.json().catch(() => ({}));
         if (typeof data.error === 'string' && Object.hasOwn(catalogueErrors, data.error)) {
             throw new Error(catalogueErrors[data.error]);
+        }
+        if (data.error === 'connection_not_ready' && Array.isArray(data.warnings)) {
+            throw new Error(data.warnings.map(value => warningLabels[value] ?? value).join(' '));
+        }
+        if (data.error === 'connection_changed' || data.error === 'connection_update_in_progress') {
+            throw new Error('Der Verbindungsstatus hat sich geändert. Lade den Entwurf erneut.');
+        }
+        if (data.error === 'connection_target_change_required') {
+            throw new Error('Für dieses Shopware-Ziel ist eine neue Verbindung oder ein geplanter Domainwechsel erforderlich.');
+        }
+        if (data.error === 'connection_scope_change_required') {
+            throw new Error('Für einen anderen PlentyONE-Mandanten ist eine eigene Verbindung erforderlich.');
         }
         const field = typeof data.field === 'string' && /^[a-zA-Z_]{1,60}$/.test(data.field)
             ? ' · ' + data.field : '';
@@ -150,7 +168,57 @@ function showReport(report, message, saved = false) {
     runsStatus.textContent = '';
     runsPanel.hidden = runConnection === null;
     runsResults.hidden = true;
+    stateDraft = runConnection === null ? null : { key: runConnection, revision: report.revision };
+    connectionState = null;
+    connectionPanel.hidden = stateDraft === null;
+    connectionActivate.hidden = true;
+    connectionPause.hidden = true;
+    if (stateDraft !== null) loadConnectionState(stateDraft);
 }
+
+function showConnectionState(state, draft) {
+    connectionState = state;
+    connectionActivate.hidden = state.status === 'active' && state.revision === draft.revision;
+    connectionPause.hidden = state.status !== 'active';
+    const activeRevision = state.revision?.slice(0, 12);
+    const messages = {
+        unconfigured: 'Für geplante Relay-Läufe ist noch kein Entwurf freigegeben.',
+        active: 'Freigegebene Revision ' + activeRevision,
+        paused: 'Pausiert · Revision ' + activeRevision,
+    };
+    connectionStatus.textContent = messages[state.status] || 'Unbekannter Verbindungsstatus.';
+}
+
+async function loadConnectionState(draft) {
+    connectionStatus.textContent = 'Verbindungsstatus wird geladen …';
+    try {
+        const state = await api('/connections/' + encodeURIComponent(draft.key) + '/state');
+        if (draft === stateDraft) showConnectionState(state, draft);
+    } catch (error) {
+        if (draft === stateDraft) connectionStatus.textContent = error.message;
+    }
+}
+
+async function changeConnectionState(status) {
+    const draft = stateDraft;
+    if (!draft || !connectionState) return;
+    const state = { status, expectedStateVersion: connectionState.stateVersion };
+    if (status === 'active') state.revision = draft.revision;
+    connectionActivate.disabled = true;
+    connectionPause.disabled = true;
+    try {
+        const result = await api('/connections/' + encodeURIComponent(draft.key) + '/state', state);
+        if (draft === stateDraft) showConnectionState(result, draft);
+    } catch (error) {
+        if (draft === stateDraft) connectionStatus.textContent = error.message;
+    } finally {
+        connectionActivate.disabled = false;
+        connectionPause.disabled = false;
+    }
+}
+
+connectionActivate.addEventListener('click', () => changeConnectionState('active'));
+connectionPause.addEventListener('click', () => changeConnectionState('paused'));
 
 async function openDraft(revision) {
     try {

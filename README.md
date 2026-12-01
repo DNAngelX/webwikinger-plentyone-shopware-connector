@@ -38,6 +38,7 @@ and verifies the deployed manifest version after the build.
 | `GET /setup/drafts/{revision}/catalogue-preview` | Check the first 25 products of the linked catalogue |
 | `POST /setup/drafts/{revision}/runs` | Store an immutable report for a relay run |
 | `GET /connections/{connectionKey}/runs` | Paginated history of finished runs |
+| `GET` / `POST /connections/{connectionKey}/state` | Read, release or pause a configuration revision |
 | `GET /reference/{kind}` | Look up PlentyONE clients, origins, payment methods, shipping profiles, customer classes or sales prices |
 
 Example setup request body:
@@ -123,3 +124,8 @@ Use `--apply --record-run` to store the finished run in PlentyONE. The UI
 shows the latest runs for the selected connection and MCP exposes them through
 `sync_list_runs`. Reports distinguish catalogues without matches, completed
 runs, partially completed runs and failed runs.
+
+Release or pause the saved configuration in the UI, through REST or over
+MCP. Scheduled invocations can use `--apply --require-active` to check the
+released revision before starting. Pausing blocks new guarded runs. Use the
+current state version when changing an existing connection.

@@ -16,6 +16,7 @@ use WebwikingerShopware\Catalogue\ProductTemplate;
 use WebwikingerShopware\Jobs\RunReport;
 use WebwikingerShopware\Jobs\RunRepository;
 use WebwikingerShopware\Setup\Administrator;
+use WebwikingerShopware\Setup\ConnectionRepository;
 use WebwikingerShopware\Setup\DraftRepository;
 use WebwikingerShopware\Setup\ReferenceLookup;
 use WebwikingerShopware\Setup\SetupConfiguration;
@@ -42,7 +43,8 @@ class SetupController extends Controller
             'plugin' => 'WebwikingerShopware',
             'api' => 'v1',
             'operations' => ['setup.preview', 'setup.draft.list', 'setup.draft.get', 'setup.draft.save',
-                'catalogue.template', 'catalogue.preview', 'run.report', 'run.list', 'reference.list'],
+                'catalogue.template', 'catalogue.preview', 'run.report', 'run.list', 'reference.list',
+                'connection.state', 'connection.change'],
         ]);
     }
 
@@ -200,6 +202,56 @@ class SetupController extends Controller
         }
 
         return $response->json(['page' => $page, 'entries' => $runs->list($connectionKey, $page)]);
+    }
+
+    public function connectionState(string $connectionKey, Request $request, Response $response, ConnectionRepository $connections)
+    {
+        if (!$this->administrator->allows($request)) {
+            return $this->forbidden($response);
+        }
+
+        return $response->json($connections->status($connectionKey));
+    }
+
+    public function changeConnectionState(
+        string $connectionKey,
+        Request $request,
+        Response $response,
+        ConnectionRepository $connections
+    )
+    {
+        if (!$this->administrator->allows($request)) {
+            return $this->forbidden($response);
+        }
+        try {
+            $input = $this->jsonBody($request);
+        } catch (InvalidArgumentException $exception) {
+            return $response->json(['error' => $exception->getMessage()], 422);
+        }
+        $status = $input['status'] ?? null;
+        $expected = $input['expectedStateVersion'] ?? null;
+        if (!array_key_exists('expectedStateVersion', $input) || !in_array($status, ['active', 'paused'], true)
+            || ($expected !== null && (!is_string($expected) || preg_match('/\A[0-9a-f]{64}\z/', $expected) !== 1))) {
+            return $response->json(['error' => 'invalid_connection_state'], 422);
+        }
+        $draft = null;
+        if ($status === 'active') {
+            $revision = $input['revision'] ?? null;
+            if (!is_string($revision) || preg_match('/\A[0-9a-f]{64}\z/', $revision) !== 1) {
+                return $response->json(['error' => 'invalid_connection_revision'], 422);
+            }
+            $draft = $this->drafts->get($revision);
+            if ($draft === null || $draft->connectionKey !== $connectionKey) {
+                return $response->json(['error' => 'draft_not_found'], 404);
+            }
+            $warnings = SetupConfiguration::warnings($draft->configuration);
+            if ($warnings !== []) {
+                return $response->json(['error' => 'connection_not_ready', 'warnings' => $warnings], 422);
+            }
+        }
+        $result = $connections->change($connectionKey, $status, $draft, $expected);
+
+        return $response->json($result, isset($result['error']) ? 409 : 200);
     }
 
     private function report(array $configuration): array

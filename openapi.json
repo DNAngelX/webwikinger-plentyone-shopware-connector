@@ -15,6 +15,42 @@
     }
   ],
   "paths": {
+    "/connections/{connectionKey}/state": {
+      "parameters": [{ "name": "connectionKey", "in": "path", "required": true, "schema": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$" } }],
+      "get": {
+        "operationId": "getConnectionState",
+        "summary": "Read the released or paused configuration",
+        "responses": {
+          "200": { "description": "Connection state", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ConnectionState" } } } },
+          "403": { "description": "Administrator required" }
+        }
+      },
+      "post": {
+        "operationId": "changeConnectionState",
+        "summary": "Release a saved draft for guarded relay runs or pause a connection",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": {
+            "type": "object",
+            "properties": {
+              "status": { "enum": ["active", "paused"] },
+              "expectedStateVersion": { "type": ["string", "null"], "pattern": "^[a-f0-9]{64}$" },
+              "revision": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+            },
+            "required": ["status", "expectedStateVersion"],
+            "if": { "properties": { "status": { "const": "active" } } },
+            "then": { "required": ["revision"] }
+          } } }
+        },
+        "responses": {
+          "200": { "description": "Connection state after the change", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ConnectionState" } } } },
+          "403": { "description": "Administrator required" },
+          "404": { "description": "Draft revision not found for this connection" },
+          "409": { "description": "State changed, an update is in progress, or the target needs a separate transition" },
+          "422": { "description": "Invalid request or setup prerequisites are missing" }
+        }
+      }
+    },
     "/reference/{kind}": {
       "get": {
         "operationId": "listReferenceData",
@@ -451,6 +487,17 @@
       }
     },
     "schemas": {
+      "ConnectionState": {
+        "type": "object",
+        "properties": {
+          "connectionKey": { "type": "string" },
+          "status": { "enum": ["unconfigured", "active", "paused"] },
+          "revision": { "type": ["string", "null"], "pattern": "^[a-f0-9]{64}$" },
+          "stateVersion": { "type": ["string", "null"], "pattern": "^[a-f0-9]{64}$" },
+          "updatedAt": { "type": "integer", "minimum": 1 }
+        },
+        "required": ["connectionKey", "status", "revision", "stateVersion"]
+      },
       "RunReport": {
         "type": "object",
         "properties": {

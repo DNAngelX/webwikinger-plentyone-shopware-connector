@@ -16,14 +16,10 @@ class ReferenceLookup
     public function page(string $kind, string $search, int $page): array
     {
         $entries = match ($kind) {
-            'payment' => $this->map(pluginApp(PaymentMethodRepositoryContract::class)->all(),
-                static fn ($row): array => [$row->id, $row->name]),
-            'shipping' => $this->map(pluginApp(ParcelServicePresetRepositoryContract::class)->getPresetList(),
-                static fn ($row): array => [$row->id, $row->backendName]),
-            'referrer' => $this->map(pluginApp(OrderReferrerRepositoryContract::class)->getList(),
-                static fn ($row): array => [$row->id, $row->name ?: $row->backendName]),
-            'client' => $this->map(pluginApp(WebstoreRepositoryContract::class)->loadAll(),
-                static fn ($row): array => [$row->storeIdentifier, $row->name]),
+            'payment' => $this->map(pluginApp(PaymentMethodRepositoryContract::class)->all(), $kind),
+            'shipping' => $this->map(pluginApp(ParcelServicePresetRepositoryContract::class)->getPresetList(), $kind),
+            'referrer' => $this->map(pluginApp(OrderReferrerRepositoryContract::class)->getList(), $kind),
+            'client' => $this->map(pluginApp(WebstoreRepositoryContract::class)->loadAll(), $kind),
             'customerGroup' => $this->customerGroups(),
             'price' => $this->salesPrices($page),
         };
@@ -42,11 +38,16 @@ class ReferenceLookup
         ];
     }
 
-    private function map(iterable $rows, callable $fields): array
+    private function map(iterable $rows, string $kind): array
     {
         $entries = [];
         foreach ($rows as $row) {
-            [$value, $name] = $fields($row);
+            [$value, $name] = match ($kind) {
+                'payment' => [$row->id, $row->name],
+                'shipping' => [$row->id, $row->backendName],
+                'referrer' => [$row->id, $row->name ?: $row->backendName],
+                'client' => [$row->storeIdentifier, $row->name],
+            };
             $id = (string) $value;
             if ($id === '') {
                 continue;

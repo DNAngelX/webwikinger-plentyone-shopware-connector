@@ -27,6 +27,10 @@ class ConnectorRouteServiceProvider extends RouteServiceProvider
                     ->where('revision', '[0-9a-f]{64}');
                 $router->get($base . '/connections/{connectionKey}/runs', 'SetupController@listRuns')
                     ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}');
+                $router->get($base . '/connections/{connectionKey}/state', 'SetupController@connectionState')
+                    ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}');
+                $router->post($base . '/connections/{connectionKey}/state', 'SetupController@changeConnectionState')
+                    ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}');
                 $router->get($base . '/setup/drafts/{revision}/catalogue-preview', 'SetupController@cataloguePreview')
                     ->where('revision', '[0-9a-f]{64}');
                 $router->get($base . '/setup/drafts/{revision}', 'SetupController@draft')

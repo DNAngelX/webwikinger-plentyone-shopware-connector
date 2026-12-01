@@ -155,6 +155,8 @@ async function build(page, source) {
         return;
     }
     if (previousBuild.in_progress === true) throw new Error('A test build is already in progress');
+    const errorBanner = page.getByText(/Es gab ein Problem beim Bereitstellen des Plugin-Sets/).filter({ visible: true }).first();
+    let sawClearBanner = !await errorBanner.isVisible();
     const progress = page.waitForResponse(item =>
         new URL(item.url()).pathname === '/rest/plugin_sets/' + setId + '/plugins/build'
         && item.request().method() === 'POST',
@@ -172,6 +174,11 @@ async function build(page, source) {
     const deadline = Date.now() + 240000;
     let sawProgress = false;
     while (Date.now() < deadline) {
+        if (await errorBanner.isVisible()) {
+            if (sawClearBanner) throw new Error('PlentyONE reported an error. Open build details in the test set.');
+        } else {
+            sawClearBanner = true;
+        }
         const status = await api(page, buildPath);
         const current = status.data?.productive;
         if (status.status === 200 && current) {

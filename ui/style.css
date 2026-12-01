@@ -39,7 +39,7 @@ button:disabled { opacity: .58; }
 #drafts { display: grid; gap: 8px; list-style: none; padding: 0; overflow-wrap: anywhere; }
 #drafts button { width: 100%; text-align: left; }
 #drafts button span { display: block; color: var(--muted); font-size: .9rem; }
-.catalogue, .runs { grid-column: 1 / -1; min-width: 0; }
+.catalogue, .runs, .connection-state { grid-column: 1 / -1; min-width: 0; }
 .table-scroll { overflow-x: auto; margin-top: 16px; }
 table { width: 100%; border-collapse: collapse; }
 th, td { padding: 9px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }

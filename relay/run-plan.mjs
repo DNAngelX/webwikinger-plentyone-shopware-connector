@@ -11,9 +11,11 @@ const flags = new Set(options);
 const apply = flags.has('--apply');
 const images = flags.has('--images');
 const record = flags.has('--record-run');
+const requireActive = flags.has('--require-active');
 if (!revisionPattern.test(revision ?? '') || flags.size !== options.length
-    || (record && !apply) || options.some(option => !['--apply', '--images', '--record-run'].includes(option))) {
-    process.stderr.write('Usage: node relay/run-plan.mjs <draft-revision> [--apply [--record-run]] [--images]\n');
+    || ((record || requireActive) && !apply)
+    || options.some(option => !['--apply', '--images', '--record-run', '--require-active'].includes(option))) {
+    process.stderr.write('Usage: node relay/run-plan.mjs <draft-revision> [--apply [--record-run] [--require-active]] [--images]\n');
     process.exit(2);
 }
 
@@ -54,6 +56,10 @@ try {
         throw new Error('run_reporting_unavailable');
     }
     const draft = await request(api + 'setup/drafts/' + revision);
+    if (requireActive) {
+        const state = await request(api + 'connections/' + encodeURIComponent(draft.configuration.connectionKey) + '/state');
+        if (state.status !== 'active' || state.revision !== revision) throw new Error('connection_revision_not_active');
+    }
     const allowPrivateHttp = draft.configuration?.transport === 'lanRelay';
     const shopwareBase = shopwareOrigin(required('SHOPWARE_CONNECTOR_URL'), { allowPrivateHttp });
     if (allowPrivateHttp && draft.configuration.shopwareUrl === null) {

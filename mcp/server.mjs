@@ -122,6 +122,23 @@ server.registerTool("setup_reference_data", {
     return call('reference/' + kind + '?' + query);
 });
 
+server.registerTool("setup_connection_state", {
+    description: "Read the active or paused configuration revision for a connection.",
+    inputSchema: { connectionKey: key },
+    annotations: { readOnlyHint: true },
+}, ({ connectionKey }) => call("connections/" + encodeURIComponent(connectionKey) + "/state"));
+
+server.registerTool("setup_change_connection_state", {
+    description: "Release a saved draft for guarded relay runs or pause a connection. Read its current state version first.",
+    inputSchema: {
+        connectionKey: key,
+        status: z.enum(['active', 'paused']),
+        expectedStateVersion: z.string().regex(/^[a-f0-9]{64}$/).nullable(),
+        revision: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+    },
+    annotations: { destructiveHint: false, idempotentHint: true },
+}, ({ connectionKey, ...state }) => call("connections/" + encodeURIComponent(connectionKey) + "/state", state));
+
 if (process.env.SHOPWARE_CONNECTOR_URL) {
     const connection = { allowPrivateHttp: process.env.SHOPWARE_ALLOW_PRIVATE_HTTP === '1' };
     const shopwareBase = shopwareOrigin(process.env.SHOPWARE_CONNECTOR_URL, connection);
