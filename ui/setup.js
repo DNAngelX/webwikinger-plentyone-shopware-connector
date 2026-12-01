@@ -83,6 +83,21 @@ const catalogueIssueLabels = {
     duplicate_catalogue_entry: 'Varianten-ID oder Artikelnummer ist mehrfach zugeordnet.',
     parent_export_excluded: 'Die Hauptvariante wurde vom Export ausgeschlossen.',
 };
+const orderFailureLabels = {
+    payment_mapping_missing_or_ambiguous: 'Die Shopware-Zahlungsart ist keiner eindeutigen PlentyONE-Zahlungsart zugeordnet.',
+    shipping_mapping_missing_or_ambiguous: 'Die Shopware-Versandart ist keinem eindeutigen PlentyONE-Versandprofil zugeordnet.',
+    order_variation_missing_or_ambiguous: 'Zu einer Shopware-Position wurde keine eindeutige PlentyONE-Variante gefunden.',
+    order_coupon_invalid: 'Die Rabattposition enthält eine ungültige Menge oder einen ungültigen Betrag.',
+    order_coupon_tax_allocation_unsupported: 'Die Rabattposition braucht einen einzelnen Umsatzsteuersatz.',
+    order_vat_rate_unmapped: 'Der Umsatzsteuersatz lässt sich am gewählten Standort keiner eindeutigen Steuergruppe zuordnen.',
+    order_address_country_unavailable: 'Das Adressland passt nicht zum Buchhaltungsstandort oder benötigt eine zusätzliche Region.',
+    order_currency_or_tax_mode_unsupported: 'Währung, Rundung oder Besteuerungsart werden für diese Bestellung noch nicht unterstützt.',
+    order_or_payment_state_unsupported: 'Der Status der Bestellung oder der Zahlung wird beim Erstimport noch nicht unterstützt.',
+    order_gross_total_mismatch: 'Die berechnete Summe weicht vom Bruttogesamtbetrag in Shopware ab.',
+    plenty_order_coupons_confirmation_mismatch: 'Der in PlentyONE gelesene Rabatt weicht von der Shopware-Bestellung ab.',
+    plenty_order_confirmation_mismatch: 'Der importierte Auftrag weicht bei der Kontrolle von der geplanten Bestellung ab.',
+    order_step_uncertain_order: 'Ob PlentyONE den Auftrag gespeichert hat, ist noch ungeklärt. Der Relay gleicht die Referenz beim nächsten Versuch ab.',
+};
 const productDetailLabels = {
     manufacturerNumber: 'Hersteller-Artikelnummer', metaTitle: 'Meta-Titel', metaDescription: 'Meta-Beschreibung',
     keywords: 'SEO-Schlagwörter', packUnit: 'Verpackungseinheit', packUnitPlural: 'Verpackungseinheit im Plural',
@@ -957,7 +972,29 @@ async function loadRunHistory(runId = null) {
             const row = runsRows.insertRow();
             row.insertCell().textContent = runDate.format(entry.startedAt * 1000);
             row.insertCell().textContent = automationJobLabels[entry.job ?? 'catalogue'] ?? 'Katalog';
-            row.insertCell().textContent = runLabels[entry.status] ?? 'Unbekannt';
+            const outcome = row.insertCell();
+            outcome.textContent = runLabels[entry.status] ?? 'Unbekannt';
+            if (entry.orderFailures?.length) {
+                const details = document.createElement('details');
+                const summary = document.createElement('summary');
+                summary.textContent = entry.counts.failed + ' blockierte Bestellungen';
+                const failures = document.createElement('ul');
+                for (const { orderId, code } of entry.orderFailures) {
+                    const item = document.createElement('li');
+                    const reference = document.createElement('code');
+                    reference.textContent = orderId + ' · ' + code;
+                    item.textContent = orderFailureLabels[code] ?? 'Die Bestellung konnte nicht übertragen werden.';
+                    item.append(document.createElement('br'), reference);
+                    failures.append(item);
+                }
+                details.append(summary, failures);
+                if (entry.counts.failed > entry.orderFailures.length) {
+                    const limit = document.createElement('p');
+                    limit.textContent = 'Angezeigt werden die ersten ' + entry.orderFailures.length + ' Fälle.';
+                    details.append(limit);
+                }
+                outcome.append(details);
+            }
             row.insertCell().textContent = entry.counts.confirmed + ' von ' + entry.counts.scanned
                 + (entry.counts.unchanged ? ' · ' + entry.counts.unchanged + ' unverändert' : '');
             row.insertCell().textContent = String(entry.counts.imagesConfirmed)

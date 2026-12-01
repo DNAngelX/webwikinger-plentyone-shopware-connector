@@ -13,6 +13,7 @@ const code = /^[a-zA-Z0-9_:.]{1,140}$/;
 const modes = { catalogue: '--products-only', 'price-stock': '--price-stock', images: '--images-only' };
 const outcomes = ['completed', 'no_work', 'partial', 'failed', 'interrupted'];
 const prefix = 'webwikinger-shopware/v1/';
+const orderFailureLimit = 25;
 
 function message(error) {
     return error instanceof Error && code.test(error.message) ? error.message : 'automation_worker_failed';
@@ -45,25 +46,32 @@ async function runOrderJob(claim, key, request, guard, env) {
         throw new Error('order_channel_not_configured');
     }
     const counts = { scanned: 0, valid: 0, confirmed: 0, failed: 0, imagesWaiting: 0, imagesConfirmed: 0, imagesFailed: 0 };
+    const orderFailures = [];
     let interruption = null;
     try {
         for (const channel of channels) {
             await guard();
             const result = await child('./order-import.mjs', [claim.revision, channel, '--apply'], env);
             if (result.revision !== claim.revision || result.channel !== channel || !Array.isArray(result.entries)
-                || result.entries.some(row => !['confirmed', 'blocked'].includes(row.status))) {
+                || result.entries.some(row => !['confirmed', 'blocked'].includes(row.status)
+                    || !/^[a-f0-9]{32}$/.test(row.orderId ?? '') || (row.status === 'blocked' && !code.test(row.issue ?? '')))) {
                 throw new Error('automation_order_result_invalid');
             }
+            const blocked = result.entries.filter(row => row.status === 'blocked');
             counts.scanned += result.entries.length;
             counts.valid += result.entries.length;
             counts.confirmed += result.entries.filter(row => row.status === 'confirmed').length;
-            counts.failed += result.entries.filter(row => row.status === 'blocked').length;
+            counts.failed += blocked.length;
+            for (const { orderId, issue } of blocked.slice(0, orderFailureLimit - orderFailures.length)) {
+                orderFailures.push({ orderId, code: issue });
+            }
         }
     } catch (error) {
         interruption = message(error);
     }
     return request(path + '/runs', {
         job: 'orders', runKey: claim.id.slice(0, 32), automationId: claim.id, counts, interruption,
+        orderFailures,
         startedAt: claim.startedAt, finishedAt: Math.floor(Date.now() / 1000),
     });
 }

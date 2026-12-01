@@ -9,6 +9,7 @@ use InvalidArgumentException;
 final class RunReport
 {
     private const COUNTS = ['scanned', 'valid', 'confirmed', 'failed', 'imagesWaiting', 'imagesConfirmed', 'imagesFailed'];
+    private const ORDER_FAILURE_LIMIT = 25;
 
     public static function normalize(array $input): array
     {
@@ -90,6 +91,15 @@ final class RunReport
         if ($job !== 'catalogue') {
             $report['job'] = $job;
         }
+        if (array_key_exists('orderFailures', $input)) {
+            if ($job !== 'orders') {
+                throw new InvalidArgumentException('run_order_failures_invalid');
+            }
+            $failures = self::orderFailures($input['orderFailures'], $counts['failed']);
+            if ($failures !== []) {
+                $report['orderFailures'] = $failures;
+            }
+        }
         $retryId = $input['retryId'] ?? null;
         if ($retryId !== null) {
             if (!is_string($retryId) || preg_match('/\A[a-f0-9]{64}\z/', $retryId) !== 1) {
@@ -106,5 +116,27 @@ final class RunReport
         }
 
         return $report;
+    }
+
+    private static function orderFailures($value, int $failedCount): array
+    {
+        if (!is_array($value) || array_values($value) !== $value || count($value) > min($failedCount, self::ORDER_FAILURE_LIMIT)) {
+            throw new InvalidArgumentException('run_order_failures_invalid');
+        }
+        $failures = [];
+        foreach ($value as $failure) {
+            if (!is_array($failure)) {
+                throw new InvalidArgumentException('run_order_failures_invalid');
+            }
+            $orderId = $failure['orderId'] ?? null;
+            $code = $failure['code'] ?? null;
+            if (!is_string($orderId) || preg_match('/\A[0-9a-f]{32}\z/', $orderId) !== 1 || isset($failures[$orderId])
+                || !is_string($code) || preg_match('/\A[a-zA-Z0-9_:.]{1,140}\z/', $code) !== 1) {
+                throw new InvalidArgumentException('run_order_failures_invalid');
+            }
+            $failures[$orderId] = ['orderId' => $orderId, 'code' => $code];
+        }
+
+        return array_values($failures);
     }
 }

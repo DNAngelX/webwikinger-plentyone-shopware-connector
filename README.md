@@ -373,7 +373,9 @@ When no regular job is due, it checks for a queued catalogue retry. The product
 schedule handles products only. The image schedule handles media and uses the
 image journal. For orders, the worker requires both `PLENTY_SCHEDULE_ORDER_WRITES=1`
 and `PLENTY_ORDER_JOURNAL`. It processes only the sales channels in the
-released configuration.
+released configuration. The order run report shows the total number blocked
+and explains the first 25 failures with their Shopware order IDs. The REST
+report includes the same IDs and diagnostic codes, without checkout details.
 
 Use one scheduler entry per connection. Share a process lock when invoking
 standalone commands alongside that scheduler.

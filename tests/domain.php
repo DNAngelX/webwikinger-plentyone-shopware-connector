@@ -305,6 +305,17 @@ $excludedRun['counts']['scanned'] = $excludedRun['counts']['skipped'] = 1;
 same('no_work', RunReport::normalize($excludedRun)['status'], 'An intentionally excluded row is not a failure');
 $interrupted = $complete + ['interruption' => 'catalogue_page_repeated'];
 same('interrupted', RunReport::normalize($interrupted)['status'], 'Interrupted multi-page runs retain actual counters');
+$blockedOrders = $empty + ['job' => 'orders'];
+$blockedOrders['counts']['scanned'] = $blockedOrders['counts']['valid'] = $blockedOrders['counts']['failed'] = 2;
+$failure = ['orderId' => str_repeat('a', 32), 'code' => 'order_coupon_tax_allocation_unsupported'];
+$report = RunReport::normalize($blockedOrders + ['orderFailures' => [$failure + ['extra' => 'ignored']]]);
+same('failed', $report['status'], 'An order run can fail without a worker interruption');
+same([$failure], $report['orderFailures'], 'Retain the diagnostic and order ID, dropping additional fields');
+rejected(fn () => RunReport::normalize($blockedOrders + ['orderFailures' => [$failure, $failure]]), 'run_order_failures_invalid');
+rejected(fn () => RunReport::normalize($blockedOrders + ['orderFailures' => [['orderId' => 'bad', 'code' => 'error']]]),
+    'run_order_failures_invalid');
+rejected(fn () => RunReport::normalize($empty + ['orderFailures' => []]), 'run_order_failures_invalid');
+same(false, array_key_exists('orderFailures', RunReport::normalize($blockedOrders)), 'Previous order reports remain readable');
 
 $issueObservation = [
     'runKey' => str_repeat('d', 32), 'page' => 1, 'observedAt' => 110,
