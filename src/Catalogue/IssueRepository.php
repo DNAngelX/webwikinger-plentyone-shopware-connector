@@ -146,6 +146,18 @@ class IssueRepository
         return ['connectionKey' => $key, 'page' => $page, 'total' => $count, 'entries' => $entries];
     }
 
+    public function retryTargets(string $key, array $ids): array
+    {
+        $targets = [];
+        foreach ($this->query($key)->whereIn('issueId', $ids)->get() as $issue) {
+            if ($issue instanceof CatalogueIssue && $issue->state === 'open' && $issue->variationId > 0) {
+                $targets[] = ['job' => $issue->job, 'variationId' => $issue->variationId];
+            }
+        }
+
+        return $targets;
+    }
+
     public function previewDelete(string $key, array $selection): array
     {
         $versions = $this->selectedVersions($key, $selection);

@@ -13,6 +13,7 @@ use Plenty\Plugin\Http\Response;
 use Throwable;
 use WebwikingerShopware\Catalogue\CatalogueService;
 use WebwikingerShopware\Catalogue\ProductTemplate;
+use WebwikingerShopware\Catalogue\RetryInput;
 use WebwikingerShopware\Jobs\RunReport;
 use WebwikingerShopware\Jobs\RunRepository;
 use WebwikingerShopware\Setup\Administrator;
@@ -44,7 +45,7 @@ class SetupController extends Controller
             'api' => 'v1',
             'operations' => ['setup.preview', 'setup.draft.list', 'setup.draft.get', 'setup.draft.save',
                 'catalogue.template', 'catalogue.preview', 'run.report', 'run.list', 'reference.list',
-                'connection.state', 'connection.change', 'catalogue.issues'],
+                'connection.state', 'connection.change', 'catalogue.issues', 'catalogue.retry'],
         ]);
     }
 
@@ -184,6 +185,16 @@ class SetupController extends Controller
         }
         $sourceKey = $application->getPlentyId() . ':' . $draft->connectionKey;
         try {
+            $variationList = $request->get('variationIds');
+            if ($variationList !== null) {
+                if (!is_string($variationList) || $page !== null) {
+                    throw new InvalidArgumentException('retry_variations_invalid');
+                }
+
+                return $response->json($catalogues->targeted($draft->configuration, $currencyId, $sourceKey,
+                    $job === 'price-stock', RetryInput::variationIds($variationList)));
+            }
+
             return $response->json($catalogues->preview($draft->configuration, $currencyId, $sourceKey, $page, $job === 'price-stock'));
         } catch (InvalidArgumentException $exception) {
             return $response->json(['error' => $exception->getMessage()], 422);

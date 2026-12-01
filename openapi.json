@@ -15,6 +15,205 @@
     }
   ],
   "paths": {
+    "/connections/{connectionKey}/catalogue-retries": {
+      "parameters": [
+        {
+          "name": "connectionKey",
+          "in": "path",
+          "schema": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"},
+          "required": true
+        }
+      ],
+      "get": {
+        "operationId": "listCatalogueRetries",
+        "summary": "List recent catalogue retry requests",
+        "responses": {
+          "200": {
+            "description": "List recent catalogue retry requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "connectionKey": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"},
+                    "page": {"type": "integer", "minimum": 1},
+                    "entries": {"type": "array", "items": {"$ref": "#/components/schemas/CatalogueRetry"}}
+                  },
+                  "required": ["connectionKey", "page", "entries"]
+                }
+              }
+            }
+          },
+          "403": {"description": "Administrator required"},
+          "422": {"description": "Invalid retry data"}
+        },
+        "parameters": [{"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000, "default": 1}}]
+      },
+      "post": {
+        "operationId": "queueCatalogueRetry",
+        "summary": "Queue selected open issues for one active job",
+        "responses": {
+          "200": {
+            "description": "Queue selected open issues for one active job",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CatalogueRetry"}}}
+          },
+          "403": {"description": "Administrator required"},
+          "422": {"description": "Invalid retry data"},
+          "409": {"description": "Connection, selection, queue state or lease conflict"}
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "requestKey": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+                  "issueIds": {"type": "array", "minItems": 1, "maxItems": 25, "items": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}
+                },
+                "required": ["requestKey", "issueIds"]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/connections/{connectionKey}/catalogue-retries/claim": {
+      "parameters": [
+        {
+          "name": "connectionKey",
+          "in": "path",
+          "schema": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"},
+          "required": true
+        }
+      ],
+      "post": {
+        "operationId": "claimCatalogueRetry",
+        "summary": "Lease the next catalogue retry",
+        "responses": {
+          "200": {
+            "description": "Lease the next catalogue retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {"retry": {"anyOf": [{"$ref": "#/components/schemas/CatalogueRetry"}, {"type": "null"}]}},
+                  "required": ["retry"]
+                }
+              }
+            }
+          },
+          "403": {"description": "Administrator required"},
+          "422": {"description": "Invalid retry data"},
+          "409": {"description": "Connection, selection, queue state or lease conflict"}
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"type": "object", "properties": {"leaseKey": {"type": "string", "pattern": "^[a-f0-9]{32}$"}}, "required": ["leaseKey"]}
+            }
+          }
+        }
+      }
+    },
+    "/connections/{connectionKey}/catalogue-retries/{retryId}/renew": {
+      "parameters": [
+        {
+          "name": "connectionKey",
+          "in": "path",
+          "schema": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"},
+          "required": true
+        },
+        {"name": "retryId", "in": "path", "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"}, "required": true}
+      ],
+      "post": {
+        "operationId": "renewCatalogueRetry",
+        "summary": "Keep a retry lease if the original release is active",
+        "responses": {
+          "200": {
+            "description": "Keep a retry lease if the original release is active",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {"retry": {"anyOf": [{"$ref": "#/components/schemas/CatalogueRetry"}, {"type": "null"}]}},
+                  "required": ["retry"]
+                }
+              }
+            }
+          },
+          "403": {"description": "Administrator required"},
+          "422": {"description": "Invalid retry data"},
+          "409": {"description": "Connection, selection, queue state or lease conflict"}
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"type": "object", "properties": {"leaseKey": {"type": "string", "pattern": "^[a-f0-9]{32}$"}}, "required": ["leaseKey"]}
+            }
+          }
+        }
+      }
+    },
+    "/connections/{connectionKey}/catalogue-retries/{retryId}/finish": {
+      "parameters": [
+        {
+          "name": "connectionKey",
+          "in": "path",
+          "schema": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"},
+          "required": true
+        },
+        {"name": "retryId", "in": "path", "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"}, "required": true}
+      ],
+      "post": {
+        "operationId": "finishCatalogueRetry",
+        "summary": "Store the results of a leased catalogue retry",
+        "responses": {
+          "200": {
+            "description": "Store the results of a leased catalogue retry",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CatalogueRetry"}}}
+          },
+          "403": {"description": "Administrator required"},
+          "422": {"description": "Invalid retry data"},
+          "409": {"description": "Connection, selection, queue state or lease conflict"}
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {"type": "object", "properties": {"leaseKey": {"type": "string", "pattern": "^[a-f0-9]{32}$"}}, "required": ["leaseKey"]},
+                  {
+                    "type": "object",
+                    "properties": {
+                      "runId": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"},
+                      "interruption": {"type": ["string", "null"], "pattern": "^[a-zA-Z0-9_:.]{1,140}$"},
+                      "outcomes": {
+                        "type": "array",
+                        "maxItems": 25,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "variationId": {"type": "integer", "minimum": 1},
+                            "status": {"enum": ["confirmed", "failed", "waiting", "excluded", "missing"]},
+                            "code": {"type": ["string", "null"], "pattern": "^[a-zA-Z0-9_:.]{1,140}$"}
+                          },
+                          "required": ["variationId", "status"]
+                        }
+                      }
+                    },
+                    "required": ["outcomes"]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
     "/connections/{connectionKey}/issues": {
       "parameters": [
         {
@@ -588,6 +787,12 @@
             "in": "query",
             "schema": { "enum": ["catalogue", "price-stock"], "default": "catalogue" },
             "description": "Select the full catalogue or the enabled stock and base-price fields."
+          },
+          {
+            "name": "variationIds",
+            "in": "query",
+            "schema": { "type": "string", "pattern": "^[1-9][0-9]*(,[1-9][0-9]*){0,24}$" },
+            "description": "Select up to 25 variation IDs from the current catalogue. Cannot be combined with page."
           }
         ],
         "responses": {
@@ -609,6 +814,7 @@
                     },
                     "page": { "type": "integer", "minimum": 1 },
                     "nextPage": { "type": ["integer", "null"], "minimum": 1 },
+                    "targeted": { "type": "array", "items": { "type": "integer", "minimum": 1 } },
                     "job": { "const": "price-stock" },
                     "selected": { "type": "object", "properties": {
                       "stocks": { "type": "boolean" }, "prices": { "type": "boolean" }
@@ -691,6 +897,47 @@
       }
     },
     "schemas": {
+      "CatalogueRetry": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "connectionKey": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"},
+          "revision": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "job": {"enum": ["catalogue", "price-stock", "images"]},
+          "status": {"enum": ["queued", "running", "succeeded", "partial", "failed", "interrupted"]},
+          "issueIds": {"type": "array", "minItems": 1, "maxItems": 25, "items": {"type": "string", "pattern": "^[a-f0-9]{64}$"}},
+          "variationIds": {"type": "array", "minItems": 1, "maxItems": 25, "items": {"type": "integer", "minimum": 1}},
+          "createdAt": {"type": "integer", "minimum": 1},
+          "updatedAt": {"type": "integer", "minimum": 1},
+          "result": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "runId": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"},
+                  "interruption": {"type": ["string", "null"], "pattern": "^[a-zA-Z0-9_:.]{1,140}$"},
+                  "outcomes": {
+                    "type": "array",
+                    "maxItems": 25,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "variationId": {"type": "integer", "minimum": 1},
+                        "status": {"enum": ["confirmed", "failed", "waiting", "excluded", "missing"]},
+                        "code": {"type": ["string", "null"], "pattern": "^[a-zA-Z0-9_:.]{1,140}$"}
+                      },
+                      "required": ["variationId", "status"]
+                    }
+                  }
+                },
+                "required": ["outcomes"]
+              },
+              {"type": "array", "maxItems": 0}
+            ]
+          }
+        },
+        "required": ["id", "connectionKey", "revision", "status", "job", "variationIds", "issueIds", "createdAt", "updatedAt", "result"]
+      },
       "IssueFilters": {
         "type": "object",
         "properties": {
@@ -754,6 +1001,7 @@
         "type": "object",
         "properties": {
           "runKey": { "type": "string", "pattern": "^[a-f0-9]{32}$" },
+          "retryId": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
           "job": { "enum": ["catalogue", "price-stock", "images"], "default": "catalogue" },
           "startedAt": { "type": "integer", "minimum": 1, "description": "Unix timestamp in seconds" },
           "finishedAt": { "type": "integer", "minimum": 1, "description": "Unix timestamp in seconds" },

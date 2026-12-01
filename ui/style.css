@@ -58,6 +58,10 @@ th { color: var(--muted); font-size: .9rem; }
 .issues td ul { margin: 4px 0; padding-left: 18px; overflow-wrap: anywhere; }
 .issue-confirmation { margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 6px; }
 .issue-confirmation .actions { margin-top: 8px; }
+.issue-retry-list { padding: 0; list-style: none; }
+.issue-retry-list > li { padding: 9px 0; border-top: 1px solid var(--line); }
+.issue-retry-list ul { margin: 4px 0; padding-left: 20px; }
+.issue-retry-list small { display: block; color: var(--muted); }
 [hidden] { display: none !important; }
 @media (max-width: 700px) { .workspace { grid-template-columns: 1fr; } }
 @media (max-width: 390px) { .fields, .checks { grid-template-columns: 1fr; } }

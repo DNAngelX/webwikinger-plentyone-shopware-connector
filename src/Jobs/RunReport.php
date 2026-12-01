@@ -90,6 +90,13 @@ final class RunReport
         if ($job !== 'catalogue') {
             $report['job'] = $job;
         }
+        $retryId = $input['retryId'] ?? null;
+        if ($retryId !== null) {
+            if (!is_string($retryId) || preg_match('/\A[a-f0-9]{64}\z/', $retryId) !== 1) {
+                throw new InvalidArgumentException('retry_id_invalid');
+            }
+            $report['retryId'] = $retryId;
+        }
 
         return $report;
     }

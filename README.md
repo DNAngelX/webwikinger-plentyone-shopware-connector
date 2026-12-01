@@ -41,6 +41,8 @@ and verifies the deployed manifest version after the build.
 | `GET /connections/{connectionKey}/issues` | Filter and page through stored catalogue, product and image issues |
 | `POST /connections/{connectionKey}/issues/delete-preview` | Count selected issue records and obtain a confirmation |
 | `POST /connections/{connectionKey}/issues/delete` | Remove the previously reviewed issue records |
+| `POST /connections/{connectionKey}/catalogue-retries` | Queue up to 25 selected open issues for one job |
+| `GET /connections/{connectionKey}/catalogue-retries` | Read retry status and results per variation |
 | `GET` / `POST /connections/{connectionKey}/state` | Read, release or pause a configuration revision |
 | `GET /reference/{kind}` | Look up PlentyONE clients, origins, payment methods, shipping profiles, customer classes or sales prices |
 
@@ -256,6 +258,31 @@ records leaves products and run history intact. A later run can report a
 recurring error again. MCP exposes the same operations through
 `catalogue_list_issues`, `catalogue_preview_issue_deletion` and
 `catalogue_delete_issues`.
+
+### Retry selected catalogue issues
+
+Select up to 25 open issues from one job in **Katalogfehler**, then choose
+**Ausgewählte erneut versuchen**. The connection must have a released revision
+with that job enabled. **Wiederholungen** shows the result for each requested
+variant. Preview and deletion of the issue list are separate actions.
+
+The relay takes one queued request per invocation of
+`node relay/run-catalogue-retry.mjs --apply`, using the same account, connection,
+target and job-specific configuration as the scheduled sync. Poll this command
+from the relay scheduler and use the same per-connection lock as the full
+exports. Catalogue retries still need `SHOPWARE_CURRENCY_ID`. Image retries use
+the configured source origins and image journal. The relay reads the current
+catalogue export and writes only the selected variation payloads. A variant
+missing from the export, an excluded variant and an image waiting for its
+product each have their own outcome. The completion record links to the run
+history by run ID.
+
+In REST and the MCP tool `catalogue_enqueue_retry`, provide the selected
+`issueIds` and a client-generated 32-character hexadecimal `requestKey`.
+Reuse that key to recover the existing request after a missing response.
+`catalogue_list_retries` reads the last requests. A different configuration
+release or a pause and resume invalidates the previously queued revision.
+A worker claims a renewable lease and must still hold it before writing.
 
 Release or pause the saved configuration in the UI, through REST or over
 MCP. Scheduled invocations can use `--apply --require-active` to check the

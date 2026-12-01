@@ -5,6 +5,7 @@ import { ShopwareAdmin, shopwareOrigin, shopwareAccessToken } from './shopware.m
 import { collectImagePlans, mediaOrigins } from './plenty-media.mjs';
 import { imageFailure, imageScope, syncImages } from './image-sync.mjs';
 import { catalogueObservations, publishObservations } from './catalogue-diagnostics.mjs';
+import { retryOutcomes } from './catalogue-retry-outcomes.mjs';
 
 const revisionPattern = /^[a-f0-9]{64}$/;
 const shopwareId = /^[a-f0-9]{32}$/;
@@ -20,14 +21,25 @@ const record = flags.has('--record-run');
 const requireActive = flags.has('--require-active');
 const diagnosticOptions = options.filter(option => option.startsWith('--diagnostic-run='));
 const diagnosticRun = diagnosticOptions[0]?.slice(17);
+const retryOptions = options.filter(option => option.startsWith('--retry-id='));
+const retryId = retryOptions[0]?.slice(11);
+const variationOptions = options.filter(option => option.startsWith('--variations='));
+const variationIds = variationOptions[0]?.slice(13).split(',').map(Number) ?? [];
+const targeted = retryId !== undefined;
 if (!revisionPattern.test(revision ?? '') || flags.size !== options.length
     || ((record || requireActive) && !apply)
     || (priceStock && images)
     || (imagesOnly && flags.has('--images'))
     || diagnosticOptions.length > 1 || (diagnosticRun !== undefined && (!/^[a-f0-9]{32}$/.test(diagnosticRun) || !apply || record))
     || pages.length > 1 || (page !== null && (!/^[1-9][0-9]{0,4}$/.test(pages[0].slice(7)) || page > 10000))
+    || retryOptions.length > 1 || variationOptions.length > 1 || targeted !== (variationOptions.length === 1)
+    || (targeted && (!revisionPattern.test(retryId) || !apply || !record || !requireActive || page !== null
+        || flags.has('--images') || variationIds.length > 25
+        || !/^--variations=[1-9][0-9]*(?:,[1-9][0-9]*)*$/.test(variationOptions[0])
+        || variationIds.some(id => !Number.isSafeInteger(id)) || new Set(variationIds).size !== variationIds.length))
     || options.some(option => !option.startsWith('--page=')
         && !option.startsWith('--diagnostic-run=')
+        && !option.startsWith('--retry-id=') && !option.startsWith('--variations=')
         && !['--apply', '--images', '--images-only', '--price-stock', '--record-run', '--require-active'].includes(option))) {
     process.stderr.write('Usage: node relay/run-plan.mjs <draft-revision> [--apply [--record-run] [--require-active]] [--images | --images-only | --price-stock] [--page=N]\n');
     process.exit(2);
@@ -71,6 +83,7 @@ try {
     if (runKey) {
         const { operations } = await request(api + 'health');
         if (record && !operations.includes('run.report')) throw new Error('run_reporting_unavailable');
+        if (targeted && !operations.includes('catalogue.retry')) throw new Error('catalogue_retry_unavailable');
         diagnostics = operations.includes('catalogue.issues');
     }
     const draft = await request(api + 'setup/drafts/' + revision);
@@ -82,9 +95,20 @@ try {
     const journalPath = apply && images ? process.env.PLENTY_IMAGE_JOURNAL : null;
     if (apply && imagesOnly && !journalPath) throw new Error('missing_PLENTY_IMAGE_JOURNAL');
     const guard = requireActive || Boolean(journalPath);
+    const connectionPath = api + 'connections/' + encodeURIComponent(draft.configuration.connectionKey);
+    const leaseKey = targeted ? required('PLENTY_CATALOGUE_RETRY_LEASE') : null;
     const beforeWrite = async () => {
+        if (targeted) {
+            const result = await request(connectionPath + '/catalogue-retries/' + retryId + '/renew', { leaseKey });
+            if (result.retry?.status !== 'running' || result.retry.id !== retryId || result.retry.revision !== revision
+                || result.retry.job !== (priceStock ? 'price-stock' : imagesOnly ? 'images' : 'catalogue')
+                || JSON.stringify(result.retry.variationIds) !== JSON.stringify(variationIds)) {
+                throw new Error('retry_lease_lost');
+            }
+            return;
+        }
         if (guard) {
-            const state = await request(api + 'connections/' + encodeURIComponent(draft.configuration.connectionKey) + '/state');
+            const state = await request(connectionPath + '/state');
             if (state.status !== 'active' || state.revision !== revision) throw new Error('connection_revision_not_active');
         }
     };
@@ -108,8 +132,20 @@ try {
         throw new Error('price_currency_required');
     }
     if (priceStock) query.set('job', 'price-stock');
+    if (targeted) query.set('variationIds', variationIds.join(','));
     if (page !== null) query.set('page', String(page));
     const preview = await request(api + 'setup/drafts/' + revision + '/catalogue-preview?' + query);
+    if (targeted) {
+        const allowed = new Set(variationIds);
+        const targets = new Map(preview.entries.filter(entry => !entry.excluded && entry.issues.length === 0)
+            .map(entry => [entry.shopwareProductId, entry.productNumber]));
+        if (JSON.stringify(preview.targeted) !== JSON.stringify(variationIds)
+            || preview.entries.some(entry => !allowed.has(entry.variationId))
+            || preview.products.some(product => targets.get(product.id) !== product.productNumber)
+            || (preview.products.length !== preview.validCount && !imagesOnly)) {
+            throw new Error('catalogue_retry_plan_invalid');
+        }
+    }
     if (priceStock && (preview.job !== 'price-stock' || preview.selected?.prices !== jobs.prices
         || preview.selected?.stocks !== jobs.stocks || preview.products.length !== preview.validCount)) {
         throw new Error('catalogue_price_stock_unavailable');
@@ -138,6 +174,7 @@ try {
     }
     let origins;
     const mediaObserved = new Set();
+    const waitingForProduct = new Set();
     let plans = new Map();
     let mediaFolderId;
     if (images) {
@@ -178,7 +215,7 @@ try {
                 if (plan?.sourceError) summary.images.failed.push({ productNumber, productId: id, code: plan.sourceError });
                 if (!writeProduct) return;
                 const shopware = await shopwareClient();
-                if (journalPath) await beforeWrite();
+                await beforeWrite();
                 if (priceStock) {
                     if (Object.hasOwn(product, 'price') !== jobs.prices || Object.hasOwn(product, 'stock') !== jobs.stocks
                         || (jobs.prices && product.price?.currencyId !== draft.configuration.priceCurrencyId)) {
@@ -214,6 +251,7 @@ try {
                 if (imagesOnly && failure.code === 'image_product_missing') {
                     summary.valid--;
                     summary.skipped++;
+                    waitingForProduct.add(id);
                 } else if (writeProduct && !confirmed) {
                     summary.failed.push(failure);
                 } else if (plan) {
@@ -236,6 +274,9 @@ try {
             process.exitCode = 1;
         }
     }
+    if (targeted) {
+        summary.outcomes = retryOutcomes(variationIds, preview.entries, summary, mediaObserved, waitingForProduct);
+    }
     if (apply && (summary.valid + summary.skipped < summary.scanned || summary.failed.length > 0 || summary.images?.failed.length)) {
         process.exitCode = 1;
     }
@@ -244,6 +285,8 @@ try {
             const report = await request(api + 'setup/drafts/' + revision + '/runs', {
                 runKey, startedAt, finishedAt: Math.floor(Date.now() / 1000),
                 ...(summary.job ? { job: summary.job } : {}),
+                ...(targeted ? { retryId } : {}),
+                ...(summary.diagnostics?.failed ? { interruption: 'catalogue_diagnostic_reporting_failed' } : {}),
                 counts: {
                     scanned: summary.scanned, valid: summary.valid, skipped: summary.skipped, confirmed: summary.confirmed.length,
                     failed: summary.failed.length, imagesWaiting: summary.images?.waitingForProduct ?? 0,

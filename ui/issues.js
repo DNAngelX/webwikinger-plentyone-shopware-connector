@@ -14,6 +14,11 @@ const issueConfirmation = document.getElementById('issue-confirmation');
 const issueDeleteCount = document.getElementById('issue-delete-count');
 const issueDelete = document.getElementById('issue-delete');
 const issueCancel = document.getElementById('issue-cancel');
+const issueRetry = document.getElementById('issue-retry');
+const issueRetryHistory = document.getElementById('issue-retry-history');
+const issueRetryRefresh = document.getElementById('issue-retry-refresh');
+const issueRetryRows = document.getElementById('issue-retry-rows');
+const issueRetryStatus = document.getElementById('issue-retry-status');
 
 const issueRequestErrors = {
     invalid_issue_filter: 'Prüfe die Filterwerte und den Zeitraum.',
@@ -21,9 +26,23 @@ const issueRequestErrors = {
     issue_selection_changed: 'Die Treffer haben sich geändert. Lade die Liste und prüfe die Auswahl erneut.',
     issues_update_in_progress: 'Die Fehlerliste wird gerade aktualisiert. Versuche es gleich erneut.',
     issue_delete_failed: 'Die Löschung wurde unterbrochen. Lade die Liste und prüfe die verbleibenden Treffer.',
+    retry_connection_not_active: 'Gib unter „Verbindung freigeben oder pausieren“ zuerst einen Entwurf für den Relay frei.',
+    retry_issues_unavailable: 'Die Auswahl enthält behobene, entfernte oder nicht zuordenbare Fehler. Lade die Liste erneut.',
+    retry_mixed_jobs: 'Wähle Fehler aus einem einzigen Job aus.',
+    retry_job_disabled: 'Aktiviere den betreffenden Job im Entwurf und gib die neue Revision frei.',
+    retry_selection_invalid: 'Wähle bis zu 25 offene Fehler für die Wiederholung aus.',
+    retry_update_in_progress: 'Der Relay aktualisiert gerade Wiederholungen. Versuche es gleich erneut.',
 };
 const issueJobLabels = { catalogue: 'Katalog', 'price-stock': 'Preise und Bestände', images: 'Bilder' };
 const issuePhaseLabels = { validation: 'Katalogprüfung', product: 'Produktabgleich', media: 'Bildabgleich' };
+const issueRetryLabels = {
+    queued: 'Vorgemerkt', running: 'Läuft', succeeded: 'Bestätigt', partial: 'Teilweise bestätigt',
+    failed: 'Fehlgeschlagen', interrupted: 'Unterbrochen',
+};
+const retryOutcomeLabels = {
+    confirmed: 'Bestätigt', waiting: 'Wartet auf das Shopware-Produkt',
+    excluded: 'Vom aktuellen Export ausgeschlossen', missing: 'Im aktuellen Katalog nicht enthalten',
+};
 const issueActions = {
     variation_id_required: 'Ordne die Varianten-ID im Katalog zu.',
     parent_variation_id_invalid: 'Prüfe die Zuordnung der Hauptvarianten-ID.',
@@ -52,9 +71,13 @@ let issueView = null;
 
 function showIssuesConnection(key) {
     if (issueView?.key === key) return;
-    issueView = key === null ? null : { key, filters: {}, page: 1, total: 0, selection: new Set(), pending: null, busy: false };
+    issueView = key === null ? null : { key, filters: {}, page: 1, total: 0, selection: new Set(), retrySelection: new Map(),
+        pending: null, retryRequest: null, busy: false, retryLoading: false };
     issueForm.reset();
     issueRows.replaceChildren();
+    issueRetryRows.replaceChildren();
+    issueRetryStatus.textContent = '';
+    issueRetryHistory.open = false;
     issueResults.hidden = true;
     issuePanel.hidden = issueView === null;
     issueStatus.textContent = '';
@@ -71,6 +94,9 @@ function updateIssueActions() {
     issuePrevious.disabled = !view || view.busy || view.page === 1;
     issueNext.disabled = !view || view.busy || view.page * 25 >= view.total;
     issueSelected.disabled = !view || view.busy || view.selection.size === 0;
+    issueRetry.disabled = !view || view.busy || view.selection.size === 0 || view.selection.size > 25
+        || view.retrySelection.size !== view.selection.size || new Set(view.retrySelection.values()).size !== 1;
+    issueRetryRefresh.disabled = !view || view.retryLoading;
     issueFiltered.disabled = !view || view.busy || view.total === 0;
     issueDelete.disabled = !view || view.busy || !view.pending;
     issueCancel.disabled = !view || view.busy;
@@ -100,11 +126,21 @@ function renderIssueRow(view, entry) {
     box.checked = view.selection.has(entry.id);
     box.setAttribute('aria-label', 'Fehler zu ' + (entry.productNumber || entry.variationId || 'unbekanntem Produkt') + ' auswählen');
     box.addEventListener('change', () => {
-        if (box.checked) view.selection.add(entry.id);
-        else view.selection.delete(entry.id);
+        if (box.checked) {
+            view.selection.add(entry.id);
+            if (entry.state === 'open' && entry.variationId) view.retrySelection.set(entry.id, entry.job);
+        } else {
+            view.selection.delete(entry.id);
+            view.retrySelection.delete(entry.id);
+        }
         view.pending = null;
+        view.retryRequest = null;
         updateIssueActions();
     });
+    if (box.checked) {
+        view.retrySelection.delete(entry.id);
+        if (entry.state === 'open' && entry.variationId) view.retrySelection.set(entry.id, entry.job);
+    }
     row.insertCell().append(box);
 
     const product = row.insertCell();
@@ -196,6 +232,8 @@ issueForm.addEventListener('submit', event => {
     }
     issueView.filters = filters;
     issueView.selection.clear();
+    issueView.retrySelection.clear();
+    issueView.retryRequest = null;
     loadIssuePage(1);
 });
 
@@ -203,6 +241,8 @@ issueForm.addEventListener('input', () => {
     if (!issueView || issueView.busy) return;
     issueView.pending = null;
     issueView.selection.clear();
+    issueView.retrySelection.clear();
+    issueView.retryRequest = null;
     issueRows.replaceChildren();
     issueResults.hidden = true;
     issueStatus.textContent = '';
@@ -247,8 +287,10 @@ issueDelete.addEventListener('click', async () => {
         const report = await api(issuePath(view) + '/delete', view.pending);
         if (issueView !== view) return;
         view.selection.clear();
+        view.retrySelection.clear();
+        view.retryRequest = null;
         view.busy = false;
-        await loadIssuePage(view.page, report.removed + ' Einträge gelöscht.');
+        await loadIssuePage(view.page, report.removed === 1 ? '1 Eintrag gelöscht.' : report.removed + ' Einträge gelöscht.');
     } catch (error) {
         if (issueView === view) {
             view.pending = null;
@@ -269,4 +311,86 @@ issueFiltered.addEventListener('click', () => previewIssueDeletion(false));
 issueCancel.addEventListener('click', () => {
     issueView.pending = null;
     updateIssueActions();
+});
+
+function retryPath(view) {
+    return '/connections/' + encodeURIComponent(view.key) + '/catalogue-retries';
+}
+
+function renderRetry(row) {
+    const item = document.createElement('li');
+    const title = document.createElement('strong');
+    title.textContent = issueJobLabels[row.job] + ' · ' + issueRetryLabels[row.status];
+    const info = document.createElement('small');
+    info.textContent = runDate.format(row.updatedAt * 1000) + ' · ' + row.variationIds.join(', ');
+    item.append(title, info);
+    if (row.result.interruption) {
+        const cause = document.createElement('p');
+        cause.textContent = row.result.interruption === 'retry_connection_changed'
+            ? 'Die Freigabe wurde seit der Vormerkung geändert.'
+            : 'Abbruchcode ' + row.result.interruption;
+        item.append(cause);
+    }
+    if (row.result.outcomes?.length) {
+        const outcomes = document.createElement('ul');
+        for (const result of row.result.outcomes) {
+            const line = document.createElement('li');
+            line.textContent = result.variationId + ' · ' + (retryOutcomeLabels[result.status] ?? issueExplanation(result.code));
+            outcomes.append(line);
+        }
+        item.append(outcomes);
+    }
+    return item;
+}
+
+async function loadIssueRetries(notice = '') {
+    const view = issueView;
+    if (!view || view.retryLoading) return;
+    view.retryLoading = true;
+    issueRetryStatus.textContent = notice || 'Wiederholungen werden geladen …';
+    updateIssueActions();
+    try {
+        const report = await api(retryPath(view));
+        if (issueView !== view) return;
+        issueRetryRows.replaceChildren(...report.entries.map(renderRetry));
+        issueRetryStatus.textContent = notice || (report.entries.length ? '' : 'Für diese Verbindung gibt es noch keine Wiederholungen.');
+    } catch (error) {
+        if (issueView === view) issueRetryStatus.textContent = error.message;
+    } finally {
+        if (issueView === view) {
+            view.retryLoading = false;
+            updateIssueActions();
+        }
+    }
+}
+
+issueRetry.addEventListener('click', async () => {
+    const view = issueView;
+    if (!view || issueRetry.disabled) return;
+    view.busy = true;
+    view.pending = null;
+    view.retryRequest ??= { requestKey: crypto.randomUUID().replaceAll('-', ''), issueIds: [...view.selection] };
+    issueRetryHistory.open = true;
+    updateIssueActions();
+    try {
+        const retry = await api(retryPath(view), view.retryRequest);
+        if (issueView !== view) return;
+        issueRetryRows.replaceChildren(renderRetry(retry));
+        issueRetryStatus.textContent = 'Der Relay übernimmt die Wiederholung bei seiner nächsten Abfrage.';
+        view.selection.clear();
+        view.retrySelection.clear();
+        view.retryRequest = null;
+        for (const box of issueRows.querySelectorAll('input')) box.checked = false;
+    } catch (error) {
+        if (issueView === view) issueRetryStatus.textContent = error.message;
+    } finally {
+        if (issueView === view) {
+            view.busy = false;
+            updateIssueActions();
+        }
+    }
+});
+issueRetryRefresh.addEventListener('click', () => loadIssueRetries());
+issueRetryHistory.addEventListener('toggle', () => {
+    if (issueRetryHistory.open && !issueView?.busy) loadIssueRetries();
 });

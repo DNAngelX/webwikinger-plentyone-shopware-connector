@@ -176,6 +176,7 @@
             <button type="button" id="issue-next">Weiter</button>
           </nav>
           <div class="actions issue-actions">
+            <button type="button" id="issue-retry">Ausgewählte erneut versuchen</button>
             <button type="button" id="issue-selected">Ausgewählte löschen</button>
             <button type="button" id="issue-filtered">Alle Treffer löschen</button>
           </div>
@@ -187,6 +188,12 @@
             </div>
           </div>
         </div>
+        <details id="issue-retry-history" class="issue-more-filters">
+          <summary>Wiederholungen</summary>
+          <div class="actions issue-actions"><button type="button" id="issue-retry-refresh">Status aktualisieren</button></div>
+          <p id="issue-retry-status" role="status"></p>
+          <ul id="issue-retry-rows" class="issue-retry-list"></ul>
+        </details>
       </section>
     </div>
   </main>

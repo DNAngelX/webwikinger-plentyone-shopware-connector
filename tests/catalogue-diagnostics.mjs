@@ -2,6 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { catalogueObservations, publishObservations } from '../relay/catalogue-diagnostics.mjs';
+import { retryOutcomes } from '../relay/catalogue-retry-outcomes.mjs';
 
 const row = { variationId: 7, productNumber: 'TEST-7', shopwareProductId: '2'.repeat(32), issues: [] };
 const invalid = { ...row, variationId: 8, productNumber: undefined, shopwareProductId: undefined, issues: ['name_required'] };
@@ -34,4 +35,23 @@ const result = await publishObservations(async (_path, body) => {
 assert.deepEqual(posted[0], posted[1], 'A retry sends the identical segment');
 assert.deepEqual(posted.map(body => body.segment), [1, 1, 2]);
 assert.deepEqual(result, { updated: 126 });
+const rows = [
+    row, invalid, excluded,
+    { ...row, variationId: 10, shopwareProductId: '4'.repeat(32) },
+    { ...row, variationId: 11, shopwareProductId: '5'.repeat(32) },
+];
+const outcomes = retryOutcomes([7, 8, 9, 10, 11, 12], rows, {
+    job: 'images',
+    failed: [],
+    confirmed: [{ id: row.shopwareProductId }, { id: '5'.repeat(32) }],
+    images: { failed: [{ productId: '4'.repeat(32), code: 'plenty_image_http_503' }] },
+}, new Set(['5'.repeat(32)]), new Set([row.shopwareProductId]));
+assert.deepEqual(outcomes, [
+    { variationId: 7, status: 'waiting' },
+    { variationId: 8, status: 'failed', code: 'name_required' },
+    { variationId: 9, status: 'excluded' },
+    { variationId: 10, status: 'failed', code: 'plenty_image_http_503' },
+    { variationId: 11, status: 'confirmed' },
+    { variationId: 12, status: 'missing' },
+]);
 console.log('Catalogue diagnostics tests passed.');

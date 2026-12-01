@@ -7,11 +7,13 @@ use WebwikingerShopware\Jobs\RunReport;
 use WebwikingerShopware\Setup\SetupConfiguration;
 use WebwikingerShopware\Catalogue\ProductPreview;
 use WebwikingerShopware\Catalogue\IssueInput;
+use WebwikingerShopware\Catalogue\RetryInput;
 
 require __DIR__ . '/../src/Setup/SetupConfiguration.php';
 require __DIR__ . '/../src/Media/ImageWork.php';
 require __DIR__ . '/../src/Catalogue/ProductPreview.php';
 require __DIR__ . '/../src/Catalogue/IssueInput.php';
+require __DIR__ . '/../src/Catalogue/RetryInput.php';
 require __DIR__ . '/../src/Jobs/RunReport.php';
 
 function same($expected, $actual, string $test): void
@@ -210,5 +212,18 @@ rejected(fn () => IssueInput::filters(['since' => 100, 'until' => 50]), 'invalid
 rejected(fn () => IssueInput::selection([]), 'invalid_issue_selection');
 rejected(fn () => IssueInput::selection(['ids' => [], 'filters' => []]), 'invalid_issue_selection');
 same(['filters' => [], 'ids' => []], IssueInput::selection(['filters' => []]), 'All records requires explicit empty filters');
+
+same([8, 4], RetryInput::variationIds('8,4,8'), 'Target identifiers retain selection order while removing duplicates');
+rejected(fn () => RetryInput::variationIds('0,8'), 'retry_variations_invalid');
+rejected(fn () => RetryInput::variationIds('9007199254740992'), 'retry_variations_invalid');
+$result = ['runId' => str_repeat('a', 64), 'outcomes' => [
+    ['variationId' => 8, 'status' => 'confirmed'], ['variationId' => 4, 'status' => 'missing'],
+]];
+same('partial', RetryInput::result($result, [4, 8])['status'], 'A missing catalogue variation is not confirmed');
+rejected(fn () => RetryInput::result($result, [8, 11]), 'retry_outcome_invalid');
+same('interrupted', RetryInput::result(['interruption' => 'retry_connection_changed', 'outcomes' => []], [4, 8])['status'],
+    'An interruption can lack a report and unfinished outcomes');
+$complete['retryId'] = str_repeat('b', 64);
+same($complete['retryId'], RunReport::normalize($complete)['retryId'], 'Run history links back to a retry');
 
 echo "Setup, catalogue and image domain tests passed.\n";

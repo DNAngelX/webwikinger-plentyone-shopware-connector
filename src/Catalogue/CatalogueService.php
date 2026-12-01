@@ -6,6 +6,7 @@ namespace WebwikingerShopware\Catalogue;
 
 use InvalidArgumentException;
 use Plenty\Modules\Catalog\Contracts\CatalogExportRepositoryContract;
+use Plenty\Modules\Catalog\Contracts\CatalogExportServiceContract;
 use Plenty\Modules\Catalog\Contracts\CatalogRepositoryContract;
 use Plenty\Modules\Catalog\Contracts\TemplateContainerContract;
 
@@ -34,25 +35,9 @@ class CatalogueService
     ): array
     {
         $id = $configuration['catalogueId'];
-        if ($id === null) {
-            throw new InvalidArgumentException('catalogue_required');
-        }
-        $catalogue = $this->catalogues->get($id);
-        $template = $this->templates->getTemplate($catalogue->template);
-        if ($template->getType() !== ProductTemplate::TYPE || $template->getName() !== ProductTemplate::NAME) {
-            throw new InvalidArgumentException('wrong_catalogue_template');
-        }
-
-        $selected = $priceStock ? [
-            'stocks' => $configuration['jobs']['stocks'],
-            'prices' => $configuration['jobs']['prices'],
-        ] : null;
-        if ($selected !== null && !$selected['stocks'] && !$selected['prices']) {
-            throw new InvalidArgumentException('price_stock_job_disabled');
-        }
+        $export = $this->export($id, 25);
+        $selected = $this->priceFields($configuration, $priceStock);
         $taxes = array_column($configuration['mappings']['tax'], 'shopwareId', 'plentyId');
-        $export = $this->exports->exportById($id);
-        $export->setItemsPerPage(25);
         $rows = [];
         $position = 0;
         $nextPage = null;
@@ -88,5 +73,128 @@ class CatalogueService
         }
 
         return $result;
+    }
+
+    public function targeted(array $configuration, ?string $currencyId, string $sourceKey, bool $priceStock, array $variationIds): array
+    {
+        $id = $configuration['catalogueId'];
+        $export = $this->export($id, 250);
+        $selected = $this->priceFields($configuration, $priceStock);
+        $taxes = array_column($configuration['mappings']['tax'], 'shopwareId', 'plentyId');
+        $overrides = array_column($configuration['productOverrides'] ?? [], 'shopwareId', 'variationId');
+        $targets = array_fill_keys($variationIds, true);
+        $entries = [];
+        $products = [];
+        foreach ($export->getResult() as $page) {
+            $rows = [];
+            $match = false;
+            foreach ($page as $row) {
+                if (is_array($row)) {
+                    $rows[] = $row;
+                    $variation = filter_var($row['variationId'] ?? null, FILTER_VALIDATE_INT);
+                    $match = $match || ($variation !== false && isset($targets[$variation]));
+                }
+            }
+            if (!$match) {
+                continue;
+            }
+
+            $batch = ProductPreview::batch($rows, $taxes, $currencyId, $sourceKey, $overrides, $selected);
+            $pageProducts = array_column($batch['products'], null, 'id');
+            foreach ($batch['entries'] as $entry) {
+                $variation = $entry['variationId'];
+                if ($variation === null || !isset($targets[$variation])) {
+                    continue;
+                }
+                if (isset($entries[$variation])) {
+                    $entries[$variation]['issues'][] = 'duplicate_catalogue_entry';
+                    unset($products[$variation]);
+                    continue;
+                }
+                $entries[$variation] = $entry;
+                $product = $pageProducts[$entry['shopwareProductId'] ?? ''] ?? null;
+                if ($product !== null && !$entry['issues'] && !($entry['excluded'] ?? false)) {
+                    $products[$variation] = $product;
+                }
+            }
+        }
+
+        $numbers = [];
+        $destinations = [];
+        foreach ($entries as $entry) {
+            if ($entry['excluded'] ?? false) {
+                continue;
+            }
+            $number = strtolower($entry['productNumber']);
+            $destination = $entry['shopwareProductId'] ?? '';
+            $numbers[$number] = ($numbers[$number] ?? 0) + 1;
+            $destinations[$destination] = ($destinations[$destination] ?? 0) + 1;
+        }
+        $result = ['catalogueId' => $id, 'targeted' => $variationIds, 'entries' => [], 'products' => [],
+            'validCount' => 0, 'skippedCount' => 0, 'existingProductIds' => []];
+        $variants = [];
+        foreach ($entries as $variation => $entry) {
+            if ($entry['excluded'] ?? false) {
+                ++$result['skippedCount'];
+            } else {
+                $number = strtolower($entry['productNumber']);
+                $destination = $entry['shopwareProductId'] ?? '';
+                if (($number !== '' && $numbers[$number] > 1) || ($destination !== '' && $destinations[$destination] > 1)) {
+                    $entry['issues'][] = 'duplicate_catalogue_entry';
+                }
+                $entry['issues'] = array_values(array_unique($entry['issues']));
+                if ($entry['issues'] === []) {
+                    ++$result['validCount'];
+                    $product = $products[$variation] ?? null;
+                    if ($product !== null) {
+                        if (($product['parentId'] ?? null) === null) {
+                            $result['products'][] = $product;
+                        } else {
+                            $variants[] = $product;
+                        }
+                        if (!$priceStock && isset($overrides[$variation])) {
+                            $result['existingProductIds'][] = $product['id'];
+                        }
+                    }
+                }
+            }
+            $result['entries'][] = $entry;
+        }
+        $result['products'] = array_merge($result['products'], $variants);
+        if ($selected !== null) {
+            $result['job'] = 'price-stock';
+            $result['selected'] = $selected;
+        }
+
+        return $result;
+    }
+
+    private function export(?string $id, int $itemsPerPage): CatalogExportServiceContract
+    {
+        if ($id === null) {
+            throw new InvalidArgumentException('catalogue_required');
+        }
+        $catalogue = $this->catalogues->get($id);
+        $template = $this->templates->getTemplate($catalogue->template);
+        if ($template->getType() !== ProductTemplate::TYPE || $template->getName() !== ProductTemplate::NAME) {
+            throw new InvalidArgumentException('wrong_catalogue_template');
+        }
+        $export = $this->exports->exportById($id);
+        $export->setItemsPerPage($itemsPerPage);
+
+        return $export;
+    }
+
+    private function priceFields(array $configuration, bool $priceStock): ?array
+    {
+        if (!$priceStock) {
+            return null;
+        }
+        $selected = ['stocks' => $configuration['jobs']['stocks'], 'prices' => $configuration['jobs']['prices']];
+        if (!$selected['stocks'] && !$selected['prices']) {
+            throw new InvalidArgumentException('price_stock_job_disabled');
+        }
+
+        return $selected;
     }
 }

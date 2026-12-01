@@ -157,6 +157,18 @@ server.registerTool("catalogue_delete_issues", {
     annotations: { destructiveHint: true },
 }, ({ connectionKey, ...selection }) => call("connections/" + encodeURIComponent(connectionKey) + "/issues/delete", selection));
 
+server.registerTool("catalogue_enqueue_retry", {
+    description: "Queue selected, open catalogue issues for one job on the active connection. The linked relay performs the retry on its next poll. Repeat the same 32-character request key when retrying the API call.",
+    inputSchema: { connectionKey: key, requestKey: z.string().regex(/^[a-f0-9]{32}$/), issueIds: z.array(issueId).min(1).max(25) },
+    annotations: { destructiveHint: false, idempotentHint: true },
+}, ({ connectionKey, ...request }) => call("connections/" + encodeURIComponent(connectionKey) + "/catalogue-retries", request));
+
+server.registerTool("catalogue_list_retries", {
+    description: "Read requested catalogue retries and their per-variation outcomes.",
+    inputSchema: { connectionKey: key, page: z.number().int().min(1).max(10000).optional() },
+    annotations: { readOnlyHint: true },
+}, ({ connectionKey, page }) => call("connections/" + encodeURIComponent(connectionKey) + "/catalogue-retries?page=" + (page ?? 1)));
+
 server.registerTool("sync_list_runs", {
     description: "List completed connector runs and their confirmed product and image counts.",
     inputSchema: { connectionKey: key, page: z.number().int().min(1).max(10000).optional() },

@@ -33,6 +33,16 @@ class ConnectorRouteServiceProvider extends RouteServiceProvider
                     ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}');
                 $router->post($base . '/connections/{connectionKey}/issues/delete', 'CatalogueIssueController@delete')
                     ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}');
+                $router->get($base . '/connections/{connectionKey}/catalogue-retries', 'CatalogueRetryController@list')
+                    ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}');
+                $router->post($base . '/connections/{connectionKey}/catalogue-retries', 'CatalogueRetryController@enqueue')
+                    ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}');
+                $router->post($base . '/connections/{connectionKey}/catalogue-retries/claim', 'CatalogueRetryController@claim')
+                    ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}');
+                $router->post($base . '/connections/{connectionKey}/catalogue-retries/{retryId}/renew', 'CatalogueRetryController@renew')
+                    ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}')->where('retryId', '[0-9a-f]{64}');
+                $router->post($base . '/connections/{connectionKey}/catalogue-retries/{retryId}/finish', 'CatalogueRetryController@finish')
+                    ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}')->where('retryId', '[0-9a-f]{64}');
                 $router->get($base . '/connections/{connectionKey}/runs', 'SetupController@listRuns')
                     ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}');
                 $router->get($base . '/connections/{connectionKey}/state', 'SetupController@connectionState')
