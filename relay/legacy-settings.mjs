@@ -166,6 +166,77 @@ async function priceContextRecords(source, channels, current, shopware) {
     });
 }
 
+async function legacyPriceTypes(read, ids) {
+    const matches = new Map();
+    for (let page = 1; page <= 100; page++) {
+        const result = await read('items/sales_prices?itemsPerPage=100&page=' + page);
+        if (!Array.isArray(result?.entries) || Number(result.page) !== page || typeof result.isLastPage !== 'boolean') {
+            throw new Error('legacy_plenty_prices_unavailable');
+        }
+        for (const row of result.entries) {
+            if (ids.has(Number(row.id))) {
+                matches.set(Number(row.id), { type: row.type, currencies: new Set((row.currencies ?? []).map(item => item.currency)) });
+            }
+        }
+        if (result.isLastPage || matches.size === ids.size) return matches;
+    }
+    throw new Error('legacy_plenty_reference_incomplete');
+}
+
+function legacyQuantity(value, max) {
+    return positiveInt(value) && Number(value) <= max ? Number(value) : null;
+}
+
+const blankLegacyValue = value => value == null || value === '';
+const orderTiers = rows => [...rows].sort((a, b) => (a.quantityEnd ?? 2147483647) - (b.quantityEnd ?? 2147483647)
+    || a.shopwareCurrencyId.localeCompare(b.shopwareCurrencyId));
+
+async function advancedPriceRecords(source, current, contexts, read, shopware) {
+    if (!Array.isArray(source.match_rules) || source.match_rules.length === 0) return [];
+    const rules = new Map();
+    for (const row of source.match_rules) {
+        const ruleId = uuid.test(row?.rule_id ?? '') ? row.rule_id : null;
+        const quantityEnd = legacyQuantity(row?.rule_quantity, 2147483646);
+        const salesPriceId = legacyQuantity(row?.sale_price_id, 2147483647);
+        const listPriceId = legacyQuantity(row?.sale_price_list_id, 2147483647);
+        const invalid = ruleId === null || salesPriceId === null
+            || (quantityEnd === null && !blankLegacyValue(row?.rule_quantity))
+            || (listPriceId === null && !blankLegacyValue(row?.sale_price_list_id));
+        if (!rules.has(ruleId)) rules.set(ruleId, []);
+        rules.get(ruleId).push({ quantityEnd, salesPriceId, listPriceId, invalid });
+    }
+    const eligible = [...rules].filter(([, rows]) => rows.length <= 100 && !rows.some(row => row.invalid));
+    const currencies = new Map(contexts.map(row => [row.context?.shopwareCurrencyId, row.context?.currencyCode]));
+    const usable = currencies.size === 1 && contexts.every(row => ['matched', 'already_assigned'].includes(row.status));
+    const [[shopwareCurrencyId, currencyCode] = []] = currencies;
+    const ids = new Set(eligible.flatMap(([, rows]) => rows.flatMap(row => [row.salesPriceId, row.listPriceId])).filter(Boolean));
+    const [types, missing] = usable && eligible.length
+        ? await Promise.all([legacyPriceTypes(read, ids), shopware.missingReferences('rule', eligible.map(([rule]) => rule))])
+        : [new Map(), []];
+    const allowed = (id, type) => {
+        const price = types.get(id);
+        return price?.type === type && (price.currencies.has(currencyCode) || price.currencies.has('-1'));
+    };
+    return [...rules].sort(([a], [b]) => String(a).localeCompare(String(b))).map(([ruleId, rows]) => {
+        const existing = (current.advancedPrices ?? []).filter(row => row.ruleId === ruleId);
+        const tiers = usable && !rows.some(row => row.invalid) ? orderTiers(rows.map(({ quantityEnd, salesPriceId, listPriceId }) =>
+            ({ ruleId, quantityEnd, currencyCode, shopwareCurrencyId, salesPriceId, listPriceId }))) : [];
+        let status = 'matched';
+        if (rows.some(row => row.invalid)) status = 'invalid_legacy_price_rule';
+        else if (rows.length > 100) status = 'legacy_price_rule_limit';
+        else if (new Set(rows.map(row => row.quantityEnd)).size !== rows.length) status = 'legacy_price_rule_ambiguous';
+        else if (!usable) status = 'legacy_price_rule_currency_requires_review';
+        else if (missing.includes(ruleId)) status = 'shopware_reference_missing';
+        else if (tiers.some(row => !allowed(row.salesPriceId, 'default') || (row.listPriceId !== null && !allowed(row.listPriceId, 'rrp')))) {
+            status = 'legacy_price_rule_source_requires_review';
+        } else if (existing.length) {
+            status = JSON.stringify(orderTiers(existing)) === JSON.stringify(tiers) ? 'already_assigned' : 'existing_mapping_conflict';
+        }
+        const result = { kind: 'advancedPriceRule', shopwareId: ruleId, tiers, status };
+        return { id: fingerprint(result), ...result };
+    });
+}
+
 export async function inspectLegacySettings(draft, legacyConnectionId, targetOrigin, read, shopware) {
     const sourceId = Number(legacyConnectionId);
     if (!positiveInt(sourceId) || !hash.test(draft?.revision ?? '') || !draft.configuration) throw new Error('invalid_legacy_settings_selection');
@@ -209,9 +280,11 @@ export async function inspectLegacySettings(draft, legacyConnectionId, targetOri
     });
     records.sort((a, b) => a.kind.localeCompare(b.kind) || String(a.plentyId ?? a.job ?? a.option ?? '').localeCompare(
         String(b.plentyId ?? b.job ?? b.option ?? '')) || a.id.localeCompare(b.id));
-    records.push(...await priceContextRecords(source, records, current, shopware));
+    const contexts = await priceContextRecords(source, records, current, shopware);
+    const priceRules = await advancedPriceRecords(source, current, contexts, read, shopware);
+    records.push(...contexts, ...priceRules);
     const manualReview = ['catalogue', 'order_import_rules', 'job_schedules'];
-    if (Array.isArray(source.match_rules) && source.match_rules.length) manualReview.push('advanced_prices');
+    if (priceRules.some(row => !['matched', 'already_assigned'].includes(row.status))) manualReview.push('advanced_prices');
     if (Array.isArray(source.match_media) && source.match_media.some(row => row?.mediaType !== 'product')) {
         manualReview.push('non_product_media');
     }
@@ -234,6 +307,8 @@ export function withReviewedLegacySettings(draft, report, review) {
     const config = structuredClone(draft.configuration);
     const selected = new Set(ids);
     const contexts = report.records.filter(row => row.kind === 'priceContext' && selected.has(row.id));
+    const advancedPrices = report.records.filter(row => row.kind === 'advancedPriceRule' && selected.has(row.id))
+        .flatMap(row => row.tiers);
     if (contexts.some(row => row.channelRecordId && !selected.has(row.channelRecordId))) {
         throw new Error('legacy_price_channel_requires_selection');
     }
@@ -246,7 +321,7 @@ export function withReviewedLegacySettings(draft, report, review) {
     }
     for (const id of [...ids].sort()) {
         const row = allowed.get(id);
-        if (row.kind === 'priceContext') continue;
+        if (['priceContext', 'advancedPriceRule'].includes(row.kind)) continue;
         if (row.kind === 'job') config.jobs[row.job] = row.enabled;
         else if (row.kind === 'option') config[row.option] = row.enabled;
         else if (row.kind === 'channel') config.channelAssignments.push({
@@ -255,6 +330,15 @@ export function withReviewedLegacySettings(draft, report, review) {
         else (config.mappings[row.kind] ??= []).push({ plentyId: row.plentyId, shopwareId: row.shopwareId });
     }
     if (contexts.length) config.priceContexts = mergedContexts;
+    if (advancedPrices.length) {
+        config.advancedPrices = [...(config.advancedPrices ?? []), ...advancedPrices];
+        if (config.advancedPrices.length > 100) throw new Error('legacy_advanced_price_limit');
+        const currencyIds = new Map(config.advancedPrices.map(row => [row.currencyCode, row.shopwareCurrencyId]));
+        if (currencyIds.size !== new Set(config.advancedPrices.map(row => row.shopwareCurrencyId)).size
+            || config.advancedPrices.some(row => currencyIds.get(row.currencyCode) !== row.shopwareCurrencyId)) {
+            throw new Error('legacy_price_currency_conflict');
+        }
+    }
     return config;
 }
 

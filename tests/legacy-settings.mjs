@@ -33,7 +33,11 @@ const source = {
     ],
     match_media: [{ mediaType: 'product', swMediaId: uid(21) }, { mediaType: 'category', swMediaId: uid(22) }],
     match_class: [{ classId: 7, swClassId: uid(70) }, { classId: 8, swClassId: uid(80) }],
-    match_rules: [{ independentlyReviewed: true }],
+    match_rules: [
+        { rule_id: uid(51), rule_quantity: null, sale_price_id: '22' },
+        { rule_id: uid(51), rule_quantity: '4', sale_price_id: '21', sale_price_list_id: '23' },
+        { independentlyReviewed: true },
+    ],
     catalog_controls: { toggle: true },
     stock_controls: { toggle: true },
     order_controls: { toggle: true },
@@ -44,6 +48,10 @@ const refs = { referrer: ['8.0200'], payment: ['4'], shipping: ['8', '9'], custo
 const read = async path => {
     if (path === 'wizards/psc-configuration-assistant/data') {
         return { wizardKey: 'psc-configuration-assistant', data: { 'https://legacy.example.invalid': source } };
+    }
+    if (path === 'items/sales_prices?itemsPerPage=100&page=1') {
+        return { page: 1, isLastPage: true, entries: [21, 22, 23].map(id =>
+            ({ id, type: id === 23 ? 'rrp' : 'default', currencies: [{ currency: 'EUR' }] })) };
     }
     const url = new URL(path, 'https://plenty.example.invalid');
     const kind = url.pathname.split('/').at(-1);
@@ -101,6 +109,8 @@ assert.throws(() => withReviewedLegacySettings(draft, preview, { ...reviewed, id
 const priceReview = { ...reviewed, ids: [priceRecord, ...reviewed.ids] };
 assert.deepEqual(withReviewedLegacySettings(draft, preview, priceReview).priceContexts,
     [{ shopwareSalesChannelId: uid(1), ...defaults }]);
+const advanced = preview.records.find(row => row.kind === 'advancedPriceRule' && row.shopwareId === uid(51));
+assert.equal(advanced.status, 'legacy_price_rule_currency_requires_review');
 const existing = { ...draft, configuration: { ...draft.configuration, channelAssignments: candidate.channelAssignments } };
 const refreshed = await inspectLegacySettings(existing, 13, target, read, shop);
 const standalone = refreshed.records.find(row => row.kind === 'priceContext' && row.plentyId === '8.02');
@@ -117,6 +127,17 @@ const matchedChannels = twoChannels.records.filter(row => row.status === 'matche
 const selectedChannels = { reviewId: twoChannels.reviewId, ids: matchedChannels.map(row => row.id).reverse() };
 assert.deepEqual(withReviewedLegacySettings(draft, twoChannels, selectedChannels).priceContexts.map(row => row.shopwareSalesChannelId),
     [uid(15), uid(1)]);
+const invalidChannel = source.channels.pop();
+const reviewedRules = await inspectLegacySettings(draft, 13, target, read, shop);
+const ready = reviewedRules.records.find(row => row.kind === 'advancedPriceRule' && row.shopwareId === uid(51));
+assert.equal(ready.status, 'matched');
+assert.deepEqual(ready.tiers.map(row => [row.quantityEnd, row.salesPriceId, row.listPriceId]), [[4, 21, 23], [null, 22, null]]);
+const migrated = withReviewedLegacySettings(draft, reviewedRules, { reviewId: reviewedRules.reviewId, ids: [ready.id] });
+assert.deepEqual(migrated.advancedPrices, ready.tiers);
+assert.equal(draft.configuration.advancedPrices, undefined);
+const secondReview = await inspectLegacySettings({ ...draft, configuration: migrated }, 13, target, read, shop);
+assert.equal(secondReview.records.find(row => row.kind === 'advancedPriceRule' && row.shopwareId === uid(51)).status, 'already_assigned');
+source.channels.push(invalidChannel);
 missing = new Set([uid(1)]);
 const changed = await inspectLegacySettings(draft, 13, target, read, shop);
 assert.throws(() => withReviewedLegacySettings(draft, changed, reviewed), /stale/);

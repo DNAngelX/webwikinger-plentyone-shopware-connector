@@ -411,7 +411,7 @@ server.registerTool("legacy_catalogue_apply_review", {
 if (process.env.SHOPWARE_CONNECTOR_URL) {
     const selection = { revision: issueId, legacyConnectionId: z.number().int().positive() };
     server.registerTool("legacy_settings_preview", {
-        description: "Review legacy assistant mappings and derive price contexts from verified Shopware sales-channel defaults.",
+        description: "Review legacy assistant mappings, price contexts and complete advanced price rules using verified PlentyONE and Shopware references.",
         inputSchema: selection,
         annotations: { readOnlyHint: true },
     }, ({ revision, legacyConnectionId }) => legacyTool(() =>

@@ -183,6 +183,7 @@ Run `php tests/domain.php` for normalization, revision and image work tests.
 Run `node tests/order-import.mjs` for order planning and write recovery.
 Run `node tests/price-stock.mjs` for targeted product updates and no-change runs.
 Run `php tests/contextual-prices.php` for PlentyONE sale-price selection and fallback.
+Run `php tests/advanced-prices.php` for rule price planning and quantity ranges.
 Run `php tests/variant-options.php` for native variation attribute mappings.
 Run `node tests/image-sync.mjs` for durable image work and ownership checks.
 Use `node --check ui/setup.js` and `node --check mcp/server.mjs` to check the
@@ -548,6 +549,13 @@ assignment when the draft does not contain it yet. The migration appends
 selected price rules in the saved assistant order after the rules already
 in the draft. Check that order when several channels use the same currency.
 
+An `advancedPriceRule` proposal covers all quantity tiers of one legacy
+Shopware rule. The preview checks the Shopware rule, the PlentyONE sale and
+list-price IDs, and a single currency shared by the verified legacy sales
+channels. If the channels or prices cannot be matched, the proposal stays
+in the review report for manual resolution. Existing rule schedules in the
+draft are preserved.
+
 To save a reviewed subset, use `--apply-review review.json`. The JSON contains
 the report's `reviewId` and an `ids` array with the selected records whose
 status is `matched`. The relay rechecks the source and both systems before
@@ -556,7 +564,7 @@ saving. MCP exposes the same workflow through `legacy_settings_sources`,
 draft in the PlentyONE **Shopware** setup to review the saved settings. The
 source and Shopware only receive read operations. Applying the review saves
 an inactive draft with the selected changes. Review the catalogue, order
-rules, advanced prices and schedules separately before releasing.
+rules and schedules separately before releasing.
 
 ## Migrate a legacy Shopware catalogue
 
