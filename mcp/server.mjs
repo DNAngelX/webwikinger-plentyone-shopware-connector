@@ -220,22 +220,31 @@ server.registerTool("catalogue_template", {
 
 server.registerTool("catalogue_reference_data_preview", {
     description: "Preview the manufacturers, delivery times, units and tags needed on one native catalogue page.",
-    inputSchema: { revision: issueId, page: z.number().int().min(1).max(10000).optional() },
+    inputSchema: { revision: issueId, page: z.number().int().min(1).max(10000).optional(),
+        catalogueReadKey: shopwareId.optional(), catalogueReadFingerprint: issueId.optional() },
     annotations: { readOnlyHint: true },
-}, ({ revision, page }) => call("setup/drafts/" + revision + "/reference-data-preview?page=" + (page ?? 1)));
+}, ({ revision, page, catalogueReadKey, catalogueReadFingerprint }) => {
+    const query = new URLSearchParams({ page: String(page ?? 1) });
+    if (catalogueReadKey) query.set("catalogueReadKey", catalogueReadKey);
+    if (catalogueReadFingerprint) query.set("catalogueReadFingerprint", catalogueReadFingerprint);
+    return call("setup/drafts/" + revision + "/reference-data-preview?" + query);
+});
 
 server.registerTool("catalogue_preview", {
     description: "Check the first 25 records or a specific native catalogue page referenced by a setup draft.",
     inputSchema: { revision: issueId, page: z.number().int().min(1).max(10000).optional(),
         job: z.enum(['catalogue', 'price-stock', 'images']).optional(),
-        catalogueFingerprint: issueId.optional(), updatedSince: z.number().int().positive().optional() },
+        catalogueFingerprint: issueId.optional(), updatedSince: z.number().int().positive().optional(),
+        catalogueReadKey: shopwareId.optional(), catalogueReadFingerprint: issueId.optional() },
     annotations: { readOnlyHint: true },
-}, ({ revision, page, job, catalogueFingerprint, updatedSince }) => {
+}, ({ revision, page, job, catalogueFingerprint, updatedSince, catalogueReadKey, catalogueReadFingerprint }) => {
     const query = new URLSearchParams();
     if (page) query.set('page', String(page));
     if (job) query.set('job', job);
     if (catalogueFingerprint) query.set('catalogueFingerprint', catalogueFingerprint);
     if (updatedSince) query.set('updatedSince', String(updatedSince));
+    if (catalogueReadKey) query.set('catalogueReadKey', catalogueReadKey);
+    if (catalogueReadFingerprint) query.set('catalogueReadFingerprint', catalogueReadFingerprint);
     return call("setup/drafts/" + revision + "/catalogue-preview" + (query.size ? '?' + query : ''));
 });
 

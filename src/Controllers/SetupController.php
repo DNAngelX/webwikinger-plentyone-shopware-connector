@@ -51,7 +51,7 @@ class SetupController extends Controller
                 'connection.domain', 'connection.cleanup', 'catalogue.product-details', 'catalogue.product-associations',
                 'catalogue.dynamic-properties', 'catalogue.cross-selling', 'catalogue.contextual-prices', 'catalogue.advanced-prices',
                 'catalogue.purchase-prices', 'catalogue.variant-provisioning', 'catalogue.product-mapping-sets',
-                'catalogue.product-mapping-removal'],
+                'catalogue.product-mapping-removal', 'catalogue.read-ahead'],
         ]);
     }
 
@@ -215,6 +215,7 @@ class SetupController extends Controller
         $sourceKey = $application->getPlentyId() . ':' . $draft->connectionKey;
         try {
             $variationList = $request->get('variationIds');
+            $read = $this->catalogueRead($request, $revision, $job, $variationList === null ? $page : null, $sourceKey);
             if (($fingerprint !== null || $since !== null) && ($job !== 'catalogue' || $page === null || $variationList !== null
                 || !($draft->configuration['incrementalProducts'] ?? false)
                 || !is_string($fingerprint) || preg_match('/\A[0-9a-f]{64}\z/', $fingerprint) !== 1
@@ -231,7 +232,7 @@ class SetupController extends Controller
             }
 
             return $response->json($catalogues->preview($request, $draft->configuration, $currencyId, $sourceKey, $page,
-                $job === 'price-stock', $job === 'images', $fingerprint, $updatedSince));
+                $job === 'price-stock', $job === 'images', $fingerprint, $updatedSince, $read));
         } catch (InvalidArgumentException $exception) {
             return $response->json(['error' => $exception->getMessage()], 422);
         } catch (Throwable $exception) {
@@ -278,13 +279,29 @@ class SetupController extends Controller
         }
         try {
             $sourceKey = $application->getPlentyId() . ':' . $draft->connectionKey;
+            $read = $this->catalogueRead($request, $revision, 'reference-data', $page, $sourceKey);
 
-            return $response->json($catalogues->referenceData($request, $draft->configuration, $sourceKey, $page));
+            return $response->json($catalogues->referenceData($request, $draft->configuration, $sourceKey, $page, $read));
         } catch (InvalidArgumentException $exception) {
             return $response->json(['error' => $exception->getMessage()], 422);
         } catch (Throwable $exception) {
             return $response->json(['error' => 'catalogue_reference_source_unavailable'], 502);
         }
+    }
+
+    private function catalogueRead(Request $request, string $revision, string $job, ?int $page, string $sourceKey): ?array
+    {
+        $key = $request->get('catalogueReadKey');
+        $fingerprint = $request->get('catalogueReadFingerprint');
+        if ($key === null && $fingerprint === null) {
+            return null;
+        }
+        if ($page === null || !is_string($key) || preg_match('/\A[0-9a-f]{32}\z/', $key) !== 1
+            || (($page > 1 || $fingerprint !== null) && (!is_string($fingerprint) || preg_match('/\A[0-9a-f]{64}\z/', $fingerprint) !== 1))) {
+            throw new InvalidArgumentException('catalogue_read_invalid');
+        }
+
+        return ['key' => $key, 'fingerprint' => $fingerprint, 'revision' => $revision, 'job' => $job, 'sourceKey' => $sourceKey];
     }
 
     public function saveRun(string $revision, Request $request, Response $response, RunRepository $runs)

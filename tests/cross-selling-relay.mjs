@@ -24,15 +24,20 @@ if (fixture) {
     const record = data => appendFile(fixture, JSON.stringify(data) + '\n');
     const catalogueMode = process.env.WEBWIKINGER_CROSS_SELLING_TEST_CATALOGUE;
     const oldMappings = catalogueMode === 'old-mappings';
+    const readAhead = ['prefetch', 'prefetch-incremental', 'old-read'].includes(catalogueMode);
+    const incremental = Boolean(catalogueMode) && !oldMappings && (!readAhead || catalogueMode === 'prefetch-incremental');
     const configuration = { connectionKey: 'fixture', shopwareUrl: 'https://shop.example.invalid',
-        transport: 'direct', exportCrossSelling: true, jobs: { products: true }, incrementalProducts: Boolean(catalogueMode) && !oldMappings,
+        transport: 'direct', exportCrossSelling: true, jobs: { products: true },
+        incrementalProducts: incremental,
         ...(oldMappings ? { productMappingSetId: '4'.repeat(64) } : {}) };
     const isPaused = () => process.env.WEBWIKINGER_CROSS_SELLING_TEST_PAUSE === '1' && process.argv[1].endsWith('run-released.mjs');
     globalThis.fetch = async (input, options) => {
         const url = new URL(input);
         const path = url.pathname;
         const body = options.body ? JSON.parse(options.body) : null;
-        if (path.endsWith('/health')) return Response.json({ operations: ['catalogue.issues'] });
+        if (path.endsWith('/health')) return Response.json({
+            operations: ['catalogue.issues', ...(readAhead ? ['catalogue.read-ahead'] : [])],
+        });
         if (path.endsWith('/state')) {
             const paused = isPaused() && (await records(fixture)).some(event => event.product?.id === target.id);
             return Response.json({ status: paused ? 'paused' : 'active', revision, stateVersion: 'f'.repeat(64) });
@@ -45,16 +50,25 @@ if (fixture) {
         }
         if (path.endsWith('/catalogue-preview')) {
             const page = Number(url.searchParams.get('page'));
-            if (catalogueMode && !oldMappings) {
+            const readKey = url.searchParams.get('catalogueReadKey');
+            if (readAhead) {
+                assert.match(readKey, /^[a-f0-9]{32}$/);
+                assert.equal(url.searchParams.get('catalogueReadFingerprint'), page === 1 && !incremental ? null : fingerprint);
+                await record({ previewPage: page, readKey });
+            }
+            if (incremental) {
                 assert.equal(url.searchParams.get('catalogueFingerprint'), fingerprint);
                 assert.equal(url.searchParams.get('updatedSince'), catalogueMode === 'full' ? null : String(updatedSince));
-                await record({ previewPage: page });
+                if (!readAhead) await record({ previewPage: page });
             }
             const product = page === 1 ? source : target;
             const variationId = page === 1 ? 1 : 26;
             return Response.json({ page, nextPage: page === 1 ? 2 : null, exportCrossSelling: true, validCount: 1,
                 entries: [{ variationId, shopwareProductId: product.id, productNumber: product.productNumber, issues: [] }],
                 products: [{ ...product, crossSelling: { groups: page === 1 ? groups : empty } }],
+                ...(readAhead && catalogueMode !== 'old-read' ? {
+                    catalogueRead: { key: readKey, fingerprint, cacheHit: page === 2, nativePagesRead: page === 1 ? 2 : 0 },
+                } : {}),
                 ...(catalogueMode && catalogueMode !== 'old' ? {
                     catalogueFingerprint: fingerprint, updatedSince: catalogueMode === 'full' ? null : updatedSince,
                 } : {}) });
@@ -136,6 +150,17 @@ if (fixture) {
         const oldMappings = await run(false, 'old-mappings');
         assert.equal(oldMappings.result.interruption, 'catalogue_product_mapping_set_unavailable');
         assert.ok(oldMappings.events.every(event => !event.product && !event.crossSelling));
+        const prefetch = await run(false, 'prefetch');
+        assert.deepEqual(prefetch.result.cataloguePaging, { nativePagesRead: 2, cachedPages: 1 });
+        assert.equal(prefetch.result.counts.confirmed, 2);
+        assert.deepEqual(prefetch.events.filter(event => event.previewPage).map(event => event.readKey),
+            [prefetch.result.runKey, prefetch.result.runKey]);
+        const prefetchIncremental = await run(false, 'prefetch-incremental');
+        assert.deepEqual(prefetchIncremental.result.cataloguePaging, { nativePagesRead: 2, cachedPages: 1 });
+        assert.equal(prefetchIncremental.result.catalogueSync.updatedSince, updatedSince);
+        const oldRead = await run(false, 'old-read');
+        assert.equal(oldRead.result.interruption, 'catalogue_read_unavailable');
+        assert.ok(oldRead.events.every(event => !event.product && !event.crossSelling));
         console.log('The released relay waited for a later catalogue page and honoured a pause before writing Cross-Selling.');
     } finally {
         await rm(directory, { recursive: true, force: true });

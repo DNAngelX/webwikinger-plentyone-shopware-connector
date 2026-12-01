@@ -2,6 +2,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { automationGuard } from './automation-guard.mjs';
+import { catalogueReadAheadEnabled, catalogueReadQuery, validCatalogueRead } from './catalogue-read.mjs';
 import { syncCategoryImage } from './category-image.mjs';
 import { CategoryOrderPlans } from './category-order.mjs';
 import { catalogueOwnershipScope } from './cross-selling.mjs';
@@ -44,20 +45,30 @@ async function runReferences(request, origin, key, state, config, draftPath) {
         if (referenceFailures.length < failureLimit) referenceFailures.push({ kind: plan.kind, plentyId: plan.plentyId, code });
     };
     const startedAt = Math.floor(Date.now() / 1000);
+    const runKey = randomUUID().replaceAll('-', '');
     let interruption = null;
     let page = 1;
     let client;
+    let paging;
+    let readFingerprint;
     try {
+        if (await catalogueReadAheadEnabled(request, prefix + 'health')) {
+            paging = { nativePagesRead: 0, cachedPages: 0 };
+        }
         while (page !== null) {
             await guard();
+            const query = new URLSearchParams({ page: String(page) });
+            if (paging) catalogueReadQuery(query, runKey, readFingerprint);
             let preview;
             for (let attempt = 0; ; attempt++) {
-                preview = await request(draftPath + '/reference-data-preview?page=' + page);
+                preview = await request(draftPath + '/reference-data-preview?' + query);
                 const imagesMissing = referenceCategoryImagesMissing(preview, config);
                 const orderMissing = referenceCategoryOrderMissing(preview, config);
                 const mappingMissing = config.productMappingSetId && preview.productMappingSetId !== config.productMappingSetId;
-                if (!imagesMissing && !orderMissing && !mappingMissing && !referenceLayoutMissing(preview, config)) break;
+                const readMissing = paging && !validCatalogueRead(preview.catalogueRead, runKey, readFingerprint);
+                if (!imagesMissing && !orderMissing && !mappingMissing && !readMissing && !referenceLayoutMissing(preview, config)) break;
                 if (attempt === 2) {
+                    if (readMissing) throw new Error('catalogue_read_unavailable');
                     if (mappingMissing) throw new Error('catalogue_product_mapping_set_unavailable');
                     if (imagesMissing) throw new Error('category_image_source_unavailable');
                     if (orderMissing) throw new Error('catalogue_category_order_source_unavailable');
@@ -67,6 +78,11 @@ async function runReferences(request, origin, key, state, config, draftPath) {
             }
             if (preview.page !== page || (preview.nextPage !== null && (preview.nextPage !== page + 1 || page >= 10000))) {
                 throw new Error('catalogue_pagination_unavailable');
+            }
+            if (paging) {
+                readFingerprint = preview.catalogueRead.fingerprint;
+                paging.nativePagesRead += preview.catalogueRead.nativePagesRead;
+                if (preview.catalogueRead.cacheHit) paging.cachedPages++;
             }
             const plans = referenceDataPlans(preview, config);
             for (const [id, plan] of plans) {
@@ -123,12 +139,12 @@ async function runReferences(request, origin, key, state, config, draftPath) {
         interruption = safeError(error);
     }
 
-    const run = { job: 'reference-data', runKey: randomUUID().replaceAll('-', ''), counts, referenceFailures, interruption,
+    const run = { job: 'reference-data', runKey, counts, referenceFailures, interruption,
         startedAt, finishedAt: Math.floor(Date.now() / 1000),
         ...(process.env.PLENTY_AUTOMATION_ID ? { automationId: process.env.PLENTY_AUTOMATION_ID } : {}) };
     const stored = await request(draftPath + '/runs', run);
     if (stored.job !== run.job || !/^[a-f0-9]{64}$/.test(stored.runId ?? '')) throw new Error('automation_report_unavailable');
-    console.log(JSON.stringify({ connectionKey: key, revision: state.revision, ...stored }));
+    console.log(JSON.stringify({ connectionKey: key, revision: state.revision, ...stored, ...(paging ? { cataloguePaging: paging } : {}) }));
     if (!['completed', 'no_work'].includes(stored.status)) process.exitCode = 1;
 }
 
@@ -145,6 +161,10 @@ try {
         if (body !== undefined) headers['Content-Type'] = 'application/json';
         const response = await fetch(new URL('/rest/' + path, origin), { headers, redirect: 'error', signal: AbortSignal.timeout(20000),
             ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }) });
+        if (response.status === 422 && path.includes('/reference-data-preview?')) {
+            const error = (await response.json().catch(() => null))?.error;
+            if (error === 'catalogue_definition_changed') throw new Error(error);
+        }
         if (!response.ok) throw new Error('plenty_http_' + response.status);
         return response.json();
     };

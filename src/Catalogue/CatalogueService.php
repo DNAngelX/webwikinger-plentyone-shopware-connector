@@ -27,6 +27,7 @@ class CatalogueService
     private ProductVisibilitySource $visibility;
     private ProductReferenceSource $referenceData;
     private ProductMappingRepository $productMappings;
+    private CatalogueReadAhead $readAhead;
 
     public function __construct(
         CatalogRepositoryContract $catalogues,
@@ -39,7 +40,8 @@ class CatalogueService
         AdvancedPriceSource $advancedPrices,
         ProductVisibilitySource $visibility,
         ProductReferenceSource $referenceData,
-        ProductMappingRepository $productMappings
+        ProductMappingRepository $productMappings,
+        CatalogueReadAhead $readAhead
     ) {
         $this->catalogues = $catalogues;
         $this->exports = $exports;
@@ -52,6 +54,7 @@ class CatalogueService
         $this->visibility = $visibility;
         $this->referenceData = $referenceData;
         $this->productMappings = $productMappings;
+        $this->readAhead = $readAhead;
     }
 
     public function preview(
@@ -63,11 +66,12 @@ class CatalogueService
         bool $priceStock = false,
         bool $imagesOnly = false,
         ?string $catalogueFingerprint = null,
-        ?int $updatedSince = null
+        ?int $updatedSince = null,
+        ?array $read = null
     ): array
     {
         $id = $configuration['catalogueId'];
-        [$rows, $nextPage] = $this->pageRows($id, $pageNumber, $catalogueFingerprint, $updatedSince);
+        [$rows, $nextPage, $readReport] = $this->pageRows($id, $pageNumber, $catalogueFingerprint, $updatedSince, $read);
         $selected = $this->priceFields($configuration, $priceStock);
         $taxes = array_column($configuration['mappings']['tax'], 'shopwareId', 'plentyId');
         $ids = $this->variationIds($rows);
@@ -136,6 +140,9 @@ class CatalogueService
         if ($catalogueFingerprint !== null) {
             $result['catalogueFingerprint'] = $catalogueFingerprint;
             $result['updatedSince'] = $updatedSince;
+        }
+        if ($readReport !== null) {
+            $result['catalogueRead'] = $readReport;
         }
 
         return $result + $this->mappingEvidence($configuration, array_intersect_key($overrides, $ids));
@@ -294,21 +301,22 @@ class CatalogueService
         return $result + $this->mappingEvidence($configuration, $resolved);
     }
 
-    public function referenceData(Request $request, array $configuration, string $sourceKey, ?int $page): array
+    public function referenceData(Request $request, array $configuration, string $sourceKey, ?int $page, ?array $read = null): array
     {
         if (!($configuration['jobs']['referenceData'] ?? false)) {
             throw new InvalidArgumentException('reference_job_disabled');
         }
         $page = $page ?? 1;
         $id = $configuration['catalogueId'];
-        [$rows, $nextPage] = $this->pageRows($id, $page);
+        [$rows, $nextPage, $readReport] = $this->pageRows($id, $page, null, null, $read);
         $references = $this->productReferences($configuration);
         $overrides = $this->productMappings->resolve($configuration, array_keys($this->variationIds($rows)));
         $plan = $this->referenceData->plan($request, $rows, $sourceKey, $references, $overrides, $configuration);
 
         return ['catalogueId' => $id, 'page' => $page, 'nextPage' => $nextPage, 'referenceDataSource' => 'catalogue',
             'referenceData' => $plan['entries']]
-            + (isset($configuration['productMappingSetId']) ? ['productMappingSetId' => $configuration['productMappingSetId']] : []);
+            + (isset($configuration['productMappingSetId']) ? ['productMappingSetId' => $configuration['productMappingSetId']] : [])
+            + ($readReport === null ? [] : ['catalogueRead' => $readReport]);
     }
 
     private function variationIds(array $rows, ?array $targets = null): array
@@ -356,8 +364,23 @@ class CatalogueService
         ], JSON_THROW_ON_ERROR));
     }
 
-    private function pageRows(?string $catalogueId, ?int $pageNumber, ?string $fingerprint = null, ?int $updatedSince = null): array
+    private function pageRows(?string $catalogueId, ?int $pageNumber, ?string $fingerprint, ?int $updatedSince, ?array $read): array
     {
+        if ($read !== null && $pageNumber !== null) {
+            $catalogue = $this->catalogue($catalogueId);
+            $actual = $this->fingerprintFor($catalogue);
+            if (($fingerprint !== null && $fingerprint !== $actual)
+                || ($read['fingerprint'] !== null && $read['fingerprint'] !== $actual)) {
+                throw new InvalidArgumentException('catalogue_definition_changed');
+            }
+            $scope = hash('sha256', json_encode(
+                [$read['sourceKey'], $read['key'], $read['revision'], $read['job'], $actual, $updatedSince], JSON_THROW_ON_ERROR));
+            $batch = $this->readAhead->read($this->exportCatalogue($catalogue, 25, $updatedSince), $pageNumber, $scope);
+            $report = ['key' => $read['key'], 'fingerprint' => $actual, 'nativePagesRead' => $batch['nativePagesRead'],
+                'cacheHit' => $batch['cacheHit']];
+
+            return [$batch['rows'], $batch['nextPage'], $report];
+        }
         $rows = [];
         $position = 0;
         $nextPage = null;
@@ -381,7 +404,7 @@ class CatalogueService
             }
         }
 
-        return [$rows, $nextPage];
+        return [$rows, $nextPage, null];
     }
 
     private function productReferences(array $configuration): array
@@ -418,6 +441,11 @@ class CatalogueService
         if ($fingerprint !== null && $fingerprint !== $this->fingerprintFor($catalogue)) {
             throw new InvalidArgumentException('catalogue_definition_changed');
         }
+        return $this->exportCatalogue($catalogue, $itemsPerPage, $updatedSince);
+    }
+
+    private function exportCatalogue(Catalog $catalogue, int $itemsPerPage, ?int $updatedSince): CatalogExportServiceContract
+    {
         $export = $this->exports->exportById($catalogue->id);
         $export->setItemsPerPage($itemsPerPage);
         if ($updatedSince !== null) {

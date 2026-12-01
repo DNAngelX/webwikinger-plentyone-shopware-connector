@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { plentyAccessToken } from './plenty-session.mjs';
 import { ShopwareAdmin, shopwareOrigin, shopwareAccessToken, assertShopwareInstallation } from './shopware.mjs';
 import { automationGuard } from './automation-guard.mjs';
+import { catalogueReadAheadEnabled, validCatalogueRead } from './catalogue-read.mjs';
 import { catalogueObservations, publishObservations } from './catalogue-diagnostics.mjs';
 import { applyCrossSelling, catalogueOwnershipScope } from './cross-selling.mjs';
 
@@ -35,7 +36,7 @@ function safeError(error) {
         ? error.message : 'released_run_failed';
 }
 
-function runPage(revision, page, withImages, token, runKey, crossSelling, catalogueSync) {
+function runPage(revision, page, withImages, token, runKey, crossSelling, catalogueSync, paging, readFingerprint) {
     const args = [runner, revision, '--apply', '--require-active', '--page=' + page, '--diagnostic-run=' + runKey];
     if (priceStock) args.push('--price-stock');
     else if (imagesOnly) args.push('--images-only');
@@ -44,6 +45,10 @@ function runPage(revision, page, withImages, token, runKey, crossSelling, catalo
     if (catalogueSync) args.push('--catalogue-window=' + [
         catalogueSync.catalogueFingerprint, catalogueSync.updatedSince ?? 0, catalogueSync.installationId,
     ].join(':'));
+    if (paging) {
+        args.push('--prefetch-catalogue');
+        if (readFingerprint) args.push('--catalogue-read-fingerprint=' + readFingerprint);
+    }
     return new Promise((resolve, reject) => {
         const env = { ...process.env, PLENTY_CONNECTOR_TOKEN: token };
         delete env.PLENTY_CONNECTOR_PASSWORD;
@@ -59,6 +64,7 @@ function runPage(revision, page, withImages, token, runKey, crossSelling, catalo
                 if (result.page !== page || !revisionPattern.test(result.pageFingerprint ?? '')
                     || (job && result.job !== job)
                     || (crossSelling && !Array.isArray(result.crossSelling))
+                    || (paging && !validCatalogueRead(result.catalogueRead, runKey, readFingerprint))
                     || (result.nextPage !== null && result.nextPage !== page + 1)) {
                     throw new Error('invalid_catalogue_batch');
                 }
@@ -180,13 +186,19 @@ try {
         let pages = 0;
         let interruption = null;
         let catalogueSync;
+        let paging;
+        let readFingerprint;
         const crossSelling = !job && draft.configuration.exportCrossSelling === true;
         let spool;
         let spoolPath;
         let spoolFile;
         try {
+            if (await catalogueReadAheadEnabled(request, 'health')) {
+                paging = { nativePagesRead: 0, cachedPages: 0 };
+            }
             if (productsOnly && draft.configuration.incrementalProducts === true) {
                 ({ startedAt, catalogueSync } = await catalogueCheckpoint(draft, state, request));
+                readFingerprint = catalogueSync.catalogueFingerprint;
             }
             if (crossSelling) {
                 spool = await mkdtemp(join(tmpdir(), 'webwikinger-cross-selling-'));
@@ -194,7 +206,13 @@ try {
                 spoolFile = await open(spoolPath, 'w', 0o600);
             }
             while (page !== null) {
-                const batch = await runPage(revision, page, !productsOnly && jobs.images === true, token, runKey, crossSelling, catalogueSync);
+                const batch = await runPage(revision, page, !productsOnly && jobs.images === true, token, runKey, crossSelling,
+                    catalogueSync, paging, readFingerprint);
+                if (paging) {
+                    readFingerprint = batch.catalogueRead.fingerprint;
+                    paging.nativePagesRead += batch.catalogueRead.nativePagesRead;
+                    if (batch.catalogueRead.cacheHit) paging.cachedPages++;
+                }
                 if (batch.scanned > 0 && seen.has(batch.pageFingerprint)) throw new Error('catalogue_page_repeated');
                 seen.add(batch.pageFingerprint);
                 if (batch.scanned > 0) pages++;
@@ -241,10 +259,11 @@ try {
                 throw new Error('invalid_run_report');
             }
         } catch (error) {
-            console.log(JSON.stringify({ connectionKey, revision, pages, ...report, reporting: safeError(error) }));
+            console.log(JSON.stringify({ connectionKey, revision, pages, ...report, reporting: safeError(error),
+                ...(paging ? { cataloguePaging: paging } : {}) }));
             throw error;
         }
-        console.log(JSON.stringify({ connectionKey, revision, pages, ...stored }));
+        console.log(JSON.stringify({ connectionKey, revision, pages, ...stored, ...(paging ? { cataloguePaging: paging } : {}) }));
         if (interruption || !['completed', 'no_work'].includes(stored.status)) process.exitCode = 1;
     }
 } catch (error) {

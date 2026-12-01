@@ -423,8 +423,20 @@ Pass `currencyId` to also receive prepared product payloads. Request a native
 PlentyONE batch with `page`, or use `--page=N` in the relay. The response has
 `nextPage` when more catalogue rows are available, and `null` once the export
 has reached its end. The current SDK iterator reads preceding batches when
-requesting a later page. Very large catalogue exports still need a separately
-validated throughput and resume strategy.
+requesting a later page. Released catalogue, price and stock, image and
+reference-data runs read ahead by up to eight native pages at a time and
+cache the raw rows for 15 minutes under that run's revision and catalogue
+definition. Page contents and boundaries still come from PlentyONE. On a
+cache miss the connector reads the requested page from the SDK. It stops
+the run if the catalogue definition changes between pages.
+
+The relay output includes `cataloguePaging` with `nativePagesRead`
+and `cachedPages` when read-ahead is available. Set
+`PLENTY_CATALOGUE_READ_AHEAD=0` to use the previous page-by-page reads.
+API and MCP callers can opt in by passing a fresh 32-character hexadecimal
+`catalogueReadKey` on page 1 and the returned
+`catalogueRead.fingerprint` as `catalogueReadFingerprint` on later pages,
+along with the same key.
 
 `node relay/run-plan.mjs <revision>` previews the plan. A deliberate run with
 `--apply` writes this batch and reads each product back to confirm it. Set

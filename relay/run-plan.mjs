@@ -7,6 +7,7 @@ import { imageFailure, imageScope, syncImages } from './image-sync.mjs';
 import { catalogueObservations, publishObservations } from './catalogue-diagnostics.mjs';
 import { retryOutcomes } from './catalogue-retry-outcomes.mjs';
 import { automationGuard } from './automation-guard.mjs';
+import { catalogueReadQuery, validCatalogueRead } from './catalogue-read.mjs';
 import { applyCrossSelling, catalogueOwnershipScope } from './cross-selling.mjs';
 import { referenceDataPlans, referenceLayoutMissing, referencesForProduct } from './reference-data.mjs';
 
@@ -33,6 +34,9 @@ const targeted = retryId !== undefined;
 const windowOptions = options.filter(option => option.startsWith('--catalogue-window='));
 const catalogueWindow = /^--catalogue-window=([a-f0-9]{64}):(0|[1-9][0-9]{0,11}):([a-f0-9]{32})$/.exec(windowOptions[0] ?? '');
 const windowStart = catalogueWindow ? Number(catalogueWindow[2]) || null : null;
+const prefetch = flags.has('--prefetch-catalogue');
+const readOptions = options.filter(option => option.startsWith('--catalogue-read-fingerprint='));
+const readFingerprint = readOptions[0]?.split('=')[1];
 if (!revisionPattern.test(revision ?? '') || flags.size !== options.length
     || ((record || requireActive) && !apply)
     || (priceStock && images)
@@ -42,6 +46,9 @@ if (!revisionPattern.test(revision ?? '') || flags.size !== options.length
     || pages.length > 1 || (page !== null && (!/^[1-9][0-9]{0,4}$/.test(pages[0].slice(7)) || page > 10000))
     || (windowOptions.length && (windowOptions.length !== 1 || !catalogueWindow || priceStock || images || targeted
         || page === null || !apply || !requireActive || !diagnosticRun))
+    || (prefetch && (!apply || !requireActive || !diagnosticRun || page === null || targeted))
+    || (readOptions.length && (!prefetch || readOptions.length !== 1 || readOptions[0] !== '--catalogue-read-fingerprint=' + readFingerprint
+        || !revisionPattern.test(readFingerprint ?? ''))) || (prefetch && page > 1 && !readFingerprint)
     || retryOptions.length > 1 || variationOptions.length > 1 || targeted !== (variationOptions.length === 1)
     || (targeted && (!revisionPattern.test(retryId) || !apply || !record || !requireActive || page !== null
         || flags.has('--images') || variationIds.length > 25
@@ -50,8 +57,10 @@ if (!revisionPattern.test(revision ?? '') || flags.size !== options.length
     || options.some(option => !option.startsWith('--page=')
         && !option.startsWith('--diagnostic-run=')
         && !option.startsWith('--catalogue-window=')
+        && !option.startsWith('--catalogue-read-fingerprint=')
         && !option.startsWith('--retry-id=') && !option.startsWith('--variations=')
-        && !['--apply', '--images', '--images-only', '--price-stock', '--record-run', '--require-active', '--defer-cross-selling'].includes(option))) {
+        && !['--apply', '--images', '--images-only', '--price-stock', '--record-run', '--require-active',
+            '--defer-cross-selling', '--prefetch-catalogue'].includes(option))) {
     process.stderr.write('Usage: node relay/run-plan.mjs <draft-revision> [--apply [--record-run] [--require-active]] [--images | --images-only | --price-stock] [--page=N]\n');
     process.exit(2);
 }
@@ -79,7 +88,7 @@ async function plenty(base, token, path, body) {
         signal: AbortSignal.timeout(20000),
     });
     if (!r.ok) {
-        if (r.status === 422 && catalogueWindow && path.includes('/catalogue-preview?')) {
+        if (r.status === 422 && (catalogueWindow || prefetch) && path.includes('/catalogue-preview?')) {
             const result = await r.json().catch(() => null);
             if (result?.error === 'catalogue_definition_changed') throw new Error(result.error);
         }
@@ -113,7 +122,7 @@ try {
     const plentyBase = origin('PLENTY_CONNECTOR_URL');
     const plentyAccess = required('PLENTY_CONNECTOR_TOKEN');
     const rawRequest = (path, body) => plenty(plentyBase, plentyAccess, path, body);
-    const request = targeted || catalogueWindow || process.env.PLENTY_AUTOMATION_ID
+    const request = targeted || catalogueWindow || prefetch || process.env.PLENTY_AUTOMATION_ID
         ? (path, body) => retryCatalogueRequest(rawRequest, path, body) : rawRequest;
     const api = 'webwikinger-shopware/v1/';
     let diagnostics = false;
@@ -194,12 +203,13 @@ try {
     const attributeGroups = new Map((draft.configuration.variantAttributeGroups ?? []).map(row => [row.attributeId, row.shopwareGroupId]));
     const nativeOptions = draft.configuration.mappings?.variantOption?.length > 0 || attributeGroups.size > 0;
     const provisionOptions = !priceStock && !imagesOnly && attributeGroups.size > 0;
-    if (imagesOnly && (draft.configuration.dynamicProperties?.length || exportCrossSelling || draft.configuration.exportProductVisibility || priceContexts.length
+    if (imagesOnly && (prefetch || draft.configuration.dynamicProperties?.length || exportCrossSelling || draft.configuration.exportProductVisibility || priceContexts.length
         || nativeOptions || Array.isArray(advancedPrices) || purchaseCurrency || jobs.referenceData)) {
         query.set('job', 'images');
     }
     if (targeted) query.set('variationIds', variationIds.join(','));
     if (page !== null) query.set('page', String(page));
+    if (prefetch) catalogueReadQuery(query, diagnosticRun, readFingerprint);
     if (catalogueWindow) {
         query.set('catalogueFingerprint', catalogueWindow[1]);
         if (windowStart !== null) query.set('updatedSince', String(windowStart));
@@ -226,8 +236,9 @@ try {
         preview = await request(previewPath);
         const missing = expectedSources.find(([field, value]) => preview[field] !== value);
         const layoutMissing = provisionReferences && referenceLayoutMissing(preview, draft.configuration);
-        if (!missing && !layoutMissing) break;
-        if (attempt === 2) throw new Error(missing?.[2] ?? 'catalogue_category_layout_source_unavailable');
+        const readMissing = prefetch && !validCatalogueRead(preview.catalogueRead, diagnosticRun, readFingerprint);
+        if (!missing && !layoutMissing && !readMissing) break;
+        if (attempt === 2) throw new Error(missing?.[2] ?? (readMissing ? 'catalogue_read_unavailable' : 'catalogue_category_layout_source_unavailable'));
         await new Promise(resolve => setTimeout(resolve, 750 * (attempt + 1)));
     }
     if (contextual) {
@@ -313,6 +324,7 @@ try {
 
     const summary = { scanned: preview.entries.length, valid: preview.validCount,
         skipped: preview.skippedCount ?? 0, confirmed: [], failed: [] };
+    if (prefetch) summary.catalogueRead = preview.catalogueRead;
     if (deferCrossSelling) summary.crossSelling = [];
     if (page !== null) {
         summary.page = page;

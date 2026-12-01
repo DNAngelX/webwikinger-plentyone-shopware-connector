@@ -1715,7 +1715,10 @@
         "summary": "Plan unmapped catalogue manufacturers, delivery times, units and tags",
         "parameters": [
           {"name": "revision", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"}},
-          {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000, "default": 1}}
+          {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000, "default": 1}},
+          {"name": "catalogueReadKey", "in": "query", "schema": {"type": "string", "pattern": "^[a-f0-9]{32}$"}},
+          {"name": "catalogueReadFingerprint", "in": "query", "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+            "description": "Use the fingerprint from the first page when continuing the same read-ahead run."}
         ],
         "responses": {
           "200": {"description": "Reference data from one native catalogue page", "content": {"application/json": {"schema": {
@@ -1723,6 +1726,7 @@
             "properties": {
               "catalogueId": {"type": "string"}, "page": {"type": "integer"}, "nextPage": {"type": ["integer", "null"]},
               "referenceDataSource": {"const": "catalogue"},
+              "catalogueRead": {"$ref": "#/components/schemas/CatalogueRead"},
               "referenceData": {"type": "array", "items": {"$ref": "#/components/schemas/CatalogueReferencePlan"}}
             }
           }}}},
@@ -1810,6 +1814,18 @@
             "in": "query",
             "schema": {"type": "integer", "minimum": 1},
             "description": "Apply the native lower bound in Unix seconds. Requires catalogueFingerprint and a catalogue page."
+          },
+          {
+            "name": "catalogueReadKey",
+            "in": "query",
+            "schema": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+            "description": "Opt in to native read-ahead for this run with a fresh identifier. Requires page."
+          },
+          {
+            "name": "catalogueReadFingerprint",
+            "in": "query",
+            "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+            "description": "Use catalogueRead.fingerprint from the first page when continuing the same read-ahead run."
           }
         ],
         "responses": {
@@ -1831,6 +1847,7 @@
                     },
                     "page": { "type": "integer", "minimum": 1 },
                     "nextPage": { "type": ["integer", "null"], "minimum": 1 },
+                    "catalogueRead": {"$ref": "#/components/schemas/CatalogueRead"},
                     "productMappingSetId": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
                     "resolvedProductOverrides": {"type": "array", "items": {"$ref": "#/components/schemas/ProductMappingEntry"}},
                     "catalogueFingerprint": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
@@ -2406,6 +2423,17 @@
           "shopwareGroupId": {"type": ["string", "null"], "pattern": "^[a-f0-9]{32}$"},
           "group": {"oneOf": [{"$ref": "#/components/schemas/VariantOptionLabels"}, {"type": "null"}]},
           "option": {"$ref": "#/components/schemas/VariantOptionLabels"}
+        }
+      },
+      "CatalogueRead": {
+        "type": "object",
+        "description": "Read-ahead evidence for one page. The native count includes pages traversed before the requested page.",
+        "required": ["key", "fingerprint", "cacheHit", "nativePagesRead"],
+        "properties": {
+          "key": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+          "fingerprint": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "cacheHit": {"type": "boolean"},
+          "nativePagesRead": {"type": "integer", "minimum": 0}
         }
       },
       "ProductMappingEntry": {
