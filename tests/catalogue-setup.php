@@ -14,6 +14,9 @@ namespace Plenty\Modules\Catalog\Models {
         public string $template;
         public string $name;
         public bool $active;
+        public string $updatedAt = '2026-01-01T00:00:00+00:00';
+        public array $data = [];
+        public array $settings = [];
 
         public function __construct(string $id, array $data)
         {
@@ -97,7 +100,7 @@ namespace {
     use WebwikingerShopware\Setup\SetupConfiguration;
 
     foreach (['Jobs/ShipmentOrder', 'Setup/SetupConfiguration', 'Models/SetupDraft', 'Catalogue/ProductDetails', 'Catalogue/ProductTemplate',
-        'Catalogue/CatalogueSetupPlan', 'Catalogue/CatalogueSetup'] as $file) {
+        'Catalogue/CatalogueSetupPlan', 'Catalogue/CatalogueService', 'Catalogue/CatalogueSetup'] as $file) {
         require __DIR__ . '/../src/' . $file . '.php';
     }
 

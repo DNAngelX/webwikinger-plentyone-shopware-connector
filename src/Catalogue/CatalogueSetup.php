@@ -59,16 +59,21 @@ class CatalogueSetup
                 $this->cache->add($receiptKey, $id, 15);
                 $release = $this->cache->get($receiptKey) === $id;
             }
-            $this->verify($this->catalogues->get($id), $plan, $id);
+            $stored = $this->catalogues->get($id);
+            $this->verify($stored, $plan, $id);
+            $fingerprint = CatalogueService::fingerprintFor($stored);
             $current = $this->contents->get($id);
             $desired = self::content($current, $plan);
             $changed = $current !== $desired;
             if ($changed) {
-                if (json_encode($this->contents->get($id), JSON_THROW_ON_ERROR) !== json_encode($current, JSON_THROW_ON_ERROR)
-                    || !$this->lifecycle->holds($key, [$area], $owner)) {
+                $latest = $this->catalogues->get($id);
+                $this->verify($latest, $plan, $id);
+                if (CatalogueService::fingerprintFor($latest) !== $fingerprint) {
                     throw new RuntimeException('catalogue_setup_target_changed');
                 }
-                $this->verify($this->catalogues->get($id), $plan, $id);
+                if (!$this->lifecycle->holds($key, [$area], $owner)) {
+                    throw new RuntimeException('connection_update_in_progress');
+                }
                 $this->contents->update($id, $desired);
                 $confirmed = $this->contents->get($id);
                 if (self::content($confirmed, $plan) !== $confirmed) {
@@ -77,7 +82,7 @@ class CatalogueSetup
             }
             $this->verify($this->catalogues->get($id), $plan, $id);
             if (!$this->lifecycle->holds($key, [$area], $owner)) {
-                throw new RuntimeException('catalogue_setup_target_changed');
+                throw new RuntimeException('connection_update_in_progress');
             }
             $configuration = SetupConfiguration::normalize(array_replace($draft->configuration, ['catalogueId' => $id]));
             $linked = $this->drafts->save($configuration);
