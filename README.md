@@ -33,6 +33,7 @@ and verifies the deployed manifest version after the build.
 | `GET /catalogue/template` | Native PlentyONE template ID to create a product catalogue |
 | `POST /setup/drafts/{revision}/catalogue-setup/preview` | Review a new product catalogue and its source mappings |
 | `POST /setup/drafts/{revision}/catalogue-setup/apply` | Create or reuse the reviewed inactive catalogue and save a linked draft |
+| `GET /setup/drafts/{revision}/translation-preview` | Read a product translation page and its resolved Shopware targets |
 | `POST /setup/preview` | Normalized configuration, revision and prerequisites |
 | `POST /setup/drafts` | Save an immutable revision of the configuration |
 | `GET /setup/drafts` | Paginated draft list, optionally filtered by connection key |
@@ -687,6 +688,30 @@ immediately. A separate Images or Prices and Stock job keeps its own scope.
 The option requires the Shopware companion and is off on existing drafts.
 The run history, REST route and `catalogue_checkpoint` MCP tool expose the
 chosen export window.
+
+### Export product translations
+
+Assign a native catalogue to each additional Shopware language in **Übersetzungskataloge**.
+Use **Produktkatalog anlegen** with the PlentyONE text language and the Shopware
+language ID to create and link an inactive translation catalogue. The optional
+`shopwareLanguageId` input does the same via `catalogue_setup_preview` and
+`catalogue_setup_apply`. The link is stored in the unpublished draft under
+`translationCatalogues` and leaves the main product catalogue in place.
+
+The translation catalogue uses the variation ID and product number to confirm
+an existing Shopware product. Map the desired `name`, `description`, `metaTitle`,
+`metaDescription`, `keywords`, `customSearchKeywords`, `packUnit`, `packUnitPlural`
+and `translationCustomFields`. Use comma-separated values for search keywords
+or a list from the source. `translationCustomFields` takes a JSON object with
+scalar values or lists of scalar values. The relay preserves unmapped text and
+unrelated existing custom fields. Unchanged translations need no write. The job
+reports products that still need to be created by the product job.
+
+For inspection use `catalogue_translation_preview` in MCP or the REST preview
+route. Release the draft and set a schedule or start **Produktübersetzungen**
+in the automation panel. The same worker can run directly with
+`node relay/run-translations.mjs --apply`. The report records the selected
+language, affected variation and reason when a translation fails.
 
 ### Refresh prices and stock independently
 

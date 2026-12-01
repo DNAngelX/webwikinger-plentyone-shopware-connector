@@ -26,6 +26,7 @@ export async function inspectDomain(source, target, configuration, request = nul
             ['propertyGroup', [...dynamicProperties, ...(configuration.variantAttributeGroups ?? [])].map(rule => rule.shopwareGroupId).filter(Boolean)],
             ['currency', [configuration.priceCurrencyId, configuration.purchasePriceCurrencyId,
                 ...[...(configuration.priceContexts ?? []), ...(configuration.advancedPrices ?? [])].map(row => row.shopwareCurrencyId)].filter(Boolean)],
+            ['language', (configuration.translationCatalogues ?? []).map(row => row.shopwareLanguageId)],
             ['rule', (configuration.advancedPrices ?? []).map(row => row.ruleId)],
             ['product', (configuration.productOverrides ?? []).map(row => row.shopwareId).filter(Boolean)],
         ];

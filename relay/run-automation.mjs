@@ -11,6 +11,7 @@ const execute = promisify(execFile);
 const hash = /^[a-f0-9]{64}$/;
 const code = /^[a-zA-Z0-9_:.]{1,140}$/;
 const modes = { catalogue: '--products-only', 'price-stock': '--price-stock', images: '--images-only' };
+const independentWorkers = { 'reference-data': './run-reference-data.mjs', translations: './run-translations.mjs' };
 const outcomes = ['completed', 'no_work', 'partial', 'failed', 'interrupted'];
 const prefix = 'webwikinger-shopware/v1/';
 const orderFailureLimit = 25;
@@ -94,7 +95,7 @@ async function completeJob(claim, key, request, env) {
     }
 
     const report = claim.job === 'orders' ? await runOrderJob(claim, key, request, guard, env)
-        : claim.job === 'reference-data' ? await child('./run-reference-data.mjs', ['--apply'], env)
+        : Object.hasOwn(independentWorkers, claim.job) ? await child(independentWorkers[claim.job], ['--apply'], env)
             : await child('./run-released.mjs', ['--apply', modes[claim.job]], env);
     const expectedJob = claim.job === 'catalogue' ? undefined : claim.job;
     if (!outcomes.includes(report.status) || !hash.test(report.runId ?? '') || report.job !== expectedJob
@@ -142,7 +143,7 @@ try {
         console.log(JSON.stringify({ connectionKey: key, claim: null }));
     } else {
         if (!hash.test(claim?.id ?? '') || !hash.test(claim.revision ?? '') || !Number.isInteger(claim.startedAt)
-            || (!Object.hasOwn(modes, claim.job) && !['orders', 'reference-data', 'catalogue-retry'].includes(claim.job))
+            || (!Object.hasOwn(modes, claim.job) && !Object.hasOwn(independentWorkers, claim.job) && !['orders', 'catalogue-retry'].includes(claim.job))
             || (claim.job === 'orders' && !orderWrites)) {
             throw new Error('automation_claim_invalid');
         }

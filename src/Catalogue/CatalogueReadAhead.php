@@ -24,9 +24,9 @@ class CatalogueReadAhead
         $this->cache = $cache;
     }
 
-    public function read(CatalogExportServiceContract $export, int $page, string $scope): array
+    public function read(CatalogExportServiceContract $export, int $page, string $scope, bool $prefetch = true): array
     {
-        $current = $this->cached($scope, $page);
+        $current = $prefetch ? $this->cached($scope, $page) : null;
         if ($current !== null) {
             return $current + ['nativePagesRead' => 0, 'cacheHit' => true];
         }
@@ -35,7 +35,7 @@ class CatalogueReadAhead
         $position = 0;
         $previous = null;
         $deadline = null;
-        $remainingBytes = self::CACHE_WINDOW_BYTES;
+        $remainingBytes = $prefetch ? self::CACHE_WINDOW_BYTES : 0;
         foreach ($export->getResult() as $batch) {
             ++$position;
             if ($position < $page) {
@@ -88,7 +88,7 @@ class CatalogueReadAhead
 
     private function store(string $scope, int $page, array $value, int &$remainingBytes): void
     {
-        if (!$this->cacheAvailable) {
+        if (!$this->cacheAvailable || $remainingBytes <= 0) {
             return;
         }
         try {

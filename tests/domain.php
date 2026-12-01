@@ -7,6 +7,7 @@ use WebwikingerShopware\Jobs\RunReport;
 use WebwikingerShopware\Setup\SetupConfiguration;
 use WebwikingerShopware\Setup\DomainChange;
 use WebwikingerShopware\Catalogue\ProductPreview;
+use WebwikingerShopware\Catalogue\ProductTranslationPlan;
 use WebwikingerShopware\Catalogue\ProductVisibilitySource;
 use WebwikingerShopware\Catalogue\ProductReferenceSource;
 use WebwikingerShopware\Catalogue\IssueInput;
@@ -19,6 +20,7 @@ require __DIR__ . '/../src/Setup/SetupConfiguration.php';
 require __DIR__ . '/../src/Setup/DomainChange.php';
 require __DIR__ . '/../src/Media/ImageWork.php';
 require __DIR__ . '/../src/Catalogue/ProductPreview.php';
+require __DIR__ . '/../src/Catalogue/ProductTranslationPlan.php';
 require __DIR__ . '/../src/Catalogue/ProductVisibilitySource.php';
 require __DIR__ . '/../src/Catalogue/ProductReferenceSource.php';
 require __DIR__ . '/../src/Catalogue/ProductDetails.php';
@@ -415,6 +417,21 @@ foreach ([0.0, '0.0000'] as $zeroStock) {
 }
 same(['stock_invalid'], ProductPreview::check(array_replace($variant, ['stock' => 1.5]), $taxes)['issues'],
     'Fractional stock may not be silently sent as a smaller Shopware quantity');
+$english = str_repeat('b', 32);
+$localeConfig = [['shopwareLanguageId' => $english, 'catalogueId' => 'catalogue-en']];
+same($normalized, SetupConfiguration::normalize($draft + ['translationCatalogues' => []]), 'Existing draft revisions keep their prior shape');
+same($localeConfig, SetupConfiguration::normalize($draft + ['translationCatalogues' => $localeConfig])['translationCatalogues'],
+    'The translation catalogue is explicitly scoped to a Shopware language');
+rejected(fn () => SetupConfiguration::normalize($draft + ['translationCatalogues' => [['shopwareLanguageId' => ProductTranslationPlan::SYSTEM_LANGUAGE,
+    'catalogueId' => 'catalogue-de']]]), 'translationCatalogues');
+$translationEntries = ProductTranslationPlan::rows([array_replace($variant, ['name' => ' English name ', 'description' => '',
+    'customSearchKeywords' => "Keyword, Second\nKeyword", 'translationCustomFields' => '{"foo":null,"bar":[true,1]}'])], [90 => $overrideId], '1:demo');
+same($overrideId, $translationEntries[0]['productId'], 'Locate the existing Shopware product through the regular product override');
+same(['name' => 'English name', 'customSearchKeywords' => ['Keyword', 'Second'], 'customFields' => ['foo' => null, 'bar' => [true, 1]]],
+    $translationEntries[0]['fields'], 'Normalize locale data without clearing unmapped translated fields');
+same(true, ProductTranslationPlan::rows([$child], [90 => null], '1:demo')[0]['skipped'], 'An excluded main product also excludes its translated variant');
+same(['duplicate_translation_product'], ProductTranslationPlan::rows([$variant, $variant], [], '1:demo')[0]['issues'],
+    'A page of translations cannot write conflicting rows for the same product');
 $priceOnlyRow = ['variationId' => '90', 'productNumber' => 'WW-90', 'priceGross' => '11.50', 'priceNet' => '9.66'];
 $priceOnly = ProductPreview::batch([$priceOnlyRow], [], $currency, '1:demo', [90 => $overrideId],
     ['stocks' => false, 'prices' => true]);

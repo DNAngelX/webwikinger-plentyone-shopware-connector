@@ -66,6 +66,12 @@
               <div class="actions reference-actions"><button type="button" id="add-advanced-price">Preisstufe hinzufügen</button></div>
             </div>
           </details>
+          <details id="translation-catalogues">
+            <summary>Übersetzungskataloge</summary>
+            <p>Verknüpfe für jede weitere Shopware-Sprache einen Katalog. Die Automatisierung synchronisiert diese Kataloge unabhängig vom Hauptkatalog.</p>
+            <div id="translation-catalogue-rows"></div>
+            <div class="actions reference-actions"><button type="button" id="add-translation-catalogue">Übersetzungskatalog hinzufügen</button></div>
+          </details>
           <details>
             <summary>Sichtbarkeit in Shopware</summary>
             <label><input name="exportProductVisibility" type="checkbox"> Produkte in zugeordneten Verkaufskanälen sichtbar machen</label>
@@ -214,6 +220,7 @@
           <div class="fields">
             <label>Katalogname<input name="name" maxlength="120" placeholder="Name des Entwurfs"></label>
             <label>Sprache der Produkttexte<input name="language" value="de" required maxlength="2" pattern="[a-z]{2}"></label>
+            <label>Shopware-Sprach-ID für Übersetzungen<input name="shopwareLanguageId" maxlength="32" pattern="[a-f0-9]{32}" spellcheck="false"><small>Leer lassen, um einen Hauptkatalog anzulegen.</small></label>
             <label>Lager-ID<input name="warehouseId" type="number" min="0" max="2147483647" step="1" value="0"><small>0 verwendet die Standardquelle für Bestand.</small></label>
             <label>Artikel-IDs<input name="itemIds" placeholder="z. B. 123, 456" aria-describedby="new-catalogue-filter-help"></label>
             <label>Sichtbare Absatzkanäle<input name="marketIds" placeholder="Herkunfts-IDs, z. B. 12.1" aria-describedby="new-catalogue-filter-help"></label>

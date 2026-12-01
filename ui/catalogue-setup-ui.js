@@ -71,7 +71,9 @@
             }
         }
         const name = fields.get('name').trim();
-        return { ...(name ? { name } : {}), language: fields.get('language'), warehouseId: Number(fields.get('warehouseId') || 0),
+        const shopwareLanguageId = fields.get('shopwareLanguageId').trim();
+        return { ...(name ? { name } : {}), language: fields.get('language'),
+            ...(shopwareLanguageId ? { shopwareLanguageId } : { warehouseId: Number(fields.get('warehouseId') || 0) }),
             itemIds: numbers(fields.get('itemIds'), /^[1-9][0-9]*$/),
             marketIds: numbers(fields.get('marketIds'), /^\d{1,10}(?:\.\d{1,6})?$/), mappings };
     }
@@ -104,6 +106,7 @@
     function showPlan(plan) {
         const mappings = Object.entries(plan.mappings);
         summary.textContent = '„' + plan.targetName + '“ erhält ' + mappings.length + ' Feldzuordnungen. '
+            + (plan.shopwareLanguageId ? 'Der Katalog ist für die Shopware-Sprache ' + plan.shopwareLanguageId + ' vorgesehen. ' : '')
             + (plan.usesContextualPrices ? 'Verkaufspreise kommen aus den Preisregeln des Entwurfs. '
                 : plan.missingRequired.length ? 'Für den Produktlauf fehlen noch ' + plan.missingRequired.map(key => labels[key] ?? key).join(' und ') + '. ' : '')
             + (plan.filters.length ? 'Die Vorschau verwendet die gewählten Katalogfilter.' : 'Der Katalog enthält keine Auswahlfilter.');
@@ -119,7 +122,13 @@
         revision = /^[a-f0-9]{64}$/.test(event.detail ?? '') ? event.detail : null;
         reset();
     });
-    form.addEventListener('input', reset);
+    form.addEventListener('input', event => {
+        if (event.target.name === 'shopwareLanguageId') {
+            const warehouse = form.elements.namedItem('warehouseId');
+            warehouse.closest('label').hidden = event.target.value.trim() !== '';
+        }
+        reset();
+    });
     form.addEventListener('submit', async event => {
         event.preventDefault();
         if (!revision || busy) return;

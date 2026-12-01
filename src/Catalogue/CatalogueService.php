@@ -319,6 +319,22 @@ class CatalogueService
             + ($readReport === null ? [] : ['catalogueRead' => $readReport]);
     }
 
+    public function translations(array $configuration, string $sourceKey, string $languageId, int $page, ?array $read): array
+    {
+        $catalogues = array_column($configuration['translationCatalogues'] ?? [], 'catalogueId', 'shopwareLanguageId');
+        if (!isset($catalogues[$languageId])) {
+            throw new InvalidArgumentException('translation_catalogue_missing');
+        }
+        $id = $catalogues[$languageId];
+        [$rows, $nextPage, $readReport] = $this->pageRows($id, $page, null, null, $read);
+        $ids = $this->variationIds($rows);
+        $overrides = $this->productMappings->resolve($configuration, array_keys($ids));
+
+        return ['catalogueId' => $id, 'shopwareLanguageId' => $languageId, 'page' => $page, 'nextPage' => $nextPage,
+            'catalogueRead' => $readReport, 'entries' => ProductTranslationPlan::rows($rows, $overrides, $sourceKey)]
+            + $this->mappingEvidence($configuration, array_intersect_key($overrides, $ids));
+    }
+
     private function variationIds(array $rows, ?array $targets = null): array
     {
         $ids = [];
@@ -375,7 +391,7 @@ class CatalogueService
             }
             $scope = hash('sha256', json_encode(
                 [$read['sourceKey'], $read['key'], $read['revision'], $read['job'], $actual, $updatedSince], JSON_THROW_ON_ERROR));
-            $batch = $this->readAhead->read($this->exportCatalogue($catalogue, 25, $updatedSince), $pageNumber, $scope);
+            $batch = $this->readAhead->read($this->exportCatalogue($catalogue, 25, $updatedSince), $pageNumber, $scope, $read['prefetch'] ?? true);
             $report = ['key' => $read['key'], 'fingerprint' => $actual, 'nativePagesRead' => $batch['nativePagesRead'],
                 'cacheHit' => $batch['cacheHit']];
 

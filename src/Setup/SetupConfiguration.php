@@ -5,6 +5,7 @@
 namespace WebwikingerShopware\Setup;
 
 use InvalidArgumentException;
+use WebwikingerShopware\Catalogue\ProductTranslationPlan;
 use WebwikingerShopware\Jobs\ShipmentOrder;
 
 final class SetupConfiguration
@@ -18,7 +19,8 @@ final class SetupConfiguration
         $allowed = ['connectionKey', 'label', 'shopwareUrl', 'transport', 'plentyClientId', 'catalogueId',
             'channelAssignments', 'mappings', 'jobs', 'productOverrides', 'productMappingSetId', 'orderImport', 'orderStatusExports', 'orderDocumentExports', 'priceCurrencyId',
             'dynamicProperties', 'exportCrossSelling', 'exportProductVisibility', 'exportCategoryImages', 'exportCategoryOrder', 'exportShipments', 'priceContexts', 'advancedPrices',
-            'purchasePriceCurrencyId', 'shopwareCategoryRootId', 'shopwareCategoryCmsPageId', 'variantAttributeGroups', 'incrementalProducts'];
+            'purchasePriceCurrencyId', 'shopwareCategoryRootId', 'shopwareCategoryCmsPageId', 'variantAttributeGroups', 'incrementalProducts',
+            'translationCatalogues'];
         self::assertKeys($input, $allowed);
         $transport = $input['transport'] ?? 'direct';
         if (!in_array($transport, ['direct', 'lanRelay'], true)) {
@@ -53,6 +55,10 @@ final class SetupConfiguration
         $attributeGroups = self::variantAttributeGroups($input['variantAttributeGroups'] ?? []);
         if ($attributeGroups !== []) {
             $configuration['variantAttributeGroups'] = $attributeGroups;
+        }
+        $translations = self::translationCatalogues($input['translationCatalogues'] ?? []);
+        if ($translations !== []) {
+            $configuration['translationCatalogues'] = $translations;
         }
         foreach (['exportCrossSelling', 'exportProductVisibility', 'exportCategoryImages', 'exportCategoryOrder', 'exportShipments',
             'incrementalProducts'] as $field) {
@@ -354,6 +360,27 @@ final class SetupConfiguration
         }
 
         return $result;
+    }
+
+    private static function translationCatalogues($value): array
+    {
+        $rows = self::arrayValue($value, 'translationCatalogues');
+        if (count($rows) > 25) {
+            throw new InvalidArgumentException('translationCatalogues');
+        }
+        $result = [];
+        foreach ($rows as $row) {
+            $row = self::arrayValue($row, 'translationCatalogues');
+            self::assertKeys($row, ['shopwareLanguageId', 'catalogueId']);
+            $language = $row['shopwareLanguageId'] ?? null;
+            if (!ProductTranslationPlan::languageId($language) || isset($result[$language])) {
+                throw new InvalidArgumentException('translationCatalogues');
+            }
+            $result[$language] = ['shopwareLanguageId' => $language, 'catalogueId' => self::key($row['catalogueId'] ?? null, 'translationCatalogues')];
+        }
+        ksort($result, SORT_STRING);
+
+        return array_values($result);
     }
 
     private static function variantAttributeGroups($value): array

@@ -25,6 +25,8 @@ class ConnectorRouteServiceProvider extends RouteServiceProvider
                 $router->post($base . '/setup/drafts', 'SetupController@saveDraft');
                 $router->post($base . '/setup/drafts/{revision}/catalogue-setup/{action}', 'CatalogueSetupController@setup')
                     ->where('revision', '[0-9a-f]{64}')->where('action', 'preview|apply');
+                $router->get($base . '/setup/drafts/{revision}/translation-preview', 'SetupController@translationPreview')
+                    ->where('revision', '[0-9a-f]{64}');
                 $router->post($base . '/setup/drafts/{revision}/product-mapping-blocks', 'ProductMappingController@storeBlock')
                     ->where('revision', '[0-9a-f]{64}');
                 $router->post($base . '/setup/drafts/{revision}/product-mapping-sets', 'ProductMappingController@seal')

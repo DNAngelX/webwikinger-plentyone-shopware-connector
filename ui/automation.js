@@ -38,6 +38,7 @@ const automationErrors = {
 };
 const automationJobLabels = {
     catalogue: 'Produkte', 'price-stock': 'Preise und Bestände', images: 'Bilder', orders: 'Bestellungen', 'reference-data': 'Stammdaten',
+    translations: 'Produktübersetzungen',
     'catalogue-retry': 'Katalogwiederholung',
 };
 const automationRunLabels = {

@@ -101,6 +101,7 @@ const configuration = z.strictObject({
         shopwareGroupId: shopwareId.nullable().optional(),
         language: z.string().regex(/^[a-z]{2}$/).optional(),
     })).max(100).optional(),
+    translationCatalogues: z.array(z.strictObject({ shopwareLanguageId: shopwareId, catalogueId: key })).max(25).optional(),
     orderImport: z.strictObject({
         locationId: z.number().int().positive(),
         warehouseId: z.number().int().positive(),
@@ -229,6 +230,7 @@ const catalogueSetupSource = z.strictObject({
 const catalogueSetupInput = {
     revision: issueId, name: z.string().trim().min(1).max(120).optional(),
     language: z.string().regex(/^[a-z]{2}$/).optional(), warehouseId: z.number().int().min(0).max(2147483647).optional(),
+    shopwareLanguageId: shopwareId.optional(),
     itemIds: z.array(z.number().int().positive()).max(5000).optional(), marketIds: z.array(z.number().min(0).max(1e9)).max(100).optional(),
     mappings: z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/), z.array(catalogueSetupSource).min(1).max(16)).optional(),
 };
@@ -243,6 +245,19 @@ server.registerTool("catalogue_setup_apply", {
     inputSchema: { ...catalogueSetupInput, reviewId: issueId },
     annotations: { destructiveHint: false, idempotentHint: true },
 }, ({ revision, ...recipe }) => call("setup/drafts/" + revision + "/catalogue-setup/apply", recipe));
+
+server.registerTool("catalogue_translation_preview", {
+    description: "Read one native catalogue page of product translations for a configured Shopware language.",
+    inputSchema: { revision: issueId, shopwareLanguageId: shopwareId, page: z.number().int().min(1).max(10000).optional(),
+        catalogueReadKey: shopwareId.optional(), catalogueReadFingerprint: issueId.optional(), readAhead: z.boolean().optional() },
+    annotations: { readOnlyHint: true },
+}, ({ revision, shopwareLanguageId, page = 1, catalogueReadKey, catalogueReadFingerprint, readAhead }) => {
+    const query = new URLSearchParams({ shopwareLanguageId, page: String(page) });
+    if (catalogueReadKey) query.set('catalogueReadKey', catalogueReadKey);
+    if (catalogueReadFingerprint) query.set('catalogueReadFingerprint', catalogueReadFingerprint);
+    if (readAhead === false) query.set('readAhead', '0');
+    return call('setup/drafts/' + revision + '/translation-preview?' + query);
+});
 
 server.registerTool("catalogue_reference_data_preview", {
     description: "Preview the manufacturers, delivery times, units and tags needed on one native catalogue page.",
@@ -322,7 +337,7 @@ server.registerTool("sync_list_runs", {
 
 const automationSelection = {
     connectionKey: key,
-    job: z.enum(['catalogue', 'price-stock', 'images', 'orders', 'reference-data']),
+    job: z.enum(['catalogue', 'price-stock', 'images', 'orders', 'reference-data', 'translations']),
     expectedVersion: issueId.nullable(),
 };
 

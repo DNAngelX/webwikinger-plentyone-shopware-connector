@@ -28,6 +28,33 @@ const productDetailFields = [
     'restockTime', 'minPurchase', 'maxPurchase', 'purchaseSteps', 'width', 'height', 'length', 'weight',
     'purchaseUnit', 'referenceUnit', 'manufacturerId', 'deliveryTimeId', 'unitId', 'releaseDate', 'isCloseout',
 ];
+const productTranslationTextLimits = { name: 255, description: 100_000, metaTitle: 255, metaDescription: 255,
+    keywords: 255, packUnit: 255, packUnitPlural: 255 };
+
+function validTranslationFields(fields) {
+    if (!fields || Array.isArray(fields) || typeof fields !== 'object' || !Object.keys(fields).length) return false;
+    const scalar = value => value === null || typeof value === 'string' || typeof value === 'boolean' || Number.isFinite(value);
+    return Object.entries(fields).every(([key, value]) => {
+        if (Object.hasOwn(productTranslationTextLimits, key)) {
+            return typeof value === 'string' && value !== '' && Buffer.byteLength(value) <= productTranslationTextLimits[key];
+        }
+        if (key === 'customSearchKeywords') {
+            return Array.isArray(value) && value.length <= 100 && value.every(word => typeof word === 'string'
+                && word !== '' && Buffer.byteLength(word) <= 255);
+        }
+        return key === 'customFields' && value && !Array.isArray(value) && typeof value === 'object'
+            && Object.keys(value).length <= 50 && Buffer.byteLength(JSON.stringify(value)) <= 16_384
+            && Object.entries(value).every(([field, item]) => /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(field)
+                && (Array.isArray(item) ? item.length <= 100 && item.every(scalar) : scalar(item)));
+    });
+}
+
+function translationFieldsMatch(actual, fields) {
+    return actual && Object.entries(fields).every(([key, value]) => key === 'customFields'
+        ? Object.entries(value).every(([field, item]) => Object.hasOwn(actual.customFields ?? {}, field)
+            && JSON.stringify(actual.customFields[field]) === JSON.stringify(item))
+        : JSON.stringify(actual[key]) === JSON.stringify(value));
+}
 
 export function shopwareOrigin(origin, { allowPrivateHttp = false } = {}) {
     const url = new URL(origin);
@@ -1205,6 +1232,35 @@ export class ShopwareAdmin {
             throw new Error('image_product_number_mismatch');
         }
         return entityFields(product);
+    }
+
+    async syncProductTranslation({ productId, productNumber, languageId, fields }, beforeWrite) {
+        if (!shopwareId.test(productId ?? '') || !shopwareId.test(languageId ?? '') || languageId === systemLanguageId
+            || typeof productNumber !== 'string' || productNumber === '' || Buffer.byteLength(productNumber) > 64
+            || !validTranslationFields(fields)) throw new Error('product_translation_plan_invalid');
+        const product = await this.#request('/api/product/' + productId, { allowNotFound: true });
+        if (product === null) throw new Error('translation_waiting_for_product');
+        if (product?.data?.id !== productId || entityFields(product)?.productNumber !== productNumber) {
+            throw new Error('translation_product_number_mismatch');
+        }
+        const read = async () => {
+            const result = await this.#request('/api/search/product-translation', { method: 'POST', data: {
+                limit: 2, filter: [{ type: 'equals', field: 'productId', value: productId }, { type: 'equals', field: 'languageId', value: languageId }],
+            } });
+            if (!Array.isArray(result?.data) || result.data.length > 1) throw new Error('product_translation_read_unconfirmed');
+            if (!result.data.length) return null;
+            const row = result.data[0].attributes ?? result.data[0];
+            if (row.productId !== productId || row.languageId !== languageId) throw new Error('product_translation_read_unconfirmed');
+            return row;
+        };
+        const current = await read();
+        if (translationFieldsMatch(current, fields)) return false;
+        const values = { ...fields };
+        if (fields.customFields) values.customFields = { ...current?.customFields, ...fields.customFields };
+        await beforeWrite();
+        await this.#upsert('product_translation', { productId, languageId, ...values });
+        if (!translationFieldsMatch(await read(), fields)) throw new Error('product_translation_write_unconfirmed');
+        return true;
     }
 
     async attachImage({ productId, productNumber, bytes, extension, position, cover, title, alt, sourceKey, mediaFolderId, previousMediaIds }) {

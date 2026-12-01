@@ -88,8 +88,16 @@ class CatalogueSetup
             if (!$this->lifecycle->holds($key, [$area], $owner)) {
                 throw new RuntimeException('connection_update_in_progress');
             }
-            $configuration = SetupConfiguration::normalize(array_replace($draft->configuration, ['catalogueId' => $id]));
-            $linked = $this->drafts->save($configuration);
+            $configuration = $draft->configuration;
+            if (isset($plan['shopwareLanguageId'])) {
+                $language = $plan['shopwareLanguageId'];
+                $translations = array_column($configuration['translationCatalogues'] ?? [], null, 'shopwareLanguageId');
+                $translations[$language] = ['shopwareLanguageId' => $language, 'catalogueId' => $id];
+                $configuration['translationCatalogues'] = array_values($translations);
+            } else {
+                $configuration['catalogueId'] = $id;
+            }
+            $linked = $this->drafts->save(SetupConfiguration::normalize($configuration));
 
             return $plan + ['catalogueId' => $id, 'active' => false, 'created' => $created, 'changed' => $changed,
                 'linkedRevision' => $linked->revision];

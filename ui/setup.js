@@ -291,6 +291,10 @@ let referenceQuery = '';
 let stateDraft = null;
 let connectionState = null;
 let dynamicProperties = [];
+const translationCataloguePanel = document.getElementById('translation-catalogues');
+const translationCatalogueRows = document.getElementById('translation-catalogue-rows');
+const addTranslationCatalogue = document.getElementById('add-translation-catalogue');
+let translationCatalogues = [];
 
 function showTransportOptions() {
     const usesRelay = transport.value === 'lanRelay';
@@ -984,6 +988,47 @@ function showDynamicProperties() {
     addDynamicProperty.disabled = dynamicProperties.length >= 100;
 }
 
+function showTranslationCatalogues() {
+    translationCatalogueRows.replaceChildren();
+    for (const [index, recipe] of translationCatalogues.entries()) {
+        const row = document.createElement('div');
+        row.className = 'fields';
+        row.append(dynamicInput('shopwareLanguageId', 'Shopware-Sprach-ID', 32, recipe),
+            dynamicInput('catalogueId', 'Übersetzungskatalog-ID', 80, recipe),
+            dynamicButton('Katalogzuordnung entfernen', () => {
+                translationCatalogues.splice(index, 1);
+                showTranslationCatalogues();
+                addTranslationCatalogue.focus();
+            }));
+        translationCatalogueRows.append(row);
+    }
+    addTranslationCatalogue.disabled = translationCatalogues.length >= 25;
+}
+
+addTranslationCatalogue.addEventListener('click', () => {
+    translationCatalogues.push({ shopwareLanguageId: '', catalogueId: '' });
+    showTranslationCatalogues();
+    translationCatalogueRows.lastElementChild.querySelector('input').focus();
+});
+
+function normalizedTranslationCatalogues() {
+    const seen = new Set();
+    return translationCatalogues.map((row, index) => {
+        const shopwareLanguageId = row.shopwareLanguageId.trim();
+        const catalogueId = row.catalogueId.trim();
+        const languageValid = /^[a-f0-9]{32}$/.test(shopwareLanguageId) && !seen.has(shopwareLanguageId)
+            && shopwareLanguageId !== '2fbb5fe2e29a4d70aa5854ce7ce3e20b';
+        if (!languageValid || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(catalogueId)) {
+            translationCataloguePanel.open = true;
+            const field = languageValid ? 'catalogueId' : 'shopwareLanguageId';
+            translationCatalogueRows.children[index].querySelector('[data-field=' + field + ']').focus();
+            throw new Error('Gib pro zusätzlicher Shopware-Sprache eine gültige Sprach-ID und Katalog-ID an.');
+        }
+        seen.add(shopwareLanguageId);
+        return { shopwareLanguageId, catalogueId };
+    });
+}
+
 addDynamicProperty.addEventListener('click', () => {
     dynamicProperties.push({ propertyId: '', language: 'de', shopwareGroupId: '', values: [] });
     showDynamicProperties();
@@ -1091,6 +1136,7 @@ function configuration() {
         mappings: typedMappings,
         ...(dynamicProperties.length ? { dynamicProperties: normalizedDynamicProperties() } : {}),
         ...(variantAttributeGroups.length ? { variantAttributeGroups: normalizedVariantAttributeGroups() } : {}),
+        ...(translationCatalogues.length ? { translationCatalogues: normalizedTranslationCatalogues() } : {}),
         productOverrides: product.map(row => ({ variationId: Number(row.plentyId), shopwareId: row.shopwareId })),
         ...(fields.get('productMappingSetId') ? { productMappingSetId: fields.get('productMappingSetId') } : {}),
         ...(hasOrderSettings ? { orderImport: {
@@ -1179,10 +1225,12 @@ function refreshMaintenanceConnection(key, status) {
     advancedPrices = [];
     dynamicProperties = [];
     variantAttributeGroups = [];
+    translationCatalogues = [];
     showPriceContexts();
     showAdvancedPrices();
     showDynamicProperties();
     showVariantAttributeGroups();
+    showTranslationCatalogues();
     showMappings();
     showTransportOptions();
 }
@@ -1276,6 +1324,8 @@ async function openDraft(revision) {
         showDynamicProperties();
         variantAttributeGroups = structuredClone(config.variantAttributeGroups ?? []);
         showVariantAttributeGroups();
+        translationCatalogues = structuredClone(config.translationCatalogues ?? []);
+        showTranslationCatalogues();
         showReport(report, 'Entwurf geladen', true);
     } catch (error) {
         draftState.textContent = error.message;
@@ -1492,6 +1542,22 @@ async function loadRunHistory(runId = null) {
                 details.append(summary, failures);
                 outcome.append(details);
             }
+            if (entry.translationFailures?.length) {
+                const details = document.createElement('details');
+                const summary = document.createElement('summary');
+                summary.textContent = 'Blockierte Produktübersetzungen';
+                const failures = document.createElement('ul');
+                for (const { shopwareLanguageId, variationId, code } of entry.translationFailures) {
+                    const item = document.createElement('li');
+                    item.textContent = translationFailureMessage(code);
+                    const reference = document.createElement('code');
+                    reference.textContent = (variationId === null ? '' : 'Variante ' + variationId + ' · ') + shopwareLanguageId + ' · ' + code;
+                    item.append(document.createElement('br'), reference);
+                    failures.append(item);
+                }
+                details.append(summary, failures);
+                outcome.append(details);
+            }
             row.insertCell().textContent = entry.counts.confirmed + ' von ' + entry.counts.scanned
                 + (entry.counts.unchanged ? ' · ' + entry.counts.unchanged + ' unverändert' : '')
                 + (entry.job === 'orders' && entry.counts.skipped ? ' · ' + entry.counts.skipped + ' überholt' : '');
@@ -1508,6 +1574,14 @@ async function loadRunHistory(runId = null) {
     }
 }
 runsButton.addEventListener('click', () => loadRunHistory());
+
+function translationFailureMessage(code) {
+    if (code === 'translation_waiting_for_product') return 'Übertrage zuerst das Produkt nach Shopware und starte den Übersetzungslauf erneut.';
+    if (code === 'translation_product_number_mismatch') return 'Prüfe die Produktzuordnung. Die Shopware-Artikelnummer stimmt nicht mit dem Katalog überein.';
+    if (code === 'duplicate_translation_product') return 'Der Katalog enthält mehrere Zeilen für dasselbe Shopware-Produkt.';
+    if (code.startsWith('translation_field_invalid:')) return 'Prüfe das Feldformat und die Textlänge im Übersetzungskatalog.';
+    return 'Die Übersetzung konnte nicht übertragen werden.';
+}
 
 function referenceFailureMessage(code) {
     if (code === 'reference_source_unavailable') return 'Der Datensatz fehlt in PlentyONE oder enthält unvollständige Angaben.';

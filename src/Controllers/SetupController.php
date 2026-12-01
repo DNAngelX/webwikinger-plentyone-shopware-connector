@@ -14,6 +14,7 @@ use Plenty\Plugin\Http\Response;
 use Throwable;
 use WebwikingerShopware\Catalogue\CatalogueService;
 use WebwikingerShopware\Catalogue\ProductTemplate;
+use WebwikingerShopware\Catalogue\ProductTranslationPlan;
 use WebwikingerShopware\Catalogue\RetryInput;
 use WebwikingerShopware\Jobs\RunReport;
 use WebwikingerShopware\Jobs\RunRepository;
@@ -51,7 +52,8 @@ class SetupController extends Controller
                 'connection.domain', 'connection.cleanup', 'catalogue.product-details', 'catalogue.product-associations',
                 'catalogue.dynamic-properties', 'catalogue.cross-selling', 'catalogue.contextual-prices', 'catalogue.advanced-prices',
                 'catalogue.purchase-prices', 'catalogue.variant-provisioning', 'catalogue.product-mapping-sets',
-                'catalogue.product-mapping-removal', 'catalogue.read-ahead', 'catalogue.setup', 'catalogue.setup-native-api'],
+                'catalogue.product-mapping-removal', 'catalogue.read-ahead', 'catalogue.setup', 'catalogue.setup-native-api',
+                'catalogue.translations'],
         ]);
     }
 
@@ -289,6 +291,34 @@ class SetupController extends Controller
         }
     }
 
+    public function translationPreview(string $revision, Request $request, CatalogueService $catalogues, Application $application, Response $response)
+    {
+        if (!$this->administrator->allows($request)) {
+            return $this->forbidden($response);
+        }
+        $draft = $this->drafts->get($revision);
+        if ($draft === null) {
+            return $response->json(['error' => 'draft_not_found'], 404);
+        }
+        $language = $request->get('shopwareLanguageId');
+        $page = filter_var($request->get('page', 1), FILTER_VALIDATE_INT);
+        if (!ProductTranslationPlan::languageId($language) || $page === false || $page < 1 || $page > 10000) {
+            return $response->json(['error' => 'translation_catalogue_request_invalid'], 422);
+        }
+        try {
+            $source = $application->getPlentyId() . ':' . $draft->connectionKey;
+            $read = $this->catalogueRead($request, $revision, 'translations:' . $language, $page, $source);
+            if ($read !== null) {
+                $read['prefetch'] = $request->get('readAhead', '1') !== '0';
+            }
+            return $response->json($catalogues->translations($draft->configuration, $source, $language, $page, $read));
+        } catch (InvalidArgumentException $exception) {
+            return $response->json(['error' => $exception->getMessage()], 422);
+        } catch (Throwable $exception) {
+            return $response->json(['error' => 'translation_catalogue_unavailable'], 502);
+        }
+    }
+
     private function catalogueRead(Request $request, string $revision, string $job, ?int $page, string $sourceKey): ?array
     {
         $key = $request->get('catalogueReadKey');
@@ -318,6 +348,9 @@ class SetupController extends Controller
             if (isset($report['catalogueSync']) && (!($draft->configuration['incrementalProducts'] ?? false)
                 || !($draft->configuration['jobs']['products'] ?? false) || $report['startedAt'] > time())) {
                 throw new InvalidArgumentException('run_catalogue_sync_invalid');
+            }
+            if (($report['job'] ?? '') === 'translations' && empty($draft->configuration['translationCatalogues'])) {
+                throw new InvalidArgumentException('translation_catalogue_missing');
             }
         } catch (InvalidArgumentException $exception) {
             return $response->json(['error' => $exception->getMessage()], 422);

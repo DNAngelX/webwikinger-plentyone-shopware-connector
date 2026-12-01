@@ -61,6 +61,10 @@ class ProductTemplate extends AbstractGroupedTemplateProvider
                 'purchasePriceGross' => 'Einkaufspreis brutto / Gross purchase price',
                 'purchasePriceNet' => 'Einkaufspreis netto / Net purchase price',
             ]],
+            'translations' => ['label' => 'Übersetzungen / Translations', 'fields' => [
+                'customSearchKeywords' => 'Suchbegriffe / Search keywords',
+                'translationCustomFields' => 'Übersetzte Zusatzfelder (JSON) / Translated custom fields (JSON)',
+            ]],
         ] + ProductDetails::GROUPS;
     }
 

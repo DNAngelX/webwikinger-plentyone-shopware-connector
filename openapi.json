@@ -320,7 +320,7 @@
                     "items": {
                       "type": "object",
                       "properties": {
-                        "kind": {"enum": ["salesChannel", "payment", "shipping", "tax", "mediaFolder", "customerGroup", "currency", "rule", "product", "manufacturer", "deliveryTime", "unit", "category", "cmsPage", "propertyOption", "propertyGroup", "tag"]},
+                        "kind": {"enum": ["salesChannel", "payment", "shipping", "tax", "mediaFolder", "customerGroup", "currency", "rule", "product", "manufacturer", "deliveryTime", "unit", "category", "cmsPage", "propertyOption", "propertyGroup", "tag", "language"]},
                         "id": {"type": "string", "pattern": "^[a-f0-9]{32}$"}
                       },
                       "required": ["kind", "id"]
@@ -638,7 +638,7 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "job": {"enum": ["catalogue", "price-stock", "images", "orders", "reference-data"]},
+                  "job": {"enum": ["catalogue", "price-stock", "images", "orders", "reference-data", "translations"]},
                   "expectedVersion": {"anyOf": [{"type": "string", "pattern": "^[a-f0-9]{64}$"}, {"type": "null"}]},
                   "intervalMinutes": {"type": ["integer", "null"], "minimum": 1, "maximum": 10080}
                 },
@@ -677,7 +677,7 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "job": {"enum": ["catalogue", "price-stock", "images", "orders", "reference-data"]},
+                  "job": {"enum": ["catalogue", "price-stock", "images", "orders", "reference-data", "translations"]},
                   "expectedVersion": {"anyOf": [{"type": "string", "pattern": "^[a-f0-9]{64}$"}, {"type": "null"}]},
                   "requestKey": {"type": "string", "pattern": "^[a-f0-9]{32}$"}
                 },
@@ -1737,6 +1737,32 @@
         }
       }
     },
+    "/setup/drafts/{revision}/translation-preview": {
+      "get": {
+        "summary": "Read one product translation page for a configured Shopware language",
+        "parameters": [
+          {"name": "revision", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"}},
+          {"name": "shopwareLanguageId", "in": "query", "required": true, "schema": {"type": "string", "pattern": "^[a-f0-9]{32}$"}},
+          {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000, "default": 1}},
+          {"name": "catalogueReadKey", "in": "query", "schema": {"type": "string", "pattern": "^[a-f0-9]{32}$"}},
+          {"name": "catalogueReadFingerprint", "in": "query", "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"}},
+          {"name": "readAhead", "in": "query", "schema": {"type": "string", "enum": ["0", "1"], "default": "1"}}
+        ],
+        "responses": {
+          "200": {"description": "Native translation rows and their resolved target products", "content": {"application/json": {"schema": {"type": "object",
+            "required": ["catalogueId", "shopwareLanguageId", "page", "nextPage", "entries"],
+            "properties": {
+              "catalogueId": {"type": "string"}, "shopwareLanguageId": {"type": "string"}, "page": {"type": "integer"},
+              "nextPage": {"type": ["integer", "null"]}, "productMappingSetId": {"type": "string"},
+              "catalogueRead": {"oneOf": [{"$ref": "#/components/schemas/CatalogueRead"}, {"type": "null"}]},
+              "entries": {"type": "array", "items": {"$ref": "#/components/schemas/ProductTranslationEntry"}}
+            }
+          }}}},
+          "403": {"description": "Administrator required"}, "404": {"description": "Draft not found"},
+          "422": {"description": "Invalid catalogue, language or page fingerprint"}, "502": {"description": "PlentyONE catalogue unavailable"}
+        }
+      }
+    },
     "/setup/drafts/{revision}/catalogue-checkpoint": {
       "get": {
         "operationId": "getCatalogueCheckpoint",
@@ -2055,12 +2081,27 @@
       }
     },
     "schemas": {
+      "ProductTranslationEntry": {
+        "type": "object", "required": ["variationId", "productNumber", "productId", "fields", "issues", "skipped"],
+        "properties": {
+          "variationId": {"type": ["integer", "null"]}, "productNumber": {"type": "string"},
+          "productId": {"type": ["string", "null"]}, "skipped": {"type": "boolean"},
+          "issues": {"type": "array", "items": {"type": "string"}},
+          "fields": {"oneOf": [{"type": "array", "maxItems": 0}, {"type": "object", "additionalProperties": false, "properties": {
+            "name": {"type": "string"}, "description": {"type": "string"}, "metaTitle": {"type": "string"},
+            "metaDescription": {"type": "string"}, "keywords": {"type": "string"}, "packUnit": {"type": "string"},
+            "packUnitPlural": {"type": "string"}, "customSearchKeywords": {"type": "array", "items": {"type": "string"}},
+            "customFields": {"type": "object"}
+          }}]}
+        }
+      },
       "CatalogueSetupRecipe": {
         "type": "object",
         "properties": {
           "name": {"type": "string", "minLength": 1, "maxLength": 120},
           "language": {"type": "string", "pattern": "^[a-z]{2}$", "default": "de"},
           "warehouseId": {"type": "integer", "minimum": 0, "maximum": 2147483647, "default": 0},
+          "shopwareLanguageId": {"type": "string", "pattern": "^[a-f0-9]{32}$", "description": "Create a dedicated product translation catalogue for this additional Shopware language."},
           "itemIds": {"type": "array", "maxItems": 5000, "items": {"type": "integer", "minimum": 1}},
           "marketIds": {"type": "array", "maxItems": 100, "items": {"type": "number", "minimum": 0, "maximum": 1000000000}},
           "mappings": {"$ref": "#/components/schemas/CatalogueSetupMappings"}
@@ -2089,6 +2130,7 @@
         "type": "object", "required": ["templateId", "connectionKey", "name", "draftRevision", "targetName", "reviewId", "mappings", "filters", "missingRequired", "usesContextualPrices"],
         "properties": {
           "templateId": {"type": "string"}, "connectionKey": {"type": "string"}, "name": {"type": "string"},
+          "shopwareLanguageId": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
           "draftRevision": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "targetName": {"type": "string"},
           "reviewId": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "usesContextualPrices": {"type": "boolean"},
           "mappings": {"$ref": "#/components/schemas/CatalogueSetupMappings"},
@@ -2182,7 +2224,7 @@
             "items": {
               "type": "object",
               "properties": {
-                "kind": {"enum": ["salesChannel", "payment", "shipping", "tax", "mediaFolder", "customerGroup", "currency", "rule", "product", "manufacturer", "deliveryTime", "unit", "category", "cmsPage", "propertyOption", "propertyGroup", "tag"]},
+                "kind": {"enum": ["salesChannel", "payment", "shipping", "tax", "mediaFolder", "customerGroup", "currency", "rule", "product", "manufacturer", "deliveryTime", "unit", "category", "cmsPage", "propertyOption", "propertyGroup", "tag", "language"]},
                 "id": {"type": "string", "pattern": "^[a-f0-9]{32}$"}
               },
               "required": ["kind", "id"]
@@ -2242,7 +2284,7 @@
                 "type": "object",
                 "properties": {
                   "id": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
-                  "job": {"enum": ["catalogue", "price-stock", "images", "orders", "reference-data", "catalogue-retry"]},
+                  "job": {"enum": ["catalogue", "price-stock", "images", "orders", "reference-data", "translations", "catalogue-retry"]},
                   "trigger": {"enum": ["manual", "schedule", "queue"]},
                   "revision": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
                   "startedAt": {"type": "integer", "minimum": 1},
@@ -2257,7 +2299,7 @@
             "items": {
               "type": "object",
               "properties": {
-                "job": {"enum": ["catalogue", "price-stock", "images", "orders", "reference-data"]},
+                "job": {"enum": ["catalogue", "price-stock", "images", "orders", "reference-data", "translations"]},
                 "available": {"type": "boolean"},
                 "version": {"anyOf": [{"type": "string", "pattern": "^[a-f0-9]{64}$"}, {"type": "null"}]},
                 "intervalMinutes": {"type": ["integer", "null"], "minimum": 1, "maximum": 10080},
@@ -2279,7 +2321,7 @@
         "type": "object",
         "properties": {
           "id": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
-          "job": {"enum": ["catalogue", "price-stock", "images", "orders", "reference-data", "catalogue-retry"]},
+          "job": {"enum": ["catalogue", "price-stock", "images", "orders", "reference-data", "translations", "catalogue-retry"]},
           "trigger": {"enum": ["manual", "schedule", "queue"]},
           "revision": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
           "startedAt": {"type": "integer", "minimum": 1}
@@ -2290,7 +2332,7 @@
         "type": "object",
         "properties": {
           "id": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
-          "job": {"enum": ["catalogue", "price-stock", "images", "orders", "reference-data", "catalogue-retry"]},
+          "job": {"enum": ["catalogue", "price-stock", "images", "orders", "reference-data", "translations", "catalogue-retry"]},
           "trigger": {"enum": ["manual", "schedule", "queue"]},
           "revision": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
           "startedAt": {"anyOf": [{"type": "integer", "minimum": 1}, {"type": "null"}]},
@@ -2409,7 +2451,7 @@
           "runKey": { "type": "string", "pattern": "^[a-f0-9]{32}$" },
           "automationId": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
           "retryId": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-          "job": { "enum": ["catalogue", "price-stock", "images", "orders", "reference-data"], "default": "catalogue" },
+          "job": { "enum": ["catalogue", "price-stock", "images", "orders", "reference-data", "translations"], "default": "catalogue" },
           "startedAt": { "type": "integer", "minimum": 1, "description": "Unix timestamp in seconds" },
           "finishedAt": { "type": "integer", "minimum": 1, "description": "Unix timestamp in seconds" },
           "interruption": { "type": ["string", "null"], "pattern": "^[a-zA-Z0-9_:.]{1,140}$" },
@@ -2435,6 +2477,13 @@
               },
               "required": ["orderId", "code"]
             }
+          },
+          "translationFailures": {
+            "type": "array", "maxItems": 25,
+            "items": {"type": "object", "required": ["shopwareLanguageId", "variationId", "code"], "properties": {
+              "shopwareLanguageId": {"type": "string", "pattern": "^[a-f0-9]{32}$"}, "variationId": {"type": ["integer", "null"]},
+              "code": {"type": "string", "pattern": "^[a-zA-Z0-9_:.]{1,140}$"}
+            }}
           },
           "referenceFailures": {
             "description": "First blocked records in a reference data run. Compare with counts.failed for the total.",
@@ -2707,6 +2756,12 @@
           },
           "orderDocumentExports": {"type": "array", "maxItems": 4, "uniqueItems": true,
             "items": {"$ref": "#/components/schemas/OrderDocumentType"}, "description": "Copy these existing PlentyONE PDF types to Shopware."},
+          "translationCatalogues": {"type": "array", "maxItems": 25, "items": {
+            "type": "object", "additionalProperties": false, "required": ["shopwareLanguageId", "catalogueId"], "properties": {
+              "shopwareLanguageId": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+              "catalogueId": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"}
+            }
+          }},
           "variantAttributeGroups": {
             "type": "array",
             "maxItems": 100,

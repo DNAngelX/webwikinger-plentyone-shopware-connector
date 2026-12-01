@@ -11,21 +11,29 @@ final class CatalogueSetupPlan
 {
     public static function build(SetupDraft $draft, string $templateId, array $input): array
     {
-        if (array_diff(array_keys($input), ['name', 'language', 'warehouseId', 'itemIds', 'marketIds', 'mappings', 'reviewId']) !== []) {
+        if (array_diff(array_keys($input), ['name', 'language', 'warehouseId', 'itemIds', 'marketIds', 'mappings', 'reviewId', 'shopwareLanguageId']) !== []) {
             throw new InvalidArgumentException('catalogue_setup_options_invalid');
         }
         $name = $input['name'] ?? $draft->configuration['label'];
         $language = $input['language'] ?? 'de';
         $warehouse = $input['warehouseId'] ?? 0;
+        $targetLanguage = $input['shopwareLanguageId'] ?? null;
         if (!is_string($name) || preg_match('/\A[^\x00-\x1F]{1,120}\z/u', trim($name)) !== 1
             || !is_string($language) || preg_match('/\A[a-z]{2}\z/', $language) !== 1
-            || !is_int($warehouse) || $warehouse < 0 || $warehouse > 2147483647) {
+            || !is_int($warehouse) || $warehouse < 0 || $warehouse > 2147483647
+            || ($targetLanguage !== null && !ProductTranslationPlan::languageId($targetLanguage))) {
             throw new InvalidArgumentException('catalogue_setup_options_invalid');
         }
-        $mappings = self::defaults($language, $warehouse);
+        $translations = $targetLanguage !== null;
+        $mappings = self::defaults($language, $warehouse, $translations);
         $allowed = [];
         foreach (ProductTemplate::groups() as $group) {
             $allowed += $group['fields'];
+        }
+        if ($translations) {
+            $allowed = array_intersect_key($allowed, ProductTranslationPlan::TEXT_FIELDS + array_fill_keys([
+                'variationId', 'parentVariationId', 'productNumber', 'customSearchKeywords', 'translationCustomFields',
+            ], true));
         }
         $overrides = $input['mappings'] ?? [];
         if (!is_array($overrides) || count($overrides) > count($allowed)) {
@@ -50,30 +58,43 @@ final class CatalogueSetupPlan
             }
         }
         $missing = [];
-        if (empty($draft->configuration['priceContexts'])) {
+        if (!$translations && empty($draft->configuration['priceContexts'])) {
             $missing = array_values(array_diff(['priceGross', 'priceNet'], array_keys($mappings)));
         }
         $definition = ['templateId' => $templateId, 'connectionKey' => $draft->connectionKey, 'name' => trim($name),
             'filters' => $filters, 'mappings' => $mappings];
+        if ($translations) {
+            $definition['shopwareLanguageId'] = $targetLanguage;
+        }
         $identity = self::fingerprint($definition);
         preg_match('/\A.{1,104}/us', trim($name), $prefix);
         $report = $definition + ['draftRevision' => $draft->revision, 'targetName' => $prefix[0] . ' · ' . substr($identity, 0, 12),
-            'missingRequired' => $missing, 'usesContextualPrices' => !empty($draft->configuration['priceContexts'])];
+            'missingRequired' => $missing, 'usesContextualPrices' => !$translations && !empty($draft->configuration['priceContexts'])];
 
         return $report + ['reviewId' => self::fingerprint($report)];
     }
 
-    private static function defaults(string $language, int $warehouse): array
+    private static function defaults(string $language, int $warehouse, bool $translations): array
     {
         $mappings = [];
-        foreach (['variationId' => 'id', 'parentVariationId' => 'mainVariationId', 'productNumber' => 'number',
-            'active' => 'isActive', 'plentyTaxId' => 'vatId'] as $field => $key) {
+        $variation = ['variationId' => 'id', 'parentVariationId' => 'mainVariationId', 'productNumber' => 'number'];
+        if (!$translations) {
+            $variation += ['active' => 'isActive', 'plentyTaxId' => 'vatId'];
+        }
+        foreach ($variation as $field => $key) {
             $mappings[$field] = [self::source(['fieldId' => 'variation-' . $key, 'type' => 'variation', 'key' => $key])];
         }
-        foreach (['name' => 'name1', 'description' => 'description'] as $field => $key) {
+        $text = ['name' => 'name1', 'description' => 'description'];
+        if ($translations) {
+            $text += ['metaTitle' => 'name1', 'metaDescription' => 'metaDescription', 'keywords' => 'metaKeywords',
+                'customSearchKeywords' => 'metaKeywords'];
+        }
+        foreach ($text as $field => $key) {
             $mappings[$field] = [self::source(['fieldId' => 'itemText-' . $key, 'type' => 'text', 'key' => $key, 'lang' => $language])];
         }
-        $mappings['stock'] = [self::source(['fieldId' => 'stock-' . $warehouse, 'type' => 'stock', 'id' => $warehouse])];
+        if (!$translations) {
+            $mappings['stock'] = [self::source(['fieldId' => 'stock-' . $warehouse, 'type' => 'stock', 'id' => $warehouse])];
+        }
 
         return $mappings;
     }

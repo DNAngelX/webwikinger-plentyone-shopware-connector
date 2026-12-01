@@ -54,7 +54,7 @@ final class RunReport
         if ($detached > 0) {
             $counts['imagesDetached'] = $detached;
         }
-        if ($job === 'price-stock') {
+        if ($job === 'price-stock' || $job === 'translations') {
             $unchanged = $inputCounts['unchanged'] ?? null;
             if (!is_int($unchanged) || $unchanged < 0 || $unchanged > $counts['confirmed']
                 || $counts['imagesWaiting'] !== 0 || $counts['imagesConfirmed'] !== 0 || $counts['imagesFailed'] !== 0) {
@@ -124,6 +124,15 @@ final class RunReport
                 $report['referenceFailures'] = $failures;
             }
         }
+        if (array_key_exists('translationFailures', $input)) {
+            if ($job !== 'translations') {
+                throw new InvalidArgumentException('run_translation_failures_invalid');
+            }
+            $failures = self::translationFailures($input['translationFailures'], $failed);
+            if ($failures !== []) {
+                $report['translationFailures'] = $failures;
+            }
+        }
         $retryId = $input['retryId'] ?? null;
         if ($retryId !== null) {
             if (!is_string($retryId) || preg_match('/\A[a-f0-9]{64}\z/', $retryId) !== 1) {
@@ -183,5 +192,25 @@ final class RunReport
         }
 
         return array_values($failures);
+    }
+
+    private static function translationFailures($value, int $failedCount): array
+    {
+        if (!is_array($value) || array_values($value) !== $value || count($value) > min($failedCount, self::ORDER_FAILURE_LIMIT)) {
+            throw new InvalidArgumentException('run_translation_failures_invalid');
+        }
+        $failures = [];
+        foreach ($value as $failure) {
+            $language = $failure['shopwareLanguageId'] ?? null;
+            $id = $failure['variationId'] ?? null;
+            $code = $failure['code'] ?? null;
+            if (!is_string($language) || preg_match('/\A[a-f0-9]{32}\z/', $language) !== 1
+                || ($id !== null && (!is_int($id) || $id < 1))
+                || !is_string($code) || preg_match('/\A[a-zA-Z0-9_:.]{1,140}\z/', $code) !== 1) {
+                throw new InvalidArgumentException('run_translation_failures_invalid');
+            }
+            $failures[] = ['shopwareLanguageId' => $language, 'variationId' => $id, 'code' => $code];
+        }
+        return $failures;
     }
 }

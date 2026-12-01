@@ -79,7 +79,7 @@ namespace {
     use WebwikingerShopware\Setup\SetupConfiguration;
 
     foreach (['Jobs/ShipmentOrder', 'Setup/SetupConfiguration', 'Models/SetupDraft', 'Catalogue/ProductDetails', 'Catalogue/ProductTemplate',
-        'Catalogue/CatalogueSetupPlan', 'Catalogue/CatalogueSetup'] as $file) {
+        'Catalogue/ProductTranslationPlan', 'Catalogue/CatalogueSetupPlan', 'Catalogue/CatalogueSetup'] as $file) {
         require __DIR__ . '/../src/' . $file . '.php';
     }
 
@@ -115,6 +115,12 @@ namespace {
     check($plan['filters'], [['key' => 'itemHasIds', 'values' => '5,80'],
         ['key' => 'variationIsVisibleForAtLeastOneMarket', 'values' => '1,14.2']]);
     check($plan['missingRequired'], []);
+    $languageId = str_repeat('b', 32);
+    $translation = CatalogueSetupPlan::build($draft, 'native-template', ['language' => 'en', 'shopwareLanguageId' => $languageId]);
+    check($translation['shopwareLanguageId'], $languageId);
+    check($translation['mappings']['metaTitle'][0]['fieldId'], 'itemText-name1');
+    check(isset($translation['mappings']['stock']), false);
+    check($translation['missingRequired'], []);
     check(CatalogueSetupPlan::build($draft, 'native-template', [])['missingRequired'], ['priceGross', 'priceNet']);
     check(CatalogueSetupPlan::build($draft, 'native-template', array_replace($options, [
         'mappings' => array_reverse($options['mappings'], true), 'itemIds' => [5, 80],
@@ -194,5 +200,11 @@ namespace {
     $lifecycle->locked = false;
     check($setup->apply($request, $draft, $next, $next['reviewId'])['created'], false);
     check(count($native->rows), 2);
+    $native->loseCreation = false;
+    $translated = $setup->apply($request, $draft, $translation, $translation['reviewId']);
+    check($translated['shopwareLanguageId'], $languageId);
+    check($translated['linkedRevision'], SetupConfiguration::revision(SetupConfiguration::normalize($draft->configuration + [
+        'translationCatalogues' => [['shopwareLanguageId' => $languageId, 'catalogueId' => $translated['catalogueId']]],
+    ])));
     echo "Catalogue setup verifies review IDs, shares the native catalogue and recovers after an ambiguous create.\n";
 }

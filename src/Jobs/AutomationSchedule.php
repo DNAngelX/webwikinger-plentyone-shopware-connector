@@ -6,7 +6,7 @@ namespace WebwikingerShopware\Jobs;
 
 final class AutomationSchedule
 {
-    public const JOBS = ['catalogue', 'price-stock', 'images', 'orders', 'reference-data'];
+    public const JOBS = ['catalogue', 'price-stock', 'images', 'orders', 'reference-data', 'translations'];
     private const LEASE_SECONDS = 180;
     private array $data;
 
@@ -27,7 +27,7 @@ final class AutomationSchedule
             $row = $this->row($job);
             $manual = $row['manual'];
             $rows[] = [
-                'job' => $job, 'available' => $available[$job], 'version' => $row['version'],
+                'job' => $job, 'available' => $available[$job] ?? false, 'version' => $row['version'],
                 'intervalMinutes' => $row['intervalMinutes'], 'nextDueAt' => $row['nextDueAt'],
                 'pendingManual' => $manual === null ? null : ['queuedAt' => $manual['queuedAt'], 'currentRelease' => $this->matches($connection, $manual)],
                 'lastAttempt' => $row['lastAttempt'], 'lastConfirmedAt' => $row['lastConfirmedAt'],
@@ -76,7 +76,7 @@ final class AutomationSchedule
         if ($row['version'] !== $input['version']) {
             return 'automation_settings_changed';
         }
-        if ($connection['status'] !== 'active' || !$available[$job]) {
+        if ($connection['status'] !== 'active' || !($available[$job] ?? false)) {
             return 'automation_job_unavailable';
         }
         if ($row['manual'] !== null && $this->matches($connection, $row['manual'])) {
@@ -117,7 +117,7 @@ final class AutomationSchedule
                 $this->data['jobs'][$job] = $row;
                 $manual = null;
             }
-            if ($connection['status'] !== 'active' || !$available[$job] || ($job === 'orders' && !$orderWrites)) {
+            if ($connection['status'] !== 'active' || !($available[$job] ?? false) || ($job === 'orders' && !$orderWrites)) {
                 continue;
             }
             $due = $manual['queuedAt'] ?? $row['nextDueAt'];
