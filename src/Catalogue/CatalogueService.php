@@ -45,11 +45,19 @@ class CatalogueService
         $taxes = array_column($configuration['mappings']['tax'], 'shopwareId', 'plentyId');
         $export = $this->exports->exportById($id);
         $export->setItemsPerPage(25);
-        if ($pageNumber !== null) {
-            $export->setPage($pageNumber);
-        }
         $rows = [];
+        $position = 0;
+        $nextPage = null;
         foreach ($export->getResult() as $page) {
+            // The SDK iterator starts at the first page even when setPage() is supplied.
+            ++$position;
+            if ($pageNumber !== null && $position < $pageNumber) {
+                continue;
+            }
+            if ($pageNumber !== null && $position > $pageNumber) {
+                $nextPage = $position;
+                break;
+            }
             foreach ($page as $row) {
                 if (is_array($row)) {
                     $rows[] = $row;
@@ -58,15 +66,12 @@ class CatalogueService
                     break 2;
                 }
             }
-            if ($pageNumber !== null) {
-                break;
-            }
         }
 
         $result = ['catalogueId' => $id] + ProductPreview::batch($rows, $taxes, $currencyId, $sourceKey);
         if ($pageNumber !== null) {
             $result['page'] = $pageNumber;
-            $result['nextPage'] = $rows === [] ? null : $pageNumber + 1;
+            $result['nextPage'] = $nextPage;
         }
 
         return $result;

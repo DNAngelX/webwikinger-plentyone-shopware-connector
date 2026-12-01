@@ -129,5 +129,7 @@ rejected(fn () => RunReport::normalize($incomplete), 'run_count_inconsistent');
 $empty = $complete;
 $empty['counts'] = array_fill_keys(array_keys($complete['counts']), 0);
 same('no_work', RunReport::normalize($empty)['status'], 'An empty catalogue is visible in the run history');
+$interrupted = $complete + ['interruption' => 'catalogue_page_repeated'];
+same('interrupted', RunReport::normalize($interrupted)['status'], 'Interrupted multi-page runs retain actual counters');
 
 echo "Setup, catalogue and image domain tests passed.\n";

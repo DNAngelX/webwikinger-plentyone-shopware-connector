@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { ShopwareAdmin, shopwareOrigin, shopwareAccessToken } from './shopware.mjs';
 import { collectImagePlans, downloadImage, mediaOrigins } from './plenty-media.mjs';
 
@@ -86,6 +86,9 @@ try {
     if (page !== null) {
         summary.page = page;
         summary.nextPage = preview.nextPage;
+        summary.pageFingerprint = createHash('sha256')
+            .update(JSON.stringify(preview.entries.map(entry => [entry.variationId, entry.productNumber])))
+            .digest('hex');
     }
     let origins;
     let plans;

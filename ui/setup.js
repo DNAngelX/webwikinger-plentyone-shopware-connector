@@ -64,7 +64,7 @@ const catalogueErrors = {
 };
 const runLabels = {
     completed: 'Abgeschlossen', no_work: 'Keine Katalogtreffer',
-    partial: 'Teilweise abgeschlossen', failed: 'Fehlgeschlagen',
+    partial: 'Teilweise abgeschlossen', failed: 'Fehlgeschlagen', interrupted: 'Unterbrochen',
 };
 const runDate = new Intl.DateTimeFormat('de-DE', { dateStyle: 'short', timeStyle: 'short' });
 let page = 1;

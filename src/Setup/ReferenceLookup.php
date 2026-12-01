@@ -5,23 +5,33 @@
 namespace WebwikingerShopware\Setup;
 
 use Plenty\Modules\Account\Contact\Contracts\ContactClassRepositoryContract;
-use Plenty\Modules\Item\SalesPrice\Contracts\SalesPriceRepositoryContract;
 use Plenty\Modules\Order\Referrer\Contracts\OrderReferrerRepositoryContract;
 use Plenty\Modules\Order\Shipping\Contracts\ParcelServicePresetRepositoryContract;
 use Plenty\Modules\Payment\Method\Contracts\PaymentMethodRepositoryContract;
 use Plenty\Modules\System\Contracts\WebstoreRepositoryContract;
+use Plenty\Plugin\Http\Request;
+use RuntimeException;
 
 class ReferenceLookup
 {
-    public function page(string $kind, string $search, int $page): array
+    private CoreAccountApi $api;
+
+    public function __construct(CoreAccountApi $api)
     {
+        $this->api = $api;
+    }
+
+    public function page(Request $request, string $kind, string $search, int $page): array
+    {
+        if ($kind === 'price') {
+            return $this->salesPrices($request, $page);
+        }
         $entries = match ($kind) {
             'payment' => $this->map(pluginApp(PaymentMethodRepositoryContract::class)->all(), $kind),
             'shipping' => $this->map(pluginApp(ParcelServicePresetRepositoryContract::class)->getPresetList(), $kind),
             'referrer' => $this->map(pluginApp(OrderReferrerRepositoryContract::class)->getList(), $kind),
             'client' => $this->map(pluginApp(WebstoreRepositoryContract::class)->loadAll(), $kind),
             'customerGroup' => $this->customerGroups(),
-            'price' => $this->salesPrices($page),
         };
 
         if ($search !== '') {
@@ -33,8 +43,8 @@ class ReferenceLookup
         return [
             'kind' => $kind,
             'page' => $page,
-            'entries' => $kind === 'price' ? $entries : array_slice($entries, ($page - 1) * 50, 50),
-            'hasNextPage' => $kind === 'price' ? count($entries) === 50 : count($entries) > $page * 50,
+            'entries' => array_slice($entries, ($page - 1) * 50, 50),
+            'hasNextPage' => count($entries) > $page * 50,
         ];
     }
 
@@ -70,21 +80,23 @@ class ReferenceLookup
         return $entries;
     }
 
-    private function salesPrices(int $page): array
+    private function salesPrices(Request $request, int $page): array
     {
         $entries = [];
-        $prices = pluginApp(SalesPriceRepositoryContract::class)->all([], 50, $page)->getResult();
-        foreach ($prices as $price) {
-            $id = (string) (is_array($price) ? $price['id'] ?? '' : $price->id);
+        $response = $this->api->salesPrices($request, $page);
+        if (!isset($response['data']['entries']) || !is_array($response['data']['entries'])) {
+            throw new RuntimeException('Sales prices unavailable');
+        }
+        foreach ($response['data']['entries'] as $price) {
+            $id = (string) ($price['id'] ?? '');
             if ($id === '') {
                 continue;
             }
             $label = $id;
-            $names = is_array($price) ? $price['names'] ?? [] : $price->names ?? [];
-            foreach ($names as $name) {
-                $internal = is_array($name) ? $name['nameInternal'] ?? '' : $name->nameInternal ?? '';
-                $external = is_array($name) ? $name['nameExternal'] ?? '' : $name->nameExternal ?? '';
-                $lang = is_array($name) ? $name['lang'] ?? '' : $name->lang ?? '';
+            foreach ($price['names'] ?? [] as $name) {
+                $internal = $name['nameInternal'] ?? '';
+                $external = $name['nameExternal'] ?? '';
+                $lang = $name['lang'] ?? '';
                 $candidate = (string) ($internal ?: $external);
                 if ($candidate !== '') {
                     $label = $candidate;
@@ -96,6 +108,7 @@ class ReferenceLookup
             $entries[] = ['id' => $id, 'label' => $label];
         }
 
-        return $entries;
+        return ['kind' => 'price', 'page' => $page, 'entries' => $entries,
+            'hasNextPage' => ($response['data']['isLastPage'] ?? true) === false];
     }
 }

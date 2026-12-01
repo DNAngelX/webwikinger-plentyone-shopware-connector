@@ -103,7 +103,10 @@ draft.
 `GET /setup/drafts/{revision}/catalogue-preview` reports up to 25 export rows.
 Pass `currencyId` to also receive prepared product payloads. Request a native
 PlentyONE batch with `page`, or use `--page=N` in the relay. The response has
-`nextPage` for a non-empty batch, and `null` at the end of the export.
+`nextPage` when more catalogue rows are available, and `null` once the export
+has reached its end. The current SDK iterator reads preceding batches when
+requesting a later page. Very large catalogue exports still need a separately
+validated throughput and resume strategy.
 
 `node relay/run-plan.mjs <revision>` previews the plan. A deliberate run with
 `--apply` writes this batch and reads each product back to confirm it. Set
@@ -134,3 +137,12 @@ Release or pause the saved configuration in the UI, through REST or over
 MCP. Scheduled invocations can use `--apply --require-active` to check the
 released revision before starting. Pausing blocks new guarded runs. Use the
 current state version when changing an existing connection.
+
+Run `node relay/run-released.mjs --apply` from the external scheduler for a
+connection. It reads the released revision, walks the native catalogue pages,
+applies that configuration and stores one combined report in PlentyONE. Set
+`SHOPWARE_CONNECTOR_CONNECTION_KEY` and the same PlentyONE and Shopware
+credentials as for `run-plan.mjs`. Schedule one worker per connection. On a
+Linux relay, `flock -n` can prevent overlaps when a run takes longer than its
+interval. The PlentyONE account needs the backend plugin set that contains
+the connector.

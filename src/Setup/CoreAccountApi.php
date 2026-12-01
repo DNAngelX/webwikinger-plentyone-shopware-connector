@@ -1,0 +1,66 @@
+<?php
+
+// SPDX-License-Identifier: GPL-3.0-only
+
+namespace WebwikingerShopware\Setup;
+
+use Plenty\Plugin\Application;
+use Plenty\Plugin\Http\Request;
+
+class CoreAccountApi
+{
+    private Application $application;
+
+    public function __construct(Application $application)
+    {
+        $this->application = $application;
+    }
+
+    public function identity(Request $request): array
+    {
+        return $this->get($request, 'user');
+    }
+
+    public function salesPrices(Request $request, int $page): array
+    {
+        return $this->get($request, 'items/sales_prices?itemsPerPage=50&page=' . $page);
+    }
+
+    private function get(Request $request, string $path): array
+    {
+        $authorization = $request->header('Authorization');
+        if (is_array($authorization) && count($authorization) === 1) {
+            $authorization = $authorization[0] ?? null;
+        }
+        $plentyId = $this->application->getPlentyId();
+        if ($plentyId < 1) {
+            return ['error' => 'system_identity_unavailable'];
+        }
+        if (!is_string($authorization)
+            || preg_match('/\ABearer [a-zA-Z0-9._~+\/=\-]{20,8192}\z/i', $authorization) !== 1) {
+            return ['error' => 'bearer_required'];
+        }
+
+        $http = curl_init('https://p' . $plentyId . '.my.plentysystems.com/rest/' . $path);
+        if ($http === false) {
+            return ['error' => 'identity_service_unavailable'];
+        }
+        curl_setopt($http, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($http, CURLOPT_FOLLOWLOCATION, false);
+        curl_setopt($http, CURLOPT_CONNECTTIMEOUT, 3);
+        curl_setopt($http, CURLOPT_TIMEOUT, 5);
+        curl_setopt($http, CURLOPT_HTTPHEADER, ['Accept: application/json', 'Authorization: ' . $authorization]);
+        $body = curl_exec($http);
+        $status = curl_getinfo($http, CURLINFO_HTTP_CODE);
+        curl_close($http);
+        if (!is_string($body) || $status === 0) {
+            return ['error' => 'identity_service_unavailable'];
+        }
+        if ($status !== 200) {
+            return ['error' => 'identity_response_rejected'];
+        }
+        $data = json_decode($body, true);
+
+        return is_array($data) ? ['data' => $data] : ['error' => 'identity_response_rejected'];
+    }
+}

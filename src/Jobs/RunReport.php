@@ -29,7 +29,7 @@ final class RunReport
         $counts = [];
         foreach (self::COUNTS as $key) {
             $count = $inputCounts[$key] ?? null;
-            if (!is_int($count) || $count < 0 || $count > 50000) {
+            if (!is_int($count) || $count < 0 || $count > 2147483647) {
                 throw new InvalidArgumentException('run_count_invalid');
             }
             $counts[$key] = $count;
@@ -39,19 +39,31 @@ final class RunReport
         }
         $failed = $counts['scanned'] - $counts['valid'] + $counts['failed'] + $counts['imagesFailed'];
         $successful = $counts['confirmed'] + $counts['imagesConfirmed'];
+        $interruption = $input['interruption'] ?? null;
+        if ($interruption !== null && (!is_string($interruption)
+            || preg_match('/\A[a-zA-Z0-9_:.]{1,140}\z/', $interruption) !== 1)) {
+            throw new InvalidArgumentException('run_interruption_invalid');
+        }
         $status = 'completed';
-        if ($counts['scanned'] === 0) {
+        if ($interruption !== null) {
+            $status = 'interrupted';
+        } elseif ($counts['scanned'] === 0) {
             $status = 'no_work';
         } elseif ($failed > 0) {
             $status = $successful > 0 ? 'partial' : 'failed';
         }
 
-        return [
+        $report = [
             'runKey' => $key,
             'startedAt' => $startedAt,
             'finishedAt' => $finishedAt,
             'status' => $status,
             'counts' => $counts,
         ];
+        if ($interruption !== null) {
+            $report['interruption'] = $interruption;
+        }
+
+        return $report;
     }
 }

@@ -74,7 +74,7 @@ class SetupController extends Controller
             return $response->json(['error' => 'invalid_query'], 422);
         }
         try {
-            return $response->json($lookup->page($kind, $search, $page));
+            return $response->json($lookup->page($request, $kind, $search, $page));
         } catch (Throwable $exception) {
             return $response->json(['error' => 'reference_data_unavailable'], 502);
         }

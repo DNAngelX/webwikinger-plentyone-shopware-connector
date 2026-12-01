@@ -510,9 +510,10 @@
           "runKey": { "type": "string", "pattern": "^[a-f0-9]{32}$" },
           "startedAt": { "type": "integer", "minimum": 1, "description": "Unix timestamp in seconds" },
           "finishedAt": { "type": "integer", "minimum": 1, "description": "Unix timestamp in seconds" },
+          "interruption": { "type": ["string", "null"], "pattern": "^[a-zA-Z0-9_:.]{1,140}$" },
           "counts": {
             "type": "object",
-            "additionalProperties": { "type": "integer", "minimum": 0, "maximum": 50000 },
+            "additionalProperties": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
             "required": ["scanned", "valid", "confirmed", "failed", "imagesWaiting", "imagesConfirmed", "imagesFailed"]
           }
         },
@@ -527,7 +528,7 @@
               "runId": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
               "revision": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
               "connectionKey": { "type": "string" },
-              "status": { "enum": ["completed", "no_work", "partial", "failed"] }
+              "status": { "enum": ["completed", "no_work", "partial", "failed", "interrupted"] }
             },
             "required": ["runId", "revision", "connectionKey", "status"]
           }
