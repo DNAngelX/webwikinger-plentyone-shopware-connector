@@ -139,7 +139,7 @@ class CatalogueSetup
                     continue;
                 }
                 if (!self::sameSources($field['sources'], $plan['mappings'][$key])) {
-                    if ($field['sources'] !== [] || ($field['value'] ?? null) !== null) {
+                    if ($field['sources'] !== [] || !in_array($field['value'] ?? null, [null, ''], true)) {
                         throw new RuntimeException('catalogue_setup_field_conflict:' . $key);
                     }
                     $existing['mappings'][$groupKey]['fields'][$index]['sources'] = $plan['mappings'][$key];

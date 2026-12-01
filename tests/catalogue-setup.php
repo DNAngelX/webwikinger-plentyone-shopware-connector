@@ -156,7 +156,7 @@ namespace {
             if (!isset($this->contents[$id])) {
                 $fields = [];
                 foreach (ProductTemplate::groups() as $key => $group) {
-                    $fields[$key] = ['fields' => array_map(static fn ($field) => ['key' => $field, 'sources' => [], 'value' => null],
+                    $fields[$key] = ['fields' => array_map(static fn ($field) => ['key' => $field, 'sources' => [], 'value' => ''],
                         array_keys($group['fields']))];
                 }
                 $this->contents[$id] = ['mappings' => $fields, 'filters' => [], 'nativeSettings' => ['keep' => true]];
@@ -183,6 +183,10 @@ namespace {
     check($draft->configuration['catalogueId'], null);
     check($contents->get($first['catalogueId'])['nativeSettings'], ['keep' => true]);
     check($contents->writes, 1);
+
+    $manualTarget = $contents->get('unmapped-native-test');
+    $manualTarget['mappings']['product']['fields'][0]['value'] = 'Manual value';
+    rejects(fn () => CatalogueSetup::content($manualTarget, $plan), 'catalogue_setup_field_conflict:variationId');
 
     $id = $first['catalogueId'];
     $contents->contents[$id]['filters'][0]['values'] = '8';
