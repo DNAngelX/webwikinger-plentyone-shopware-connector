@@ -171,7 +171,7 @@ class CatalogueService
         }
         $native = [];
         if ($ids !== []) {
-            $result = $api->variationsWithBase($request, array_keys($ids));
+            $result = $api->variationsWithBase($request, array_keys($ids))['data'] ?? [];
             if (!is_array($result['entries'] ?? null) || ($result['isLastPage'] ?? false) !== true) {
                 throw new InvalidArgumentException('catalogue_variation_source_unavailable');
             }
