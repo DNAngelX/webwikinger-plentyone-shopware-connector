@@ -25,6 +25,7 @@
         "plentyOrderId": "PlentyONE-Auftrags-ID",
         "queuedAt": "Vorgemerkt am",
         "confirmedAt": "Bestätigt am",
+        "paymentConfirmedAt": "Zahlungsübertragung bestätigt am",
         "pagination": "Übertragungsseiten",
         "previous": "Zurück",
         "next": "Weiter",

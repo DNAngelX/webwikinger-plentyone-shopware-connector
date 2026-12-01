@@ -67,6 +67,7 @@
                                 <th scope="col">{{ $t('webwikinger-plenty.plentyOrderId') }}</th>
                                 <th scope="col">{{ $t('webwikinger-plenty.queuedAt') }}</th>
                                 <th scope="col">{{ $t('webwikinger-plenty.confirmedAt') }}</th>
+                                <th scope="col">{{ $t('webwikinger-plenty.paymentConfirmedAt') }}</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -83,6 +84,7 @@
                                 <td>{{ entry.plentyOrderId || '—' }}</td>
                                 <td>{{ formatTime(entry.queuedAt) }}</td>
                                 <td>{{ formatTime(entry.confirmedAt) }}</td>
+                                <td>{{ formatTime(entry.paymentConfirmedAt) }}</td>
                             </tr>
                         </tbody>
                     </table>

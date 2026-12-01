@@ -154,6 +154,27 @@ function planPayment(order, transaction, assignment, configuration, paymentId, g
     return { reference, shopwareTransactionId: transaction.id, methodId: Number(paymentId), currency: configuration.orderImport.currency, gross };
 }
 
+export function planLateOrderPayment(order, expected, assignment, configuration) {
+    if (order.id !== expected.orderId || !shopwareOrderId.test(order.id ?? '') || order.salesChannelId !== assignment.shopwareSalesChannelId) {
+        throw new Error('queued_order_channel_mismatch');
+    }
+    if (order.transactions?.length !== 1) throw new Error('order_payment_transactions_unsupported');
+    const transaction = primary(order.transactions, order.primaryOrderTransactionId);
+    if (transaction?.id !== expected.transactionId || transaction?.stateMachineState?.technicalName !== 'paid'
+        || !['open', 'in_progress', 'completed'].includes(order.stateMachineState?.technicalName)) {
+        throw new Error('order_payment_source_changed');
+    }
+    const paymentId = mapTarget(configuration.mappings.payment, transaction.paymentMethodId);
+    if (!paymentId) throw new Error('payment_mapping_missing_or_ambiguous');
+    if (!configuration.orderImport || order.currency?.isoCode !== configuration.orderImport.currency || order.currencyFactor !== 1
+        || order.currency?.totalRounding?.decimals !== 2 || !money(order.amountTotal)) {
+        throw new Error('order_currency_or_tax_mode_unsupported');
+    }
+    const gross = cents(order.amountTotal);
+    if (Math.abs(order.amountTotal * 100 - gross) > 0.0001) throw new Error('order_payment_amount_mismatch');
+    return planPayment(order, transaction, assignment, configuration, paymentId, gross);
+}
+
 export async function planOrder(order, assignment, configuration, read) {
     const summary = inspectOrder(order, assignment, configuration);
     if (summary.issues.length) throw new Error(summary.issues[0]);

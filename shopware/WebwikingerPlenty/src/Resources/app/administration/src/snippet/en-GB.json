@@ -25,6 +25,7 @@
         "plentyOrderId": "PlentyONE order ID",
         "queuedAt": "Queued at",
         "confirmedAt": "Confirmed at",
+        "paymentConfirmedAt": "Payment transfer confirmed at",
         "pagination": "Transfer pages",
         "previous": "Previous",
         "next": "Next",

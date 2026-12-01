@@ -252,6 +252,22 @@ export class ShopwareAdmin {
     }
 
     async pendingOrders(salesChannelId, limit = 50, cursor = null) {
+        return this.#pendingOrderTransfer(salesChannelId, limit, cursor, null);
+    }
+
+    async supportsOrderPayments() {
+        const result = await this.#request('/api/_action/webwikinger-plenty/v1/health');
+        return result?.protocol === 1 && result.orderPayments === true;
+    }
+
+    async pendingOrderPayments(salesChannelId, methods, limit = 50, cursor = null) {
+        if (!Array.isArray(methods) || methods.length < 1 || methods.length > 100 || methods.some(id => !shopwareId.test(id ?? ''))) {
+            throw new Error('invalid_payment_queue_query');
+        }
+        return this.#pendingOrderTransfer(salesChannelId, limit, cursor, methods);
+    }
+
+    async #pendingOrderTransfer(salesChannelId, limit, cursor, methods) {
         const cursorPattern = /^[1-9][0-9]{0,18}$/;
         if (!shopwareId.test(salesChannelId ?? '') || !Number.isInteger(limit) || limit < 1 || limit > 100
             || (cursor !== null && (typeof cursor !== 'string' || !cursorPattern.test(cursor)))) {
@@ -260,20 +276,34 @@ export class ShopwareAdmin {
         const path = '/api/_action/webwikinger-plenty/v1/channels/';
         const query = new URLSearchParams({ limit: String(limit) });
         if (cursor !== null) query.set('after', cursor);
-        const result = await this.#request(path + salesChannelId + '/pending-orders?' + query);
+        if (methods) query.set('methods', methods.join(','));
+        const endpoint = methods ? 'pending-payments' : 'pending-orders';
+        const result = await this.#request(path + salesChannelId + '/' + endpoint + '?' + query);
         const nextCursor = result?.nextCursor ?? null;
         if (result?.salesChannelId !== salesChannelId || typeof result.enabled !== 'boolean'
             || !Array.isArray(result.entries)
             || (nextCursor !== null && (typeof nextCursor !== 'string' || !cursorPattern.test(nextCursor)
                 || BigInt(nextCursor) <= BigInt(cursor ?? '0') || result.entries.length !== limit))
-            || result.entries.some(row => !shopwareId.test(row?.orderId ?? ''))) {
+            || result.entries.some(row => !shopwareId.test(row?.orderId ?? '') || (methods
+                && (!shopwareId.test(row.transactionId ?? '') || !/^[1-9][0-9]{0,30}$/.test(row.plentyOrderId ?? ''))))) {
             throw new Error('invalid_order_queue_response');
         }
         return { ...result, nextCursor };
     }
 
+    async confirmTransferredPayment(orderId, transactionId, plentyOrderId) {
+        if (!shopwareId.test(orderId ?? '') || !shopwareId.test(transactionId ?? '')
+            || !Number.isSafeInteger(plentyOrderId) || plentyOrderId < 1) throw new Error('invalid_payment_confirmation');
+        const path = '/api/_action/webwikinger-plenty/v1/orders/' + orderId + '/payments/' + transactionId + '/confirm';
+        const result = await this.#request(path, { method: 'PUT', data: { plentyOrderId: String(plentyOrderId) } });
+        if (result?.orderId !== orderId || result.transactionId !== transactionId
+            || result.plentyOrderId !== String(plentyOrderId) || typeof result.confirmedAt !== 'string') {
+            throw new Error('shopware_payment_confirmation_mismatch');
+        }
+        return result;
+    }
+
     async orderTransferMetadata(id, includeDetails = false) {
-        if (!shopwareId.test(id ?? '')) throw new Error('invalid_shopware_order_id');
         const orderFields = ['id', 'salesChannelId', 'currencyId', 'languageId', 'billingAddressId',
             'primaryOrderTransactionId', 'primaryOrderDeliveryId', 'transactions', 'deliveries', 'lineItems'];
         const lineFields = ['id', 'productId', 'type', 'quantity', 'parentId'];
@@ -291,28 +321,47 @@ export class ShopwareAdmin {
                 state_machine_state: ['id', 'technicalName'],
             },
         } : { associations: {}, orderFields: [], lineFields: [], includes: {} };
+        return this.#orderSource(id, {
+            associations: {
+                lineItems: { limit: 251, sort: [{ field: 'id', order: 'ASC' }] },
+                transactions: { limit: 2, sort: [{ field: 'createdAt', order: 'DESC' }],
+                    ...(includeDetails ? { associations: { stateMachineState: {} } } : {}) },
+                deliveries: { limit: 2, sort: [{ field: 'createdAt', order: 'DESC' }],
+                    ...(includeDetails ? { associations: { shippingOrderAddress: { associations: { country: {} } } } } : {}) },
+                ...details.associations,
+            },
+            includes: {
+                order: [...orderFields, ...details.orderFields],
+                order_line_item: [...lineFields, ...details.lineFields],
+                order_transaction: ['id', 'paymentMethodId', ...(includeDetails ? ['stateMachineState', 'amount'] : [])],
+                order_delivery: ['id', 'shippingMethodId', 'shippingOrderAddressId',
+                    ...(includeDetails ? ['shippingOrderAddress'] : [])],
+                ...details.includes,
+            },
+        });
+    }
+
+    async orderPaymentMetadata(id) {
+        return this.#orderSource(id, {
+            associations: {
+                transactions: { limit: 2, sort: [{ field: 'createdAt', order: 'DESC' }], associations: { stateMachineState: {} } },
+                stateMachineState: {}, currency: {},
+            },
+            includes: {
+                order: ['id', 'salesChannelId', 'primaryOrderTransactionId', 'transactions', 'currency', 'currencyFactor',
+                    'amountTotal', 'stateMachineState'],
+                order_transaction: ['id', 'paymentMethodId', 'stateMachineState', 'amount'],
+                currency: ['id', 'isoCode', 'totalRounding'],
+                state_machine_state: ['id', 'technicalName'],
+            },
+        });
+    }
+
+    async #orderSource(id, criteria) {
+        if (!shopwareId.test(id ?? '')) throw new Error('invalid_shopware_order_id');
         const result = await this.#request('/api/search/order', {
             method: 'POST',
-            data: {
-                limit: 1,
-                filter: [{ type: 'equals', field: 'id', value: id }],
-                associations: {
-                    lineItems: { limit: 251, sort: [{ field: 'id', order: 'ASC' }] },
-                    transactions: { limit: 2, sort: [{ field: 'createdAt', order: 'DESC' }],
-                        ...(includeDetails ? { associations: { stateMachineState: {} } } : {}) },
-                    deliveries: { limit: 2, sort: [{ field: 'createdAt', order: 'DESC' }],
-                        ...(includeDetails ? { associations: { shippingOrderAddress: { associations: { country: {} } } } } : {}) },
-                    ...details.associations,
-                },
-                includes: {
-                    order: [...orderFields, ...details.orderFields],
-                    order_line_item: [...lineFields, ...details.lineFields],
-                    order_transaction: ['id', 'paymentMethodId', ...(includeDetails ? ['stateMachineState', 'amount'] : [])],
-                    order_delivery: ['id', 'shippingMethodId', 'shippingOrderAddressId',
-                        ...(includeDetails ? ['shippingOrderAddress'] : [])],
-                    ...details.includes,
-                },
-            },
+            data: { limit: 1, filter: [{ type: 'equals', field: 'id', value: id }], ...criteria },
         });
         const order = result?.data?.[0];
         if (!order) throw new Error('queued_order_not_found');

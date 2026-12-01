@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-import { restRows } from './order-plan.mjs';
+import { planLateOrderPayment, restRows } from './order-plan.mjs';
 
 const transactionProperty = 1;
 const bookedPayment = 2;
@@ -77,4 +77,42 @@ export async function writeOrderPayment(plan, orderId, scope, journal, request, 
 
 export function verifyOrderPaidAmount(amount, plan) {
     if (!exactAmount(amount?.paidAmount, plan.gross)) throw new Error('order_paid_amount_unverified');
+}
+
+async function readLatePaymentOrder(plan, entry, assignment, configuration, request) {
+    const orderId = Number(entry.plentyOrderId);
+    if (!positiveInt(orderId) || String(orderId) !== entry.plentyOrderId) throw new Error('order_payment_target_unverified');
+    const query = new URLSearchParams();
+    for (const field of ['properties', 'amounts']) query.append('with[]', field);
+    const order = await request('orders/' + orderId + '?' + query).catch(error => {
+        if (error?.message === 'plenty_http_404') throw new Error('order_payment_target_unverified');
+        throw error;
+    });
+    const amount = order?.amounts?.find(row => row.currency === plan.currency && row.isSystemCurrency === true);
+    const hasProperty = (typeId, value) => order?.properties?.filter(row => row.typeId === typeId).length === 1
+        && order.properties.some(row => row.typeId === typeId && row.value === value);
+    if (order?.id !== orderId || order.plentyId !== configuration.plentyClientId || order.typeId !== 1
+        || order.referrerId !== assignment.plentyReferrerId || !hasProperty(7, 'ww-sw-' + entry.orderId)
+        || !hasProperty(3, String(plan.methodId)) || !exactAmount(amount?.grossTotal, plan.gross)) {
+        throw new Error('order_payment_target_unverified');
+    }
+    return { orderId, amount };
+}
+
+export async function syncLateOrderPayment(entry, assignment, configuration, { instance, journal, request, beforeWrite, readSource }) {
+    const sourcePlan = async () => planLateOrderPayment(await readSource(entry.orderId), entry, assignment, configuration);
+    const plan = await sourcePlan();
+    const { orderId } = await readLatePaymentOrder(plan, entry, assignment, configuration, request);
+    if (!journal) return orderId;
+
+    const guard = async () => {
+        await beforeWrite();
+        if (JSON.stringify(await sourcePlan()) !== JSON.stringify(plan)) throw new Error('order_payment_source_changed');
+    };
+    const scope = instance + '/' + configuration.plentyClientId + '/ww-sw-' + entry.orderId;
+    await writeOrderPayment(plan, orderId, scope, journal, request, guard);
+    const { amount } = await readLatePaymentOrder(plan, entry, assignment, configuration, request);
+    verifyOrderPaidAmount(amount, plan);
+    await guard();
+    return orderId;
 }

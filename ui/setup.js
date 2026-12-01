@@ -100,6 +100,8 @@ const orderFailureLabels = {
     order_existing_payment_conflict: 'Am PlentyONE-Auftrag befindet sich bereits eine abweichende Zahlung.',
     order_payment_source_changed: 'Die Shopware-Zahlung oder der Auftrag hat sich während des Imports geändert.',
     order_payment_confirmation_mismatch: 'Zahlungsart, Währung, Status oder Betrag weichen beim Rücklesen aus PlentyONE ab.',
+    order_payment_target_unverified: 'Der bestehende PlentyONE-Auftrag konnte für diese Shopware-Zahlung nicht eindeutig bestätigt werden.',
+    shopware_payment_confirmation_mismatch: 'Shopware meldet einen abweichenden Beleg zur Zahlungsübertragung.',
     order_paid_amount_unverified: 'PlentyONE weist den Auftrag noch nicht mit dem erwarteten bezahlten Betrag aus.',
     order_step_uncertain_payment: 'Ob die Zahlung angelegt wurde, muss anhand des PlentyONE-Zahlungseingangs geprüft werden.',
     order_step_uncertain_payment_reference: 'Der Relay konnte die Speicherung der Zahlungsreferenz noch nicht bestätigen.',

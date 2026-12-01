@@ -42,6 +42,20 @@ try {
     await assert.rejects(admin.queueOrder(order, channel), /shopware_order_queue_mismatch/);
     response = Response.json({ ...report, nextCursor: '' });
     await assert.rejects(admin.orderOverview(channel), /invalid_order_overview_response/);
+
+    const transactionId = 'c'.repeat(32);
+    const method = 'd'.repeat(32);
+    const paymentEntry = { orderId: order, transactionId, plentyOrderId: '501' };
+    response = Response.json({ salesChannelId: channel, enabled: true, entries: [paymentEntry], nextCursor: null });
+    assert.deepEqual((await admin.pendingOrderPayments(channel, [method], 1, cursor)).entries, [paymentEntry]);
+    assert.deepEqual(requests.at(-1), {
+        path: '/api/_action/webwikinger-plenty/v1/channels/' + channel + '/pending-payments',
+        query: new URLSearchParams({ limit: '1', after: cursor, methods: method }), method: 'GET',
+    });
+    response = Response.json({ ...paymentEntry, confirmedAt: '2026-12-01 03:15:00.000' });
+    assert.equal((await admin.confirmTransferredPayment(order, transactionId, 501)).plentyOrderId, '501');
+    assert.equal(requests.at(-1).method, 'PUT');
+    await assert.rejects(() => admin.confirmTransferredPayment(order, transactionId, 502), /shopware_payment_confirmation_mismatch/);
 } finally {
     globalThis.fetch = fetchOriginal;
 }

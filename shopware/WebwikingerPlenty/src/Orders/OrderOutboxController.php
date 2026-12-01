@@ -36,7 +36,28 @@ final class OrderOutboxController
         defaults: ['_acl' => ['order:read']], methods: ['GET'])]
     public function health(): JsonResponse
     {
-        return new JsonResponse(['protocol' => 1, 'orderOutbox' => true]);
+        return new JsonResponse(['protocol' => 1, 'orderOutbox' => true, 'orderPayments' => true]);
+    }
+
+    #[Route(path: '/channels/{salesChannelId}/pending-payments', name: 'api.action.webwikinger_plenty.pending_payments',
+        defaults: ['_acl' => ['order:read']], requirements: ['salesChannelId' => self::ID_PATTERN], methods: ['GET'])]
+    public function pendingPayments(string $salesChannelId, Request $request): JsonResponse
+    {
+        $limit = filter_var($request->query->get('limit', '50'), FILTER_VALIDATE_INT, [
+            'options' => ['min_range' => 1, 'max_range' => 100],
+        ]);
+        $after = filter_var($request->query->get('after', '0'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+        $methodList = $request->query->get('methods', '');
+        $methods = explode(',', $methodList, 101);
+        if ($limit === false || $after === false || count($methods) > 100
+            || preg_match('/\A' . self::ID_PATTERN . '(?:,' . self::ID_PATTERN . ')*\z/', $methodList) !== 1) {
+            return new JsonResponse(['error' => 'invalid_payment_queue_query'], 400);
+        }
+        $enabled = $this->configuration->getBool(OrderPlacedSubscriber::CONFIG_KEY, $salesChannelId);
+
+        return new JsonResponse(['salesChannelId' => $salesChannelId, 'enabled' => $enabled]
+            + ($enabled ? $this->outbox->pendingPayments($salesChannelId, array_unique($methods), $limit, $after)
+                : ['entries' => [], 'nextCursor' => null]));
     }
 
     #[Route(path: '/channels/{salesChannelId}/pending-orders', name: 'api.action.webwikinger_plenty.pending_orders',
@@ -149,5 +170,19 @@ final class OrderOutboxController
         }
 
         return new JsonResponse($reference);
+    }
+
+    #[Route(path: '/orders/{orderId}/payments/{transactionId}/confirm', name: 'api.action.webwikinger_plenty.confirm_payment',
+        defaults: ['_acl' => ['order:update']], requirements: ['orderId' => self::ID_PATTERN, 'transactionId' => self::ID_PATTERN], methods: ['PUT'])]
+    public function confirmPayment(string $orderId, string $transactionId, Request $request): JsonResponse
+    {
+        $body = json_decode($request->getContent(), true);
+        $plentyOrderId = $body['plentyOrderId'] ?? null;
+        if (!is_string($plentyOrderId) || !preg_match('/\A[1-9][0-9]{0,30}\z/', $plentyOrderId)) {
+            return new JsonResponse(['error' => 'invalid_plenty_order_id'], 400);
+        }
+        $receipt = $this->outbox->confirmPayment($orderId, $transactionId, $plentyOrderId);
+
+        return $receipt === null ? new JsonResponse(['error' => 'payment_confirmation_conflict'], 409) : new JsonResponse($receipt);
     }
 }

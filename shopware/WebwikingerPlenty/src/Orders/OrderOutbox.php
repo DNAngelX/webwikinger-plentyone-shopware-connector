@@ -5,8 +5,10 @@ declare(strict_types=1);
 
 namespace Webwikinger\Plenty\Orders;
 
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
+use Shopware\Core\Checkout\Order\Aggregate\OrderTransaction\OrderTransactionStates;
 use Shopware\Core\Defaults;
 use Shopware\Core\Framework\Uuid\Uuid;
 
@@ -45,6 +47,70 @@ final class OrderOutbox
         return ['entries' => $entries, 'nextCursor' => $nextCursor];
     }
 
+    public function pendingPayments(string $salesChannelId, array $methods, int $limit, int $after): array
+    {
+        $live = Uuid::fromHexToBytes(Defaults::LIVE_VERSION);
+        // A single row per order keeps the order cursor stable. The relay checks the full transaction set.
+        $rows = $this->database->fetchAllAssociative(
+            'SELECT queued.sequence_id, queued.order_id, queued.plenty_order_id, payment.id AS transaction_id
+             FROM webwikinger_plenty_order_outbox AS queued
+             INNER JOIN order_transaction AS payment ON payment.order_id = queued.order_id
+                AND payment.order_version_id = ? AND payment.version_id = ?
+             INNER JOIN state_machine_state AS state ON state.id = payment.state_id
+             LEFT JOIN webwikinger_plenty_order_payment_receipt AS receipt ON receipt.transaction_id = payment.id
+             WHERE queued.sales_channel_id = ? AND queued.plenty_order_id IS NOT NULL AND queued.sequence_id > ?
+                AND state.technical_name = ? AND payment.payment_method_id IN (?) AND receipt.transaction_id IS NULL
+                AND NOT EXISTS (SELECT 1 FROM order_transaction AS earlier
+                    WHERE earlier.order_id = payment.order_id AND earlier.order_version_id = payment.order_version_id
+                        AND earlier.version_id = payment.version_id AND earlier.state_id = payment.state_id AND earlier.id < payment.id)
+             ORDER BY queued.sequence_id LIMIT ?',
+            [$live, $live, Uuid::fromHexToBytes($salesChannelId), $after, OrderTransactionStates::STATE_PAID,
+                array_map([Uuid::class, 'fromHexToBytes'], $methods), $limit + 1],
+            [ParameterType::BINARY, ParameterType::BINARY, ParameterType::BINARY, ParameterType::INTEGER, ParameterType::STRING,
+                ArrayParameterType::BINARY, ParameterType::INTEGER]
+        );
+
+        $nextCursor = count($rows) > $limit ? (string) $rows[$limit - 1]['sequence_id'] : null;
+        $entries = array_map(static fn (array $row): array => [
+            'orderId' => Uuid::fromBytesToHex($row['order_id']),
+            'transactionId' => Uuid::fromBytesToHex($row['transaction_id']),
+            'plentyOrderId' => $row['plenty_order_id'],
+        ], array_slice($rows, 0, $limit));
+
+        return ['entries' => $entries, 'nextCursor' => $nextCursor];
+    }
+
+    public function confirmPayment(string $orderId, string $transactionId, string $plentyOrderId): ?array
+    {
+        $order = Uuid::fromHexToBytes($orderId);
+        $transaction = Uuid::fromHexToBytes($transactionId);
+        $live = Uuid::fromHexToBytes(Defaults::LIVE_VERSION);
+        $this->database->executeStatement(
+            'INSERT INTO webwikinger_plenty_order_payment_receipt (transaction_id, order_id, plenty_order_id)
+             SELECT payment.id, queued.order_id, queued.plenty_order_id
+             FROM webwikinger_plenty_order_outbox AS queued
+             INNER JOIN order_transaction AS payment ON payment.order_id = queued.order_id
+                AND payment.order_version_id = ? AND payment.version_id = ?
+             INNER JOIN state_machine_state AS state ON state.id = payment.state_id
+             WHERE queued.order_id = ? AND queued.plenty_order_id = ? AND payment.id = ? AND state.technical_name = ?
+             ON DUPLICATE KEY UPDATE transaction_id = payment.id',
+            [$live, $live, $order, $plentyOrderId, $transaction, OrderTransactionStates::STATE_PAID],
+            [ParameterType::BINARY, ParameterType::BINARY, ParameterType::BINARY, ParameterType::STRING, ParameterType::BINARY, ParameterType::STRING]
+        );
+
+        $row = $this->database->fetchAssociative(
+            'SELECT plenty_order_id, confirmed_at FROM webwikinger_plenty_order_payment_receipt WHERE transaction_id = ? AND order_id = ?',
+            [$transaction, $order],
+            [ParameterType::BINARY, ParameterType::BINARY]
+        );
+        if ($row === false || $row['plenty_order_id'] !== $plentyOrderId) {
+            return null;
+        }
+
+        return ['orderId' => $orderId, 'transactionId' => $transactionId, 'plentyOrderId' => $plentyOrderId,
+            'confirmedAt' => $row['confirmed_at']];
+    }
+
     public function overview(string $salesChannelId, string $status, int $limit, ?int $before): array
     {
         $channel = Uuid::fromHexToBytes($salesChannelId);
@@ -66,7 +132,9 @@ final class OrderOutbox
 
         $rows = $this->database->fetchAllAssociative(
             'SELECT outbox.sequence_id, outbox.order_id, outbox.plenty_order_id,
-                    outbox.queued_at, outbox.confirmed_at, shop_order.order_number
+                    outbox.queued_at, outbox.confirmed_at, shop_order.order_number,
+                    (SELECT MAX(receipt.confirmed_at) FROM webwikinger_plenty_order_payment_receipt AS receipt
+                        WHERE receipt.order_id = outbox.order_id) AS payment_confirmed_at
              FROM webwikinger_plenty_order_outbox AS outbox
              LEFT JOIN `order` AS shop_order ON shop_order.id = outbox.order_id AND shop_order.version_id = ?
              WHERE ' . implode(' AND ', $conditions) . ' ORDER BY outbox.sequence_id DESC LIMIT ?',
@@ -87,6 +155,7 @@ final class OrderOutbox
                 'plentyOrderId' => $row['plenty_order_id'],
                 'queuedAt' => $row['queued_at'],
                 'confirmedAt' => $row['confirmed_at'],
+                'paymentConfirmedAt' => $row['payment_confirmed_at'],
             ], array_slice($rows, 0, $limit)),
             'nextCursor' => count($rows) > $limit ? (string) $rows[$limit - 1]['sequence_id'] : null,
             'counts' => [

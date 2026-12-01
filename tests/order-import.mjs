@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { OrderJournal } from '../relay/order-journal.mjs';
 import { planOrder } from '../relay/order-plan.mjs';
 import { writeOrder } from '../relay/order-write.mjs';
+import { syncLateOrderPayment } from '../relay/order-payment.mjs';
 
 const uuid = digit => digit.repeat(32);
 const assignment = { shopwareSalesChannelId: uuid('a'), plentyReferrerId: 7.25 };
@@ -113,6 +114,7 @@ let remotePayment;
 let remoteReference;
 let paymentLinked = false;
 let lostCreation = false;
+let lostLink = true;
 let acceptedButHidden = true;
 let journal;
 async function request(path, body) {
@@ -151,7 +153,9 @@ async function request(path, body) {
     }
     if (path === 'payment/41/order/21/validation') {
         paymentLinked = true;
-        throw new Error('network_interrupted_after_payment_link');
+        if (lostLink) throw new Error('network_interrupted_after_payment_link');
+        remoteOrder.amounts[0].paidAmount = '23.7400';
+        return { id: 43, paymentId: 41, orderId: 21 };
     }
     throw new Error('unexpected_test_write');
 }
@@ -192,6 +196,22 @@ try {
     assert.equal(await writeOrder(paidPlan, target, journal, request, active), 21);
     assert.equal(writes.length, 7);
 
+    const lateEntry = { orderId: source.id, transactionId: paidTransaction.id, plentyOrderId: '21' };
+    const lateSource = { ...paidSource, stateMachineState: { technicalName: 'in_progress' }, lineItems: undefined };
+    const settle = options => syncLateOrderPayment(lateEntry, assignment, paidConfiguration, {
+        instance: target, journal, request, beforeWrite: active, readSource: async () => lateSource, ...options,
+    });
+    assert.equal(await settle({ journal: null }), 21);
+    assert.equal(await settle(), 21);
+    assert.equal(writes.length, 7);
+    await assert.rejects(() => settle({ readSource: async () => ({ ...lateSource, transactions: source.transactions }) }),
+        /order_payment_source_changed/);
+    const originalProperties = remoteOrder.properties;
+    remoteOrder.properties = originalProperties.filter(property => property.typeId !== 7);
+    await assert.rejects(() => settle(), /order_payment_target_unverified/);
+    assert.equal(writes.length, 7);
+    remoteOrder.properties = originalProperties;
+
     remoteReference = null;
     await assert.rejects(() => writeOrder(paidPlan, target, journal, request, active), /order_existing_payment_conflict/);
     paymentLinked = false;
@@ -201,6 +221,15 @@ try {
     await assert.rejects(() => writeOrder(paidPlan, separateJournalScope, journal, request, active), /network_interrupted_after_payment_create/);
     await assert.rejects(() => writeOrder(paidPlan, separateJournalScope, journal, request, active), /order_step_uncertain_payment/);
     assert.equal(writes.filter(path => path === 'payments').length, 2);
+
+    lostCreation = false;
+    lostLink = false;
+    const newScope = 'https://late-test.example.invalid';
+    const beforeLate = writes.length;
+    assert.equal(await settle({ instance: newScope }), 21);
+    assert.deepEqual(writes.slice(beforeLate), ['payments', 'payments/properties', 'payment/41/order/21/validation']);
+    assert.equal(await settle({ instance: newScope }), 21);
+    assert.equal(writes.length, beforeLate + 3);
 } finally {
     journal?.close();
     await rm(directory, { recursive: true, force: true });

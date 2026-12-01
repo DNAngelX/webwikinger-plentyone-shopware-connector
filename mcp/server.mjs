@@ -366,6 +366,15 @@ if (process.env.SHOPWARE_CONNECTOR_URL) {
         annotations: { readOnlyHint: true },
     }, ({ salesChannelId, ...filters }) => shopwareCall(shop => shop.orderOverview(salesChannelId, filters)));
 
+    server.registerTool("shopware_pending_order_payments", {
+        description: "Read fully paid Shopware transactions pending transfer for existing PlentyONE orders. Requires companion 0.1.9 or later.",
+        inputSchema: {
+            salesChannelId: shopwareId, paymentMethodIds: z.array(shopwareId).min(1).max(100),
+            limit: z.number().int().min(1).max(100).optional(), after: z.string().regex(/^[1-9]\d{0,18}$/).optional(),
+        },
+        annotations: { readOnlyHint: true },
+    }, ({ salesChannelId, paymentMethodIds, limit, after }) => shopwareCall(shop => shop.pendingOrderPayments(salesChannelId, paymentMethodIds, limit, after)));
+
     server.registerTool("shopware_queue_order", {
         description: "Queue an existing Shopware order for transfer in its enabled sales channel. The worker performs the transfer separately.",
         inputSchema: { salesChannelId: shopwareId, orderId: shopwareId },

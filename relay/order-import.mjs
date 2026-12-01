@@ -3,6 +3,7 @@
 import { OrderJournal } from './order-journal.mjs';
 import { planOrder, shopwareOrderId } from './order-plan.mjs';
 import { writeOrder } from './order-write.mjs';
+import { syncLateOrderPayment } from './order-payment.mjs';
 import { plentyAccessToken } from './plenty-session.mjs';
 import { ShopwareAdmin, shopwareOrigin, shopwareAccessToken, assertShopwareInstallation } from './shopware.mjs';
 import { automationGuard } from './automation-guard.mjs';
@@ -110,6 +111,33 @@ try {
             }
             cursor = queue.nextCursor;
         } while (queue.enabled && cursor !== null);
+        const paymentMethods = [...new Set(config.mappings.payment.filter(mapping => mapping.importPaid === true)
+            .map(mapping => mapping.shopwareId))];
+        if (queue.enabled && paymentMethods.length && await shop.supportsOrderPayments()) {
+            const processed = new Set(entries.map(row => row.orderId));
+            const paymentContext = { instance: origin.origin, journal, request, beforeWrite,
+                readSource: id => shop.orderPaymentMetadata(id) };
+            for (let offset = 0; offset < paymentMethods.length; offset += 100) {
+                const methods = paymentMethods.slice(offset, offset + 100);
+                let paymentCursor = null;
+                let payments;
+                do {
+                    payments = await shop.pendingOrderPayments(channel, methods, 25, paymentCursor);
+                    for (const entry of payments.entries) {
+                        if (processed.has(entry.orderId)) continue;
+                        processed.add(entry.orderId);
+                        try {
+                            const plentyOrderId = await syncLateOrderPayment(entry, assignment, config, paymentContext);
+                            if (apply) await shop.confirmTransferredPayment(entry.orderId, entry.transactionId, plentyOrderId);
+                            entries.push({ orderId: entry.orderId, kind: 'payment', status: apply ? 'confirmed' : 'ready', plentyOrderId });
+                        } catch (error) {
+                            entries.push({ orderId: entry.orderId, kind: 'payment', status: 'blocked', issue: safeError(error) });
+                        }
+                    }
+                    paymentCursor = payments.nextCursor;
+                } while (payments.enabled && paymentCursor !== null);
+            }
+        }
         console.log(JSON.stringify({ connectionKey: config.connectionKey, revision, channel,
             applied: apply && (queue.enabled || entries.length > 0), entries }));
         if (entries.some(row => row.status === 'blocked')) process.exitCode = 1;
