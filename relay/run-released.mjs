@@ -143,12 +143,18 @@ try {
     const request = async (path, body) => {
         const headers = { Accept: 'application/json', Authorization: 'Bearer ' + token };
         if (body) headers['Content-Type'] = 'application/json';
-        const response = await fetch(new URL(path, api), {
-            headers, redirect: 'error', signal: AbortSignal.timeout(20000),
-            ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
-        });
-        if (!response.ok) throw new Error('plenty_http_' + response.status);
-        return response.json();
+        for (let attempt = 0; ; ++attempt) {
+            const response = await fetch(new URL(path, api), {
+                headers, redirect: 'error', signal: AbortSignal.timeout(20000),
+                ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
+            });
+            if (response.ok) return response.json();
+            const transient = [502, 503, 504].includes(response.status)
+                || (response.status === 404 && path.includes('/catalogue-checkpoint?'));
+            if (!transient || attempt === 3) throw new Error('plenty_http_' + response.status);
+            await response.body?.cancel();
+            await new Promise(resolve => setTimeout(resolve, 750 * (attempt + 1)));
+        }
     };
 
     const state = await request('connections/' + encodeURIComponent(connectionKey) + '/state');

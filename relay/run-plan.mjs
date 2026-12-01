@@ -113,7 +113,7 @@ try {
     const plentyBase = origin('PLENTY_CONNECTOR_URL');
     const plentyAccess = required('PLENTY_CONNECTOR_TOKEN');
     const rawRequest = (path, body) => plenty(plentyBase, plentyAccess, path, body);
-    const request = targeted || process.env.PLENTY_AUTOMATION_ID
+    const request = targeted || catalogueWindow || process.env.PLENTY_AUTOMATION_ID
         ? (path, body) => retryCatalogueRequest(rawRequest, path, body) : rawRequest;
     const api = 'webwikinger-shopware/v1/';
     let diagnostics = false;
