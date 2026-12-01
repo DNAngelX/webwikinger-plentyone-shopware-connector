@@ -1219,6 +1219,18 @@ conflicts with the draft, ambiguous SKUs, missing target products and product
 number differences. Product and copy targets already assigned to an
 incompatible role are reported before saving the review.
 
+Set `includeEncodedProductIds` to `true` to look for an old numeric Shopware
+product ID when the selected PlentyONE market and account have no SKU record
+for that variation. The Terra download can include this option. Recovery
+requires an exact match to the native PlentyONE item, main variation and
+product number, and exactly one Shopware product whose numeric ID contains
+the variation ID. The Shopware product must have the same number and no
+parent. A matching SKU recorded in a different market or account, an
+inactive SKU in the selected scope, or an existing copy mapping blocks
+recovery. Recovered proposals are marked `encoded_product_id` and use the
+same reviewed draft workflow. For child variants and copies, use the
+SKU-based review.
+
 Set `includeMainCopies` to `true` to inspect legacy main-variation copy pairs
 in the CLI or `legacy_products_preview` MCP tool. The report checks both
 Shopware IDs against the PlentyONE market and account, the `_COPY` suffix and

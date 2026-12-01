@@ -711,6 +711,25 @@ export class ShopwareAdmin {
         return product.productNumber;
     }
 
+    async productsByIds(ids) {
+        const requested = new Set(ids);
+        if (ids.length < 1 || ids.length > 10 || requested.size !== ids.length
+            || ids.some(id => !shopwareId.test(id ?? ''))) throw new Error('invalid_shopware_product_ids');
+        const result = await this.#request('/api/search/product', { method: 'POST', data: {
+            limit: ids.length, filter: [{ type: 'equalsAny', field: 'id', value: ids }],
+            includes: { product: ['id', 'productNumber', 'parentId'] },
+        } });
+        if (!Array.isArray(result?.data)) throw new Error('unexpected_shopware_products');
+        return result.data.map(row => {
+            const fields = row?.attributes ?? row;
+            if (!requested.delete(row?.id) || typeof fields?.productNumber !== 'string'
+                || (fields.parentId !== null && !shopwareId.test(fields.parentId ?? ''))) {
+                throw new Error('unexpected_shopware_products');
+            }
+            return { id: row.id, productNumber: fields.productNumber, parentId: fields.parentId };
+        });
+    }
+
     async productVariantById(id) {
         if (!shopwareId.test(id ?? '')) throw new Error('invalid_shopware_product_id');
         const result = await this.#request('/api/product/' + id, { allowNotFound: true });

@@ -19,11 +19,12 @@ const productNumberValid = value => typeof value === 'string' && value === value
 
 function readPlan(input, allowEmpty = false) {
     const { legacyMarketId, legacyAccountId, items, includeVariantOptions = false, includeProductReferences = false,
-        includeMainCopies = false } = input ?? {};
+        includeMainCopies = false, includeEncodedProductIds = false } = input ?? {};
     if (typeof legacyMarketId !== 'number' || !Number.isFinite(legacyMarketId) || legacyMarketId <= 0
         || !Number.isSafeInteger(legacyAccountId) || legacyAccountId < 0
         || !Array.isArray(items) || (!allowEmpty && items.length < 1) || items.length > 100
-        || typeof includeVariantOptions !== 'boolean' || typeof includeProductReferences !== 'boolean' || typeof includeMainCopies !== 'boolean') {
+        || typeof includeVariantOptions !== 'boolean' || typeof includeProductReferences !== 'boolean'
+        || typeof includeMainCopies !== 'boolean' || typeof includeEncodedProductIds !== 'boolean') {
         throw new Error('invalid_legacy_selection');
     }
     const variations = new Set();
@@ -36,7 +37,8 @@ function readPlan(input, allowEmpty = false) {
         variations.add(variationId);
     }
     return { legacyMarketId, legacyAccountId, items, ...(includeVariantOptions ? { includeVariantOptions } : {}),
-        ...(includeProductReferences ? { includeProductReferences } : {}), ...(includeMainCopies ? { includeMainCopies } : {}) };
+        ...(includeProductReferences ? { includeProductReferences } : {}), ...(includeMainCopies ? { includeMainCopies } : {}),
+        ...(includeEncodedProductIds ? { includeEncodedProductIds } : {}) };
 }
 
 export async function catalogueLegacyProductCandidates(revision, page, request) {
@@ -69,23 +71,27 @@ function list(data) {
 
 async function legacySkuLinks(itemId, variationId, plan, plentyRead) {
     const rows = list(await plentyRead('items/' + itemId + '/variations/' + variationId + '/variation_skus'));
-    return rows.filter(row => Number(row.variationId) === variationId
-        && !row.deletedAt && String(row.status ?? '').toUpperCase() !== 'INACTIVE'
+    const scoped = rows.filter(row => Number(row.variationId) === variationId
         && row.marketId != null && Number(row.marketId) === plan.legacyMarketId
-        && row.accountId != null && Number(row.accountId) === plan.legacyAccountId
+        && row.accountId != null && Number(row.accountId) === plan.legacyAccountId);
+    const links = scoped.filter(row => !row.deletedAt && String(row.status ?? '').toUpperCase() !== 'INACTIVE'
         && shopwareId.test(row.sku ?? ''));
+    return { rows, scoped, links };
 }
 
 function distinctSkuIds(links) {
     return [...new Set(links.map(row => row.sku))];
 }
 
-async function check(item, links, assignments, reserved, shopware, lookup, lookupCopy) {
+async function check(item, skuRecords, assignments, reserved, shopware, lookup, lookupCopy, encodedTarget) {
     const { variationId, productNumber } = item;
+    const { links } = skuRecords;
     const candidates = distinctSkuIds(links);
-    if (candidates.length === 0) return { variationId, status: 'no_legacy_sku' };
     if (candidates.length > 1) return { variationId, status: 'legacy_sku_ambiguous' };
-    const [target] = candidates;
+    const recovered = candidates.length === 0 && encodedTarget ? await encodedTarget(item, skuRecords) : null;
+    if (recovered?.status) return recovered;
+    const target = candidates[0] ?? recovered?.shopwareId;
+    if (!target) return { variationId, status: 'no_legacy_sku' };
     if (links.some(link => shopwareId.test(link.parentSku ?? ''))) {
         return { variationId, shopwareId: target, status: 'legacy_main_copy_requires_review' };
     }
@@ -101,10 +107,39 @@ async function check(item, links, assignments, reserved, shopware, lookup, looku
         || (reserved.has(target) && reserved.get(target) !== variationId) || (lookupCopy && await lookupCopy('shopwareId', target))) {
         return { variationId, shopwareId: target, status: 'draft_override_conflict' };
     }
-    const actual = await shopware.productNumberById(target);
+    const actual = recovered ? recovered.productNumber : await shopware.productNumberById(target);
     if (actual === null) return { variationId, shopwareId: target, status: 'target_missing' };
     if (actual !== productNumber) return { variationId, shopwareId: target, status: 'target_number_mismatch' };
-    return { variationId, shopwareId: target, status: assignments.has(variationId) ? 'already_assigned' : 'matched' };
+    return { variationId, shopwareId: target, status: assignments.has(variationId) ? 'already_assigned' : 'matched',
+        ...(recovered ? { evidence: 'encoded_product_id' } : {}) };
+}
+
+async function recoverEncodedTarget(item, skuRecords, plentyRead, shopware, lookupCopy) {
+    const { itemId, variationId, productNumber } = item;
+    const status = code => ({ variationId, status: code });
+    if (skuRecords.scoped.length) return status('encoded_product_scoped_sku_exists');
+
+    const source = list(await plentyRead('pim/variations?itemsPerPage=1&with=base&ids=' + variationId));
+    const base = source[0]?.base;
+    if (source.length !== 1 || source[0].id !== variationId || base?.itemId !== itemId || base.number !== productNumber) {
+        return status('encoded_product_source_unverified');
+    }
+    if (base.isMain !== true || base.mainVariationId !== null || productNumber.endsWith('_COPY')
+        || (lookupCopy && await lookupCopy('variationId', variationId))) {
+        return status('encoded_product_requires_variant_review');
+    }
+
+    const suffix = String(variationId).padStart(31, '0');
+    const ids = Array.from({ length: 10 }, (_, prefix) => prefix + suffix);
+    const products = await shopware.productsByIds(ids);
+    if (products.length === 0) return status('encoded_product_missing');
+    if (products.length !== 1) return status('encoded_product_ambiguous');
+    const [product] = products;
+    if (skuRecords.rows.some(row => row.sku === product.id || row.parentSku === product.id)) {
+        return status('encoded_product_sku_scope_conflict');
+    }
+    if (product.parentId !== null) return status('encoded_product_requires_variant_review');
+    return { shopwareId: product.id, productNumber: product.productNumber };
 }
 
 async function checkMainCopy(item, links, assignments, reserved, plentyRead, shopware, lookup, lookupCopy) {
@@ -171,6 +206,8 @@ export async function inspectLegacyProducts(draft, input, origin, plentyRead, sh
         if (!skuLookups.has(key)) skuLookups.set(key, legacySkuLinks(itemId, variationId, plan, plentyRead));
         return skuLookups.get(key);
     };
+    const encodedTarget = plan.includeEncodedProductIds
+        ? (item, records) => recoverEncodedTarget(item, records, plentyRead, shopware, lookupCopy) : null;
     const entries = [];
     const mainCopies = [];
     for (let offset = 0; offset < plan.items.length; offset += 8) {
@@ -178,7 +215,7 @@ export async function inspectLegacyProducts(draft, input, origin, plentyRead, sh
         const errorRow = (item, error) => ({ variationId: item.variationId, status: safeError(error) });
         entries.push(...await Promise.all(items.map(async item => {
             try {
-                return await check(item, await loadLinks(item.itemId, item.variationId), assignments, reserved, shopware, lookup, lookupCopy);
+                return await check(item, await loadLinks(item.itemId, item.variationId), assignments, reserved, shopware, lookup, lookupCopy, encodedTarget);
             } catch (error) {
                 return errorRow(item, error);
             }
@@ -186,7 +223,8 @@ export async function inspectLegacyProducts(draft, input, origin, plentyRead, sh
         if (plan.includeMainCopies) {
             mainCopies.push(...await Promise.all(items.map(async item => {
                 try {
-                    return await checkMainCopy(item, await loadLinks(item.itemId, item.variationId), assignments, reserved, plentyRead, shopware, lookup, lookupCopy);
+                    return await checkMainCopy(item, (await loadLinks(item.itemId, item.variationId)).links,
+                        assignments, reserved, plentyRead, shopware, lookup, lookupCopy);
                 } catch (error) {
                     return errorRow(item, error);
                 }
@@ -213,7 +251,7 @@ export async function inspectLegacyProducts(draft, input, origin, plentyRead, sh
     }
     const variantOptions = plan.includeVariantOptions
         ? await inspectLegacyVariantOptions(plan.items, entries, config, plentyRead, shopware,
-            async (itemId, variationId) => distinctSkuIds(await loadLinks(itemId, variationId)), mainCopies)
+            async (itemId, variationId) => distinctSkuIds((await loadLinks(itemId, variationId)).links), mainCopies)
         : null;
     const productReferences = plan.includeProductReferences
         ? await inspectLegacyProductReferences(plan.items, entries, config, plentyRead, shopware) : null;

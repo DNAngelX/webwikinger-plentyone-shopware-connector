@@ -98,6 +98,46 @@ assert.equal(adoptedMain.exportMainVariationCopies, true);
 assert.deepEqual(adoptedMain.productOverrides.at(-1), { variationId: 25, shopwareId: id(125) });
 assert.throws(() => withReviewedOverrides(draft, brokenCopy, { reviewId: brokenCopy.reviewId, copyVariationIds: [25] }), /selection_unverified/);
 
+const encodedItem = { itemId: 10, variationId: 41, productNumber: 'LEGACY-41' };
+const encodedSelection = { ...selection, items: [encodedItem], includeEncodedProductIds: true };
+const encodedId = prefix => prefix + String(encodedItem.variationId).padStart(31, '0');
+const encodedProduct = { id: encodedId(2), parentId: null, productNumber: encodedItem.productNumber };
+const encodedSource = { id: 41, base: { itemId: 10, number: 'LEGACY-41', isMain: true, mainVariationId: null } };
+async function encodedReport({ rows = [], source = [encodedSource], targets = [encodedProduct], input = encodedSelection } = {}) {
+    return inspectLegacyProducts(draft, input, origin,
+        async path => path.endsWith('/variation_skus') ? rows : source, {
+            productNumberById: async () => input.items[0].productNumber,
+            productsByIds: async ids => {
+                assert.deepEqual(ids, Array.from({ length: 10 }, (_, prefix) => encodedId(prefix)));
+                return targets;
+            },
+        });
+}
+const recovered = await encodedReport();
+assert.deepEqual(recovered.entries, [{ variationId: 41, shopwareId: encodedProduct.id, status: 'matched', evidence: 'encoded_product_id' }]);
+assert.deepEqual(withReviewedOverrides(draft, recovered, { reviewId: recovered.reviewId, variationIds: [41] }).productOverrides.at(-1),
+    { variationId: 41, shopwareId: encodedProduct.id });
+const incomingSku = await encodedReport({ rows: [sku(41, target)] });
+assert.deepEqual(incomingSku.entries, [{ variationId: 41, shopwareId: target, status: 'matched' }]);
+assert.throws(() => withReviewedOverrides(draft, incomingSku, { reviewId: recovered.reviewId, variationIds: [41] }), /review_stale/);
+for (const [options, expected] of [
+    [{ rows: [sku(41, target), sku(41, mapped)] }, 'legacy_sku_ambiguous'],
+    [{ rows: [{ ...sku(41, target), status: 'INACTIVE' }] }, 'encoded_product_scoped_sku_exists'],
+    [{ rows: [{ ...sku(41, target), deletedAt: '2026-01-01' }] }, 'encoded_product_scoped_sku_exists'],
+    [{ rows: [{ ...sku(41, target), parentSku: encodedProduct.id, accountId: 12 }] }, 'encoded_product_sku_scope_conflict'],
+    [{ source: [{ ...encodedSource, base: { ...encodedSource.base, number: 'OTHER' } }] }, 'encoded_product_source_unverified'],
+    [{ source: [{ ...encodedSource, base: { ...encodedSource.base, isMain: false, mainVariationId: 43 } }] }, 'encoded_product_requires_variant_review'],
+    [{ targets: [] }, 'encoded_product_missing'],
+    [{ targets: [encodedProduct, { ...encodedProduct, id: encodedId(3), productNumber: 'OTHER' }] }, 'encoded_product_ambiguous'],
+    [{ targets: [{ ...encodedProduct, parentId: target }] }, 'encoded_product_requires_variant_review'],
+    [{ targets: [{ ...encodedProduct, productNumber: 'OTHER' }] }, 'target_number_mismatch'],
+    [{ input: { ...encodedSelection, includeEncodedProductIds: false } }, 'no_legacy_sku'],
+]) {
+    const report = await encodedReport(options);
+    assert.equal(report.entries[0].status, expected);
+    assert.deepEqual(report.proposedOverrides, []);
+}
+
 const products = [
     { itemId: 10, variationId: 21, productNumber: 'MAIN' },
     { itemId: 10, variationId: 22, productNumber: 'RED' },

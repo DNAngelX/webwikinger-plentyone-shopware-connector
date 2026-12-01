@@ -819,13 +819,14 @@ if (process.env.SHOPWARE_CONNECTOR_URL) {
         includeVariantOptions: z.boolean().optional(),
         includeProductReferences: z.boolean().optional(),
         includeMainCopies: z.boolean().optional(),
+        includeEncodedProductIds: z.boolean().optional(),
     };
     const productSelection = { revision: issueId, selection: z.union([
         z.strictObject({ ...legacyProductSource, ...productReviewFlags }),
         z.strictObject({ ...legacyMarket, ...productReviewFlags, cataloguePage: z.number().int().min(1).max(10000) }),
     ]) };
     server.registerTool("legacy_products_preview", {
-        description: "Verify legacy product links and optionally inspect main-variation copy pairs, variant options and product reference mappings.",
+        description: "Verify legacy product links and optionally inspect encoded product IDs, main-variation copies, variant options and references.",
         inputSchema: productSelection,
         annotations: { readOnlyHint: true },
     }, ({ revision, selection }) => legacyTool(() => reviewLegacyProducts(revision, selection, readLegacy, process.env)));

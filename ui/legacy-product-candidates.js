@@ -113,6 +113,7 @@
         const fields = new FormData(form);
         const options = { legacyMarketId: Number(fields.get('market')), legacyAccountId: Number(fields.get('account')),
             includeMainCopies: fields.has('mainCopies'),
+            ...(fields.has('encodedProductIds') ? { includeEncodedProductIds: true } : {}),
             items: [...selected.values()].map(({ itemId, variationId, productNumber }) => ({ itemId, variationId, productNumber })) };
         if (!Number.isFinite(options.legacyMarketId) || options.legacyMarketId <= 0 || !Number.isSafeInteger(options.legacyAccountId)) {
             status.textContent = 'Prüfe die Markt-ID und Konto-ID des Altconnectors.';
