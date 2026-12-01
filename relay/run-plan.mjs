@@ -180,16 +180,23 @@ try {
     }
     if (targeted) query.set('variationIds', variationIds.join(','));
     if (page !== null) query.set('page', String(page));
-    const preview = await request(api + 'setup/drafts/' + revision + '/catalogue-preview?' + query);
-    if (!priceStock && !imagesOnly && exportCrossSelling && preview.exportCrossSelling !== true) {
-        throw new Error('cross_selling_source_unavailable');
-    }
-    if (!priceStock && !imagesOnly && nativeOptions && preview.variantOptionSource !== 'attributes') {
-        throw new Error('variant_option_source_unavailable');
+    const previewPath = api + 'setup/drafts/' + revision + '/catalogue-preview?' + query;
+    const expectedSources = [
+        ...(!priceStock && !imagesOnly && exportCrossSelling ? [['exportCrossSelling', true, 'cross_selling_source_unavailable']] : []),
+        ...(!priceStock && !imagesOnly && nativeOptions ? [['variantOptionSource', 'attributes', 'variant_option_source_unavailable']] : []),
+        ...(contextual ? [['priceSource', 'contextual', 'contextual_prices_source_unavailable']] : []),
+    ];
+    let preview;
+    for (let attempt = 0; ; attempt++) {
+        preview = await request(previewPath);
+        const missing = expectedSources.find(([field, value]) => preview[field] !== value);
+        if (!missing) break;
+        if (attempt === 2) throw new Error(missing[2]);
+        await new Promise(resolve => setTimeout(resolve, 750 * (attempt + 1)));
     }
     if (contextual) {
         const currencyIds = new Set(priceContexts.map(context => context.shopwareCurrencyId));
-        if (preview.priceSource !== 'contextual' || preview.products.length !== preview.validCount
+        if (preview.products.length !== preview.validCount
             || preview.products.some(product => {
                 const prices = priceStock ? product.prices : product.price;
                 return !Array.isArray(prices) || prices.length !== currencyIds.size
