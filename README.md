@@ -925,6 +925,11 @@ assignment when the draft does not contain it yet. The migration appends
 selected price rules in the saved assistant order after the rules already
 in the draft. Check that order when several channels use the same currency.
 
+The `orderCancellationImport` proposal checks the legacy status limit and both
+cancellation targets against the current PlentyONE order-status list. Review
+and transfer all three values together. The saved draft retains its existing
+job settings and must be released separately to enable the cancellation worker.
+
 An `advancedPriceRule` proposal covers all quantity tiers of one legacy
 Shopware rule. The preview checks the Shopware rule, the PlentyONE sale and
 list-price IDs, and a single currency shared by the verified legacy sales

@@ -42,11 +42,15 @@ const source = {
     catalog_controls: { toggle: true },
     stock_controls: { toggle: true },
     order_controls: { toggle: true },
+    cancellation_status_block: 6.1,
+    cancellation_status_by_customer: '8.1000',
+    cancellation_status_fallback: 8.2,
     item_cross_selling: 'true',
     variation_overwrite: true,
     client_secret: 'fixture-not-to-be-exported',
 };
-const refs = { referrer: ['8.0200'], payment: ['4', '5', '6'], shipping: ['8', '9'], customerGroup: ['7', '8'] };
+const refs = { referrer: ['8.0200'], payment: ['4', '5', '6'], shipping: ['8', '9'], customerGroup: ['7', '8'],
+    orderStatus: ['6.1000', '8.1', '8.20'] };
 const read = async path => {
     if (path === 'wizards/psc-configuration-assistant/data') {
         return { wizardKey: 'psc-configuration-assistant', data: { 'https://legacy.example.invalid': source } };
@@ -75,6 +79,31 @@ const preview = await inspectLegacySettings(draft, 13, target, read, shop);
 assert.ok(!JSON.stringify(preview).includes('fixture-not-to-be-exported'));
 assert.ok(!JSON.stringify(preview).includes('legacy.example.invalid'));
 assert.deepEqual(preview.manualReview, ['catalogue', 'order_import_rules', 'job_schedules', 'advanced_prices', 'non_product_media']);
+const cancellation = preview.records.find(row => row.kind === 'orderCancellationImport');
+assert.equal(cancellation.status, 'matched');
+assert.deepEqual(cancellation.settings, { maxStatusId: 6.1, customerStatusId: 8.1, fallbackStatusId: 8.2 });
+const cancellationSelection = { reviewId: preview.reviewId, ids: [cancellation.id] };
+const withCancellation = withReviewedLegacySettings(draft, preview, cancellationSelection);
+assert.deepEqual(withCancellation.orderCancellationImport, cancellation.settings);
+assert.equal(withCancellation.jobs.orders, false);
+const alreadyAssigned = await inspectLegacySettings({ revision, configuration: withCancellation }, 13, target, read, shop);
+assert.equal(alreadyAssigned.records.find(row => row.kind === 'orderCancellationImport').status, 'already_assigned');
+const manuallyAssigned = structuredClone(withCancellation);
+manuallyAssigned.orderCancellationImport.fallbackStatusId = 8.3;
+const conflict = await inspectLegacySettings({ revision, configuration: manuallyAssigned }, 13, target, read, shop);
+assert.equal(conflict.records.find(row => row.kind === 'orderCancellationImport').status, 'existing_mapping_conflict');
+const oldFallback = source.cancellation_status_fallback;
+try {
+    source.cancellation_status_fallback = 8.7;
+    const missingStatus = await inspectLegacySettings(draft, 13, target, read, shop);
+    assert.equal(missingStatus.records.find(row => row.kind === 'orderCancellationImport').status, 'plenty_reference_missing');
+    assert.throws(() => withReviewedLegacySettings(draft, missingStatus, cancellationSelection), /legacy_settings_review_stale/);
+    delete source.cancellation_status_fallback;
+    const incomplete = await inspectLegacySettings(draft, 13, target, read, shop);
+    assert.equal(incomplete.records.find(row => row.kind === 'orderCancellationImport').status, 'legacy_cancellation_status_invalid');
+} finally {
+    source.cancellation_status_fallback = oldFallback;
+}
 const status = (kind, id) => preview.records.find(row => row.kind === kind && (row.plentyId ?? row.job ?? row.option) === id)?.status;
 const id = (kind, key) => preview.records.find(row => row.kind === kind && (row.plentyId ?? row.job ?? row.option) === key).id;
 assert.equal(status('channel', '8.02'), 'matched');

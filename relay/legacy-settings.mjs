@@ -23,6 +23,8 @@ const mappings = {
 const controls = { products: 'catalog_controls', images: 'images_controls', stocks: 'stock_controls', prices: 'price_controls' };
 const options = { item_cross_selling: 'exportCrossSelling', variation_overwrite: 'activateMainWithActiveVariants',
     variation_copy: 'exportMainVariationCopies' };
+const cancellationFields = { maxStatusId: 'cancellation_status_block', customerStatusId: 'cancellation_status_by_customer',
+    fallbackStatusId: 'cancellation_status_fallback' };
 const mediaKeys = new Map([['product', 'default'], ['file_type_properties', 'productFiles']]);
 const bidirectional = new Set(['payment', 'shipping', 'channel']);
 
@@ -50,7 +52,7 @@ function flag(value) {
     return null;
 }
 
-function originId(value) {
+function positiveDecimalId(value) {
     const text = String(value ?? '');
     const id = Number(text);
     return /^\d{1,12}(?:\.\d{1,6})?$/.test(text) && Number.isFinite(id) && id > 0 ? String(id) : null;
@@ -78,7 +80,7 @@ function legacyRows(source) {
         }
     }
     for (const row of Array.isArray(source.channels) ? source.channels : []) {
-        const plentyId = originId(row?.referrerValue);
+        const plentyId = positiveDecimalId(row?.referrerValue);
         const shopwareId = uuid.test(row?.channelValue ?? '') ? row.channelValue : null;
         const plentyClientId = positiveInt(row?.webstoreValue) ? Number(row.webstoreValue) : null;
         const reason = !shopwareId || !plentyClientId ? 'invalid_legacy_mapping' : !plentyId ? 'legacy_referrer_requires_review' : null;
@@ -102,12 +104,29 @@ async function referenceIds(read, kind) {
         if (result?.kind !== kind || result.page !== page || !Array.isArray(result.entries)
             || typeof result.hasNextPage !== 'boolean') throw new Error('legacy_plenty_reference_unavailable');
         for (const { id } of result.entries) {
-            const canonical = kind === 'referrer' ? originId(id) : integer(id) ? String(Number(id)) : null;
+            const canonical = ['referrer', 'orderStatus'].includes(kind) ? positiveDecimalId(id) : integer(id) ? String(Number(id)) : null;
             if (canonical !== null) ids.add(canonical);
         }
         if (!result.hasNextPage) return ids;
     }
     throw new Error('legacy_plenty_reference_incomplete');
+}
+
+async function cancellationRecord(source, configuration, read) {
+    if (!Object.values(cancellationFields).some(field => Object.hasOwn(source, field))) return null;
+    const ids = Object.fromEntries(Object.entries(cancellationFields).map(([field, legacy]) => [field, positiveDecimalId(source[legacy])]));
+    let status = 'legacy_cancellation_status_invalid';
+    let settings = null;
+    if (Object.values(ids).every(id => id !== null)) {
+        settings = Object.fromEntries(Object.entries(ids).map(([field, id]) => [field, Number(id)]));
+        const nativeIds = await referenceIds(read, 'orderStatus');
+        const existing = configuration.orderCancellationImport;
+        status = Object.values(ids).some(id => !nativeIds.has(id)) ? 'plenty_reference_missing'
+            : !existing ? 'matched' : Object.keys(settings).every(field => settings[field] === existing[field])
+                ? 'already_assigned' : 'existing_mapping_conflict';
+    }
+    const record = { kind: 'orderCancellationImport', settings, status };
+    return { id: fingerprint(record), ...record };
 }
 
 function mergeStatus(current, row) {
@@ -241,10 +260,11 @@ export async function inspectLegacySettings(draft, legacyConnectionId, targetOri
         targetTypes.get(target).add(shopwareId);
         if (!['mediaFolder', 'tax'].includes(kind)) plentyTypes.add(kind === 'channel' ? 'referrer' : kind);
     }
-    const [installationId, missingEntries, plentyEntries] = await Promise.all([
+    const [installationId, missingEntries, plentyEntries, cancellation] = await Promise.all([
         shopware.installationId(),
         Promise.all([...targetTypes].map(async ([kind, ids]) => [kind, new Set(await shopware.missingReferences(kind, [...ids]))])),
         Promise.all([...plentyTypes].map(async kind => [kind, await referenceIds(read, kind)])),
+        cancellationRecord(source, current, read),
     ]);
     const missing = new Map(missingEntries);
     const plentyIds = new Map(plentyEntries);
@@ -269,6 +289,7 @@ export async function inspectLegacySettings(draft, legacyConnectionId, targetOri
     const contexts = await priceContextRecords(source, records, current, shopware);
     const priceRules = await advancedPriceRecords(source, current, contexts, read, shopware);
     records.push(...contexts, ...priceRules);
+    if (cancellation) records.push(cancellation);
     const manualReview = ['catalogue', 'order_import_rules', 'job_schedules'];
     if (priceRules.some(row => !['matched', 'already_assigned'].includes(row.status))) manualReview.push('advanced_prices');
     if (Array.isArray(source.match_media) && source.match_media.some(row => !mediaKeys.has(row?.mediaType))) {
@@ -310,6 +331,7 @@ export function withReviewedLegacySettings(draft, report, review) {
         if (['priceContext', 'advancedPriceRule'].includes(row.kind)) continue;
         if (row.kind === 'job') config.jobs[row.job] = row.enabled;
         else if (row.kind === 'option') config[row.option] = row.enabled;
+        else if (row.kind === 'orderCancellationImport') config.orderCancellationImport = row.settings;
         else if (row.kind === 'channel') config.channelAssignments.push({
             shopwareSalesChannelId: row.shopwareId, plentyReferrerId: Number(row.plentyId),
         });
