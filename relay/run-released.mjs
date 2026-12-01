@@ -196,7 +196,7 @@ try {
             if (await catalogueReadAheadEnabled(request, 'health')) {
                 paging = { nativePagesRead: 0, cachedPages: 0 };
             }
-            if (productsOnly && draft.configuration.incrementalProducts === true) {
+            if (productsOnly && draft.configuration.incrementalProducts === true && draft.configuration.activateMainWithActiveVariants !== true) {
                 ({ startedAt, catalogueSync } = await catalogueCheckpoint(draft, state, request));
                 readFingerprint = catalogueSync.catalogueFingerprint;
             }

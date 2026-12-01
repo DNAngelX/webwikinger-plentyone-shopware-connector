@@ -21,6 +21,7 @@ require __DIR__ . '/../src/Setup/SetupConfiguration.php';
 require __DIR__ . '/../src/Setup/DomainChange.php';
 require __DIR__ . '/../src/Media/ImageWork.php';
 require __DIR__ . '/../src/Catalogue/ProductPreview.php';
+require __DIR__ . '/../src/Catalogue/MainVariationActivation.php';
 require __DIR__ . '/../src/Catalogue/ProductCustomFields.php';
 require __DIR__ . '/../src/Catalogue/ProductSeoPlan.php';
 require __DIR__ . '/../src/Catalogue/ProductTranslationPlan.php';
@@ -82,6 +83,15 @@ same(['manual' => '123/Anleitung.pdf', 'previous' => null], $productFiles['field
 same(['product_file_fields_invalid'], \WebwikingerShopware\Catalogue\ProductDetails::inspect([
     'productFileFields' => '{"manual":"123/Anleitung.pdf"}', 'productCustomFields' => '{"manual":"text"}',
 ], [])['issues'], 'One Shopware field cannot be mapped as both media and a scalar');
+$activation = \WebwikingerShopware\Catalogue\MainVariationActivation::matches([11, 12], [
+    'entries' => [['id' => 11, 'base' => ['isMain' => true]]], 'isLastPage' => true,
+]);
+same([11 => true], $activation, 'Only returned main variations with an active child are selected');
+same(null, \WebwikingerShopware\Catalogue\MainVariationActivation::matches([11, 12], [
+    'entries' => [['id' => 13, 'base' => ['isMain' => true]]], 'isLastPage' => true,
+]), 'An unexpected variant cannot activate a product');
+same(null, \WebwikingerShopware\Catalogue\MainVariationActivation::matches([11, 12], ['entries' => [], 'isLastPage' => false]),
+    'An incomplete main activation lookup cannot turn products off');
 
 $draft = [
     'connectionKey' => 'demo',
@@ -100,6 +110,9 @@ same(SetupConfiguration::revision($normalized),
     SetupConfiguration::revision(SetupConfiguration::normalize(array_reverse($draft, true))),
     'Canonical revision stable across reordered keys');
 same($normalized, SetupConfiguration::normalize($normalized), 'Round trip');
+same($normalized, SetupConfiguration::normalize($draft + ['activateMainWithActiveVariants' => false]), 'False leaves previous draft identity stable');
+same(true, SetupConfiguration::normalize($draft + ['activateMainWithActiveVariants' => true])['activateMainWithActiveVariants'],
+    'Preserve the opt-in main variation activation');
 $shipmentChannel = str_repeat('b', 32);
 $shipmentShopwareOrder = str_repeat('d', 32);
 $shipmentDraft = SetupConfiguration::normalize(array_replace($draft, [

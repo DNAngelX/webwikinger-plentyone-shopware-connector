@@ -20,7 +20,7 @@ final class SetupConfiguration
             'channelAssignments', 'mappings', 'jobs', 'productOverrides', 'productMappingSetId', 'orderImport', 'orderStatusExports', 'orderDocumentExports', 'priceCurrencyId',
             'dynamicProperties', 'exportCrossSelling', 'exportProductVisibility', 'exportCategoryImages', 'exportCategoryOrder', 'exportShipments', 'priceContexts', 'advancedPrices',
             'purchasePriceCurrencyId', 'shopwareCategoryRootId', 'shopwareCategoryCmsPageId', 'variantAttributeGroups', 'incrementalProducts',
-            'translationCatalogues'];
+            'translationCatalogues', 'activateMainWithActiveVariants'];
         self::assertKeys($input, $allowed);
         $transport = $input['transport'] ?? 'direct';
         if (!in_array($transport, ['direct', 'lanRelay'], true)) {
@@ -61,7 +61,7 @@ final class SetupConfiguration
             $configuration['translationCatalogues'] = $translations;
         }
         foreach (['exportCrossSelling', 'exportProductVisibility', 'exportCategoryImages', 'exportCategoryOrder', 'exportShipments',
-            'incrementalProducts'] as $field) {
+            'incrementalProducts', 'activateMainWithActiveVariants'] as $field) {
             $enabled = array_key_exists($field, $input) ? $input[$field] : false;
             if (!is_bool($enabled)) {
                 throw new InvalidArgumentException($field);
@@ -133,6 +133,9 @@ final class SetupConfiguration
         }
         if (($configuration['incrementalProducts'] ?? false) && !$configuration['jobs']['products']) {
             $warnings[] = 'incremental_product_job_required';
+        }
+        if (($configuration['activateMainWithActiveVariants'] ?? false) && !$configuration['jobs']['products']) {
+            $warnings[] = 'main_variation_activation_job_required';
         }
         if (($configuration['exportCategoryImages'] ?? false)
             && (!$configuration['jobs']['referenceData'] || !isset($configuration['shopwareCategoryRootId']))) {

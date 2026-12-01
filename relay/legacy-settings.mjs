@@ -18,6 +18,8 @@ const mappings = {
     customerGroup: ['match_class', 'classId', 'swClassId'],
 };
 const controls = { products: 'catalog_controls', images: 'images_controls', stocks: 'stock_controls', prices: 'price_controls' };
+const options = { item_cross_selling: 'exportCrossSelling', variation_overwrite: 'activateMainWithActiveVariants' };
+const mediaKeys = new Map([['product', 'default'], ['file_type_properties', 'productFiles']]);
 const bidirectional = new Set(['payment', 'shipping', 'channel']);
 
 export function legacySettingsApi(origin, token) {
@@ -78,9 +80,9 @@ function legacyRows(source) {
     const add = row => rows.set(fingerprint(row), row);
     for (const [kind, [field, plentyKey, targetKey]] of Object.entries(mappings)) {
         for (const row of Array.isArray(source[field]) ? source[field] : []) {
-            if (kind === 'mediaFolder' && row?.mediaType !== 'product') continue;
+            if (kind === 'mediaFolder' && !mediaKeys.has(row?.mediaType)) continue;
             const value = row?.[plentyKey];
-            const plentyId = kind === 'mediaFolder' ? 'default' : (integer(value) ? String(Number(value)) : null);
+            const plentyId = kind === 'mediaFolder' ? mediaKeys.get(row.mediaType) : (integer(value) ? String(Number(value)) : null);
             const shopwareId = uuid.test(row?.[targetKey] ?? '') ? row[targetKey] : null;
             let reason = null;
             if (plentyId === null || shopwareId === null || (['payment', 'shipping'].includes(kind) && !positiveInt(plentyId))
@@ -105,8 +107,10 @@ function legacyRows(source) {
         const enabled = flag(source[key]?.toggle);
         if (enabled !== null) add({ kind: 'job', job: kind, enabled });
     }
-    const crossSelling = flag(source.item_cross_selling);
-    if (crossSelling !== null) add({ kind: 'option', option: 'exportCrossSelling', enabled: crossSelling });
+    for (const [sourceKey, option] of Object.entries(options)) {
+        const enabled = flag(source[sourceKey]);
+        if (enabled !== null) add({ kind: 'option', option, enabled });
+    }
     return [...rows].sort(([left], [right]) => left.localeCompare(right));
 }
 
@@ -286,7 +290,7 @@ export async function inspectLegacySettings(draft, legacyConnectionId, targetOri
     records.push(...contexts, ...priceRules);
     const manualReview = ['catalogue', 'order_import_rules', 'job_schedules'];
     if (priceRules.some(row => !['matched', 'already_assigned'].includes(row.status))) manualReview.push('advanced_prices');
-    if (Array.isArray(source.match_media) && source.match_media.some(row => row?.mediaType !== 'product')) {
+    if (Array.isArray(source.match_media) && source.match_media.some(row => !mediaKeys.has(row?.mediaType))) {
         manualReview.push('non_product_media');
     }
     const report = { legacyConnectionId: sourceId, connectionKey: current.connectionKey, baseRevision: draft.revision,

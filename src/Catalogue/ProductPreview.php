@@ -41,6 +41,9 @@ final class ProductPreview
         if ($priceStock === null && $name === '') {
             $issues[] = 'name_required';
         }
+        if ($priceStock === null && ($row['_mainActivationUnavailable'] ?? false)) {
+            $issues[] = 'main_variation_activation_source_unavailable';
+        }
         if ($priceStock === null && ($tax === null || !isset($taxMappings[$tax]) || !self::isShopwareId($taxMappings[$tax]))) {
             $issues[] = 'tax_mapping_required';
         }
@@ -109,6 +112,7 @@ final class ProductPreview
             'productNumber' => $number,
             'issues' => array_merge($issues, $details['issues']),
         ] + ($details['unmapped'] === [] ? [] : ['unmappedDynamicProperties' => $details['unmapped']])
+            + ($priceStock === null && $parent === null && ($row['_activateMainVariation'] ?? false) ? ['mainVariationActivated' => true] : [])
             + (isset($crossSelling['issue']) ? ['crossSellingIssue' => $crossSelling['issue']] : [])
             + (isset($seo['issue']) ? ['seoUrlIssue' => $seo['issue']] : [])
             + ($priceStock === null && isset($row['_visibilityChannels']) ? ['shopwareSalesChannelIds' => $row['_visibilityChannels']] : [])
@@ -145,7 +149,7 @@ final class ProductPreview
             'name' => trim($row['name']),
             'description' => is_string($row['description'] ?? null) ? $row['description'] : null,
             'stock' => (int)($row['stock'] ?? 0),
-            'active' => filter_var($row['active'] ?? false, FILTER_VALIDATE_BOOLEAN),
+            'active' => ($diagnostic['mainVariationActivated'] ?? false) || filter_var($row['active'] ?? false, FILTER_VALIDATE_BOOLEAN),
             'taxId' => $taxMappings[(int)$row['plentyTaxId']],
             'price' => $contextPrices ?? [self::price($row, $currencyId)],
             'parentId' => $diagnostic['parentVariationId'] !== null
@@ -194,7 +198,7 @@ final class ProductPreview
             if ($id !== null && array_key_exists($id, $overrides) && $overrides[$id] === null) {
                 $entry['excluded'] = true;
                 $entry['issues'] = [];
-                unset($entry['unmappedDynamicProperties'], $entry['crossSellingIssue'], $entry['seoUrlIssue'], $entry['shopwareSalesChannelIds'],
+                unset($entry['unmappedDynamicProperties'], $entry['crossSellingIssue'], $entry['seoUrlIssue'], $entry['shopwareSalesChannelIds'], $entry['mainVariationActivated'],
                     $entry['purchasePriceIssue'], $entry['optionProvisioning']);
                 $entries[$index] = $entry;
                 continue;

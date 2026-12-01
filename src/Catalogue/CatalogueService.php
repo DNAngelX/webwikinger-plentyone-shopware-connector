@@ -25,6 +25,7 @@ class CatalogueService
     private VariantOptionSource $variantOptions;
     private AdvancedPriceSource $advancedPrices;
     private ProductVisibilitySource $visibility;
+    private MainVariationActivation $mainActivation;
     private ProductReferenceSource $referenceData;
     private ProductMappingRepository $productMappings;
     private CatalogueReadAhead $readAhead;
@@ -39,6 +40,7 @@ class CatalogueService
         VariantOptionSource $variantOptions,
         AdvancedPriceSource $advancedPrices,
         ProductVisibilitySource $visibility,
+        MainVariationActivation $mainActivation,
         ProductReferenceSource $referenceData,
         ProductMappingRepository $productMappings,
         CatalogueReadAhead $readAhead
@@ -52,6 +54,7 @@ class CatalogueService
         $this->variantOptions = $variantOptions;
         $this->advancedPrices = $advancedPrices;
         $this->visibility = $visibility;
+        $this->mainActivation = $mainActivation;
         $this->referenceData = $referenceData;
         $this->productMappings = $productMappings;
         $this->readAhead = $readAhead;
@@ -94,6 +97,9 @@ class CatalogueService
         $attributeGroups = $configuration['variantAttributeGroups'] ?? [];
         $productVisibility = !$priceStock && !$imagesOnly && ($configuration['exportProductVisibility'] ?? false);
         if (!$priceStock && !$imagesOnly) {
+            if ($configuration['activateMainWithActiveVariants'] ?? false) {
+                $rows = $this->mainActivation->enrich($request, $rows, $overrides);
+            }
             $rows = $this->variantOptions->enrich($request, $rows, $variantMappings, $overrides, null, $attributeGroups);
             $rows = $this->dynamicProperties->enrich($request, $rows, $references['dynamicPropertyRules']);
             if ($productVisibility) {
@@ -192,6 +198,9 @@ class CatalogueService
                 $rows = $this->advancedPrices->enrich($rows, $configuration['advancedPrices'], $overrides, $targets);
             }
             if (!$priceStock && !$imagesOnly) {
+                if ($configuration['activateMainWithActiveVariants'] ?? false) {
+                    $rows = $this->mainActivation->enrich($request, $rows, $overrides, $targets);
+                }
                 $rows = $this->variantOptions->enrich($request, $rows, $variantMappings, $overrides, $targets, $attributeGroups);
                 $rows = $this->dynamicProperties->enrich($request, $rows, $references['dynamicPropertyRules'], $targets);
                 if ($productVisibility) {

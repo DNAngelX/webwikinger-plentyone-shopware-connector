@@ -690,6 +690,13 @@ The option requires the Shopware companion and is off on existing drafts.
 The run history, REST route and `catalogue_checkpoint` MCP tool expose the
 chosen export window.
 
+Under **Sichtbarkeit in Shopware**, enable **Hauptartikel bei mindestens einer
+aktiven Variante aktivieren** (`activateMainWithActiveVariants`) to keep a
+Shopware parent active while at least one of its PlentyONE variants is active.
+Include the main variation in the catalogue. The relay uses a full product
+run with this setting so a status change on a child is also reflected on its
+parent. The legacy settings review can carry over `variation_overwrite`.
+
 ### Export product custom fields
 
 Map `productCustomFields` in the main catalogue to a JSON object with the target
@@ -707,7 +714,8 @@ The relay downloads PDFs and supported product image formats only from
 The optional `productFiles` entry in `mappings.mediaFolder` overrides `default`.
 An explicit `null` clears the field value. Previously uploaded media remain
 available for other references. Reused content shares a media ID within the
-connection and media folder.
+connection and media folder. The legacy settings review can carry over the
+file-property media folder as `productFiles`.
 
 ### Export product translations
 

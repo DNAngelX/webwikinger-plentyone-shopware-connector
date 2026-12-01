@@ -89,6 +89,7 @@ const warningLabels = {
     catalogue_required: 'Für den Produktjob fehlt ein Katalog.',
     product_visibility_job_required: 'Aktiviere für die Sichtbarkeit den Job Produkte.',
     incremental_product_job_required: 'Aktiviere den Job Produkte, um Änderungen automatisch abzugleichen.',
+    main_variation_activation_job_required: 'Aktiviere den Job Produkte, damit der Status der Hauptartikel übertragen wird.',
     channel_assignment_required: 'Es fehlt eine Zuordnung von Verkaufskanal und Herkunft.',
     media_folder_mapping_required: 'Für den Bilderjob fehlt die Zuordnung eines Medienordners.',
     order_import_settings_required: 'Für den Bestellimport fehlen Standort, Lager, Startstatus oder Systemwährung.',
@@ -108,6 +109,7 @@ const catalogueIssueLabels = {
     tax_mapping_required: 'Für diesen Steuersatz fehlt die Shopware-Zuordnung.',
     valid_price_required: 'Brutto- oder Nettopreis fehlt oder ist ungültig.',
     product_visibility_source_unavailable: 'Die Märkte der Variante konnten in PlentyONE nicht vollständig gelesen werden.',
+    main_variation_activation_source_unavailable: 'PlentyONE hat den Status der Untervarianten nicht bestätigt. Wiederhole die Produktprüfung.',
     product_custom_fields_invalid: 'Gib Produktzusatzfelder als JSON-Objekt mit Text, Zahlen, Wahrheitswerten oder Listen dieser Werte an.',
     product_file_fields_invalid: 'Gib Produktdateien als JSON-Objekt mit Shopware-Feldnamen an. Ein Feld darf nur einmal zugeordnet sein.',
     product_file_source_invalid: 'Gib eine HTTPS-URL oder einen gültigen PlentyONE-Dateipfad an.',
@@ -1145,6 +1147,7 @@ function configuration() {
         ...(fields.has('manageAdvancedPrices') ? { advancedPrices: normalizedAdvancedPrices() } : {}),
         ...(fields.has('exportCrossSelling') ? { exportCrossSelling: true } : {}),
         ...(fields.has('exportProductVisibility') ? { exportProductVisibility: true } : {}),
+        ...(fields.has('activateMainWithActiveVariants') ? { activateMainWithActiveVariants: true } : {}),
         ...(fields.has('exportCategoryImages') ? { exportCategoryImages: true } : {}),
         ...(fields.has('exportCategoryOrder') ? { exportCategoryOrder: true } : {}),
         ...(fields.has('incrementalProducts') ? { incrementalProducts: true } : {}),
@@ -1301,6 +1304,7 @@ async function openDraft(revision) {
         showTransportOptions();
         form.elements.namedItem('exportCrossSelling').checked = config.exportCrossSelling === true;
         form.elements.namedItem('exportProductVisibility').checked = config.exportProductVisibility === true;
+        form.elements.namedItem('activateMainWithActiveVariants').checked = config.activateMainWithActiveVariants === true;
         form.elements.namedItem('exportCategoryImages').checked = config.exportCategoryImages === true;
         form.elements.namedItem('exportCategoryOrder').checked = config.exportCategoryOrder === true;
         form.elements.namedItem('incrementalProducts').checked = config.incrementalProducts === true;
@@ -1458,6 +1462,7 @@ async function checkCatalogue(job) {
                 }
             } else if (entry.crossSellingIssue || entry.purchasePriceIssue) {
                 const notices = [];
+                if (entry.mainVariationActivated) notices.push('Der Hauptartikel wird wegen einer aktiven Untervariante aktiviert.');
                 if (entry.crossSellingIssue) {
                     notices.push(crossSellingIssue(entry.crossSellingIssue) ?? 'Produktempfehlungen konnten nicht vorbereitet werden.');
                 }

@@ -31,7 +31,8 @@ const source = {
         { shippingMethodId: 9, swShippingMethodId: uid(10) },
         { shippingMethodId: 10, swShippingMethodId: uid(11) },
     ],
-    match_media: [{ mediaType: 'product', swMediaId: uid(21) }, { mediaType: 'category', swMediaId: uid(22) }],
+    match_media: [{ mediaType: 'product', swMediaId: uid(21) }, { mediaType: 'category', swMediaId: uid(22) },
+        { mediaType: 'file_type_properties', swMediaId: uid(23) }],
     match_class: [{ classId: 7, swClassId: uid(70) }, { classId: 8, swClassId: uid(80) }],
     match_rules: [
         { rule_id: uid(51), rule_quantity: null, sale_price_id: '22' },
@@ -42,6 +43,7 @@ const source = {
     stock_controls: { toggle: true },
     order_controls: { toggle: true },
     item_cross_selling: 'true',
+    variation_overwrite: true,
     client_secret: 'fixture-not-to-be-exported',
 };
 const refs = { referrer: ['8.0200'], payment: ['4', '5', '6'], shipping: ['8', '9'], customerGroup: ['7', '8'] };
@@ -103,6 +105,12 @@ assert.equal(status('shipping', '10'), 'plenty_reference_missing');
 assert.equal(status('customerGroup', '7'), 'existing_mapping_conflict');
 assert.equal(status('customerGroup', '8'), 'shopware_reference_missing');
 assert.equal(status('option', 'exportCrossSelling'), 'matched');
+assert.equal(status('option', 'activateMainWithActiveVariants'), 'matched');
+assert.equal(status('mediaFolder', 'productFiles'), 'matched');
+const activationReview = withReviewedLegacySettings(draft, preview, { reviewId: preview.reviewId,
+    ids: [id('option', 'activateMainWithActiveVariants'), id('mediaFolder', 'productFiles')] });
+assert.equal(activationReview.activateMainWithActiveVariants, true);
+assert.deepEqual(activationReview.mappings.mediaFolder, [{ plentyId: 'productFiles', shopwareId: uid(23) }]);
 assert.equal(status('priceContext', '8.02'), 'matched');
 assert.equal(preview.records.find(row => row.kind === 'priceContext' && row.shopwareId === uid(4)).status,
     'legacy_price_channel_unverified');
