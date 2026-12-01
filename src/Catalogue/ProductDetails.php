@@ -40,6 +40,14 @@ final class ProductDetails
                 'packUnitPlural' => 'Verpackungseinheit Plural / Packaging unit plural',
             ],
         ],
+        'associations' => [
+            'label' => 'Kategorien, Eigenschaften und Tags / Categories, properties and tags',
+            'fields' => [
+                'plentyCategoryIds' => 'PlentyONE-Kategorie-IDs / PlentyONE category IDs',
+                'plentyPropertySelectionIds' => 'PlentyONE-Eigenschaftsauswahl-IDs / PlentyONE property selection IDs',
+                'plentyTagIds' => 'PlentyONE-Tag-IDs / PlentyONE tag IDs',
+            ],
+        ],
     ];
 
     private const TEXT_LENGTHS = ['manufacturerNumber' => 255, 'metaTitle' => 255, 'metaDescription' => 255,
@@ -135,6 +143,11 @@ final class ProductDetails
         }
         if (isset($fields['minPurchase'], $fields['maxPurchase']) && $fields['maxPurchase'] < $fields['minPurchase']) {
             $issues[] = 'product_purchase_range_invalid';
+        }
+        $links = ProductLinks::inspect($row, $references);
+        $issues = array_merge($issues, $links['issues']);
+        if ($links['groups'] !== []) {
+            $fields['catalogueAssociations'] = $links['groups'];
         }
 
         return ['fields' => $fields, 'issues' => $issues];

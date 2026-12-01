@@ -17,6 +17,7 @@ require __DIR__ . '/../src/Setup/DomainChange.php';
 require __DIR__ . '/../src/Media/ImageWork.php';
 require __DIR__ . '/../src/Catalogue/ProductPreview.php';
 require __DIR__ . '/../src/Catalogue/ProductDetails.php';
+require __DIR__ . '/../src/Catalogue/ProductLinks.php';
 require __DIR__ . '/../src/Catalogue/IssueInput.php';
 require __DIR__ . '/../src/Catalogue/RetryInput.php';
 require __DIR__ . '/../src/Jobs/AutomationInput.php';
@@ -168,6 +169,20 @@ same(['product_field_invalid:height', 'product_field_invalid:releaseDate', 'prod
     'Reject malformed physical values and incompatible purchase limits');
 same([], ProductPreview::check($extended, $taxes, ['stocks' => true, 'prices' => false])['issues'],
     'Price and stock runs ignore independently maintained product details');
+$links = ['category' => [1 => '1' . str_repeat('a', 31), 2 => '2' . str_repeat('a', 31)],
+    'propertyOption' => [3 => '3' . str_repeat('a', 31)], 'tag' => [4 => '4' . str_repeat('a', 31)]];
+$extendedLinks = $variant + ['plentyCategoryIds' => '2, 1, 2', 'plentyPropertySelectionIds' => '[3]', 'plentyTagIds' => [4]];
+$linkPayload = ProductPreview::batch([$extendedLinks], $taxes, $currency, '1:demo', [], null, $links)['products'][0];
+same(['category' => array_values($links['category']), 'propertyOption' => array_values($links['propertyOption']),
+    'tag' => array_values($links['tag'])], $linkPayload['catalogueAssociations'], 'Catalogue links resolve native IDs, deduplicate and sort');
+same(['tag' => []], ProductPreview::prepare($variant + ['plentyTagIds' => '[]', 'plentyCategoryIds' => [],
+    'plentyPropertySelectionIds' => ''], $taxes, $currency, '1:demo')['catalogueAssociations'],
+    'Only the explicitly empty group is eligible for removal');
+same(['product_reference_unmapped:category', 'product_field_invalid:plentyTagIds'], ProductPreview::check(
+    $variant + ['plentyCategoryIds' => '1,9', 'plentyTagIds' => '[false]'], $taxes, null, $links)['issues'],
+    'One unmapped or malformed element cannot trim a partially configured association group');
+same([], ProductPreview::check($extendedLinks, $taxes, ['stocks' => true, 'prices' => false])['issues'],
+    'Stock runs do not depend on category, property or tag mappings');
 $child = array_replace($variant, ['variationId' => '91', 'parentVariationId' => '90', 'productNumber' => 'WW-91']);
 same(['variant_options_required'], ProductPreview::check($child, $taxes)['issues'], 'Reject variant without target options');
 $child['optionIds'] = [str_repeat('b', 32)];

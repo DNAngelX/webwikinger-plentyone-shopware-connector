@@ -320,7 +320,7 @@
                     "items": {
                       "type": "object",
                       "properties": {
-                        "kind": {"enum": ["salesChannel", "payment", "shipping", "tax", "mediaFolder", "customerGroup", "currency", "product", "manufacturer", "deliveryTime", "unit"]},
+                        "kind": {"enum": ["salesChannel", "payment", "shipping", "tax", "mediaFolder", "customerGroup", "currency", "product", "manufacturer", "deliveryTime", "unit", "category", "propertyOption", "tag"]},
                         "id": {"type": "string", "pattern": "^[a-f0-9]{32}$"}
                       },
                       "required": ["kind", "id"]
@@ -1051,7 +1051,7 @@
         "operationId": "listReferenceData",
         "summary": "List PlentyONE reference data used during setup",
         "parameters": [
-          { "name": "kind", "in": "path", "required": true, "schema": { "enum": ["client", "referrer", "payment", "shipping", "customerGroup", "price", "manufacturer", "deliveryTime", "unit"] } },
+          { "name": "kind", "in": "path", "required": true, "schema": { "enum": ["client", "referrer", "payment", "shipping", "customerGroup", "price", "manufacturer", "deliveryTime", "unit", "category", "propertyOption", "tag"] } },
           { "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 10000, "default": 1 } },
           { "name": "search", "in": "query", "description": "Filter by ID or label. Sales prices use pagination.", "schema": { "type": "string", "maxLength": 100 } }
         ],
@@ -1479,7 +1479,19 @@
                     "products": {
                       "type": "array",
                       "items": {
-                        "type": "object"
+                        "type": "object",
+                        "properties": {
+                          "catalogueAssociations": {
+                            "type": "object",
+                            "description": "Complete desired connector-owned target lists. An empty list clears an explicitly managed group.",
+                            "properties": {
+                              "category": {"$ref": "#/components/schemas/ShopwareAssociationIds"},
+                              "propertyOption": {"$ref": "#/components/schemas/ShopwareAssociationIds"},
+                              "tag": {"$ref": "#/components/schemas/ShopwareAssociationIds"}
+                            },
+                            "additionalProperties": false
+                          }
+                        }
                       }
                     }
                   }
@@ -1589,7 +1601,7 @@
             "items": {
               "type": "object",
               "properties": {
-                "kind": {"enum": ["salesChannel", "payment", "shipping", "tax", "mediaFolder", "customerGroup", "currency", "product", "manufacturer", "deliveryTime", "unit"]},
+                "kind": {"enum": ["salesChannel", "payment", "shipping", "tax", "mediaFolder", "customerGroup", "currency", "product", "manufacturer", "deliveryTime", "unit", "category", "propertyOption", "tag"]},
                 "id": {"type": "string", "pattern": "^[a-f0-9]{32}$"}
               },
               "required": ["kind", "id"]
@@ -1918,7 +1930,10 @@
               },
               "manufacturer": {"type": "array", "maxItems": 250, "items": {"$ref": "#/components/schemas/ProductReferenceMapping"}},
               "deliveryTime": {"type": "array", "maxItems": 250, "items": {"$ref": "#/components/schemas/ProductReferenceMapping"}},
-              "unit": {"type": "array", "maxItems": 250, "items": {"$ref": "#/components/schemas/ProductReferenceMapping"}}
+              "unit": {"type": "array", "maxItems": 250, "items": {"$ref": "#/components/schemas/ProductReferenceMapping"}},
+              "category": {"type": "array", "maxItems": 250, "items": {"$ref": "#/components/schemas/ProductReferenceMapping"}},
+              "propertyOption": {"type": "array", "maxItems": 250, "items": {"$ref": "#/components/schemas/ProductReferenceMapping"}},
+              "tag": {"type": "array", "maxItems": 250, "items": {"$ref": "#/components/schemas/ProductReferenceMapping"}}
             },
             "additionalProperties": false
           },
@@ -1996,6 +2011,10 @@
           "shopwareSalesChannelId",
           "plentyReferrerId"
         ]
+      },
+      "ShopwareAssociationIds": {
+        "type": "array", "maxItems": 100, "uniqueItems": true,
+        "items": {"type": "string", "pattern": "^[a-f0-9]{32}$"}
       },
       "ProductReferenceMapping": {
         "type": "object",

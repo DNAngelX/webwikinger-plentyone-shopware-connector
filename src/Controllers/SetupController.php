@@ -47,7 +47,7 @@ class SetupController extends Controller
             'operations' => ['setup.preview', 'setup.draft.list', 'setup.draft.get', 'setup.draft.save',
                 'catalogue.template', 'catalogue.preview', 'run.report', 'run.list', 'reference.list',
                 'connection.state', 'connection.change', 'catalogue.issues', 'catalogue.retry', 'automation.schedule',
-                'connection.domain', 'connection.cleanup', 'catalogue.product-details'],
+                'connection.domain', 'connection.cleanup', 'catalogue.product-details', 'catalogue.product-associations'],
         ]);
     }
 
@@ -79,7 +79,8 @@ class SetupController extends Controller
         $page = filter_var($request->get('page', 1), FILTER_VALIDATE_INT);
         $search = $request->get('search', '');
         if ($page === false || $page < 1 || $page > 10000 || !is_string($search) || strlen($search) > 100
-            || (in_array($kind, ['price', 'unit'], true) && $search !== '')) {
+            || (in_array($kind, ['price', 'unit'], true) && $search !== '')
+            || ($kind === 'propertyOption' && $search !== '' && preg_match('/\A[1-9][0-9]{0,9}\z/', $search) !== 1)) {
             return $response->json(['error' => 'invalid_query'], 422);
         }
         try {

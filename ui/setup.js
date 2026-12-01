@@ -38,6 +38,7 @@ const reference = document.getElementById('reference');
 const referenceKind = document.getElementById('reference-kind');
 const referenceSearch = document.getElementById('reference-search');
 const referenceSearchLabel = document.getElementById('reference-search-label');
+const referenceSearchTitle = document.getElementById('reference-search-title');
 const referenceLoad = document.getElementById('reference-load');
 const referencePrev = document.getElementById('reference-prev');
 const referenceNext = document.getElementById('reference-next');
@@ -75,8 +76,10 @@ const productDetailLabels = {
     purchaseUnit: 'Inhalt', referenceUnit: 'Grundeinheit', releaseDate: 'Erscheinungsdatum', isCloseout: 'Abverkauf',
     plentyManufacturerId: 'Hersteller-ID', plentyAvailabilityId: 'Verfügbarkeits-ID', plentyUnitId: 'Maßeinheiten-ID',
     manufacturerId: 'Shopware-Hersteller', deliveryTimeId: 'Shopware-Lieferzeit', unitId: 'Shopware-Maßeinheit', weight: 'Gewicht',
+    plentyCategoryIds: 'Kategorie-IDs', plentyPropertySelectionIds: 'Eigenschaftsauswahl-IDs', plentyTagIds: 'Tag-IDs',
 };
-const productReferenceLabels = { manufacturer: 'Hersteller', deliveryTime: 'Lieferzeit', unit: 'Maßeinheit' };
+const productReferenceLabels = { manufacturer: 'Hersteller', deliveryTime: 'Lieferzeit', unit: 'Maßeinheit',
+    category: 'Kategorie', propertyOption: 'Eigenschaftsauswahl', tag: 'Tag' };
 
 function productDetailIssue(code) {
     if (code === 'product_purchase_range_invalid') return 'Die Höchstbestellmenge liegt unter der Mindestbestellmenge.';
@@ -114,6 +117,9 @@ const mappingTitles = {
     manufacturer: ['PlentyONE-Hersteller-ID', 'Shopware-Hersteller-ID'],
     deliveryTime: ['PlentyONE-Verfügbarkeits-ID', 'Shopware-Lieferzeit-ID'],
     unit: ['PlentyONE-Maßeinheiten-ID', 'Shopware-Maßeinheiten-ID'],
+    category: ['PlentyONE-Kategorie-ID', 'Shopware-Kategorie-ID'],
+    propertyOption: ['PlentyONE-Eigenschaftsauswahl-ID', 'Shopware-Eigenschaftsoption-ID'],
+    tag: ['PlentyONE-Tag-ID', 'Shopware-Tag-ID'],
     product: ['PlentyONE-Varianten-ID', 'Shopware-Produkt-ID'],
 };
 let page = 1;
@@ -573,6 +579,10 @@ runsButton.addEventListener('click', () => loadRunHistory());
 
 async function loadReference(page, search = referenceSearch.value.trim()) {
     const kind = referenceKind.value;
+    if (kind === 'propertyOption' && search && !/^[1-9][0-9]{0,9}$/.test(search)) {
+        referenceStatus.textContent = 'Gib für die Suche die numerische PlentyONE-Eigenschafts-ID ein.';
+        return;
+    }
     const query = new URLSearchParams({ page: String(page) });
     if (!['price', 'unit'].includes(kind) && search) query.set('search', search);
     referenceStatus.textContent = 'Stammdaten werden geladen …';
@@ -609,6 +619,7 @@ reference.addEventListener('toggle', () => {
 referenceKind.addEventListener('change', () => {
     referenceSearch.value = '';
     referenceSearchLabel.hidden = ['price', 'unit'].includes(referenceKind.value);
+    referenceSearchTitle.textContent = referenceKind.value === 'propertyOption' ? 'PlentyONE-Eigenschafts-ID' : 'Name oder ID';
     loadReference(1);
 });
 referenceSearch.addEventListener('keydown', event => {

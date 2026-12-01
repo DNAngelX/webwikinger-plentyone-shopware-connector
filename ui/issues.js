@@ -111,6 +111,13 @@ function issueExplanation(code) {
     if (Object.hasOwn(catalogueIssueLabels, code)) return catalogueIssueLabels[code] + ' ' + issueActions[code];
     const productDetails = productDetailIssue(code);
     if (productDetails) return productDetails;
+    const association = /:(catalogue_association_target_missing|catalogue_association_scope_conflict):(category|propertyOption|tag)$/.exec(code);
+    if (association) {
+        const label = productReferenceLabels[association[2]];
+        return association[1] === 'catalogue_association_target_missing'
+            ? 'Für „' + label + '“ fehlt das zugeordnete Ziel in Shopware. Prüfe die Zuordnung.'
+            : 'Eine andere Verbindung verwaltet diese Zuordnung für „' + label + '“. Prüfe, welche Verbindung den Artikel führen soll.';
+    }
     const http = /^(shopware|plenty)(?:_image|_token)?_http_(\d{3})/.exec(code);
     if (http) {
         const system = http[1] === 'shopware' ? 'Shopware' : 'PlentyONE';

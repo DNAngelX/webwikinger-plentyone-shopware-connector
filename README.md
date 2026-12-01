@@ -55,7 +55,7 @@ and verifies the deployed manifest version after the build.
 | `POST /connections/{connectionKey}/maintenance/detach` or `/restore` | Detach or restore a paused connection or one saved only as a draft |
 | `POST /connections/{connectionKey}/maintenance/plan` | Count selected connector-owned PlentyONE records |
 | `POST /connections/{connectionKey}/maintenance/purge` | Confirm, execute or resume the reviewed cleanup |
-| `GET /reference/{kind}` | Look up PlentyONE clients, origins, payment methods, shipping profiles, customer classes, sales prices, manufacturers, availabilities or units |
+| `GET /reference/{kind}` | Look up PlentyONE clients, origins, payment methods, shipping profiles, customer classes, sales prices, manufacturers, availabilities, units, categories, property selections or tags |
 
 Example setup request body:
 
@@ -76,7 +76,8 @@ execution, continuous incremental export and complete legacy migration are
 still under development.
 
 The setup UI lets you edit sales-channel assignments and reference mappings
-including manufacturers, delivery times and units. Adding, editing or bulk-removing assignments updates the
+including manufacturers, delivery times, units, categories, property selections
+and tags. Adding, editing or bulk-removing assignments updates the
 draft. Save it and release its revision to apply those changes to the relay.
 
 Under **Produkte und Ausschlüsse**, a variation can point to an existing
@@ -119,6 +120,7 @@ The authenticated Shopware API prefix is `/api/_action/webwikinger-plenty/v1`.
 | `POST /orders/{orderId}/queue` | Queue an existing order for its enabled channel. `salesChannelId` optionally checks the expected channel before queueing. |
 | `GET /orders/{orderId}` | Read queue entry and mapped PlentyONE order ID |
 | `PUT /orders/{orderId}/confirm` | Confirm a transferred order with its `plentyOrderId` string |
+| `PUT /products/{productId}/catalogue-associations` | Apply the supplied category, property option or tag groups for a confirmed live product and a connector scope. Requires companion 0.1.6 or later. |
 
 Use the existing Shopware order read and update permissions. Queueing the
 same order twice preserves a single entry. Repeat confirmation with the same
@@ -204,6 +206,21 @@ the product's own limit. Shopware inheritance applies to variants. Blank
 optional fields leave the existing Shopware values intact.
 Invalid values and missing target mappings appear in the preview and in the
 catalogue error list. Stock and base-price runs keep their existing field scope.
+
+For category, property and tag export, deploy Shopware companion `0.1.6` and
+use the current relay. Configure `category`, `propertyOption` and `tag`
+mappings in the connection. In the native catalogue, map `plentyCategoryIds`,
+`plentyPropertySelectionIds` and `plentyTagIds` to the corresponding IDs. The
+fields accept a single ID, a comma-separated list or a JSON array with up to
+100 source IDs. Look up property selection names on PlentyONE by property ID.
+An unmapped or blank field preserves the entire group. A mapped literal `[]`
+clears the links owned by the connector. A populated field with a missing
+mapping blocks the product in the preview. The relay applies these three
+groups only for an active connection revision. Links already present in
+Shopware when first observed are preserved as unmanaged links. A conflict with
+another connector scope is reported before changing any of the requested groups.
+The Shopware companion stores ownership in its own database so a repeat run or
+a hostname change on the same installation can use the existing records.
 
 For native PlentyONE automation, get the ID and available group keys from
 `/catalogue/template`. Send the ID as `template` with `name` and `active: false` to

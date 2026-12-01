@@ -9,8 +9,10 @@ const referenceEntities = new Map([
     ['tax', 'tax'], ['customerGroup', 'customer-group'], ['mediaFolder', 'media-folder'],
     ['currency', 'currency'], ['language', 'language'], ['rule', 'rule'],
     ['manufacturer', 'product-manufacturer'], ['deliveryTime', 'delivery-time'], ['unit', 'unit'],
+    ['category', 'category'], ['propertyOption', 'property-group-option'], ['tag', 'tag'],
 ]);
 export const referenceKinds = [...referenceEntities.keys()];
+const catalogueAssociationKinds = ['category', 'propertyOption', 'tag'];
 const productDetailFields = [
     'manufacturerNumber', 'metaTitle', 'metaDescription', 'keywords', 'packUnit', 'packUnitPlural',
     'restockTime', 'minPurchase', 'maxPurchase', 'purchaseSteps', 'width', 'height', 'length', 'weight',
@@ -336,6 +338,26 @@ export class ShopwareAdmin {
         return { id: payload.id, productNumber: payload.productNumber };
     }
 
+    async syncCatalogueAssociations({ id, productNumber }, scope, groups) {
+        const kinds = Object.keys(groups ?? {});
+        if (!shopwareId.test(id ?? '') || typeof productNumber !== 'string' || productNumber === '' || productNumber.length > 64
+            || !/^[a-f0-9]{64}$/.test(scope ?? '') || kinds.length === 0
+            || kinds.some(kind => !catalogueAssociationKinds.includes(kind) || !Array.isArray(groups[kind])
+                || groups[kind].length > 100 || groups[kind].some(target => !shopwareId.test(target ?? '')))) {
+            throw new Error('catalogue_association_input_invalid');
+        }
+        const path = '/api/_action/webwikinger-plenty/v1/products/' + id + '/catalogue-associations';
+        const result = await this.#request(path, { method: 'PUT', data: { productNumber, scope, groups } });
+        if (result?.productId !== id || result.scope !== scope || Object.keys(result.groups ?? {}).length !== kinds.length
+            || kinds.some(kind => {
+                const expected = [...new Set(groups[kind])].sort();
+                return JSON.stringify(result.groups[kind]?.ids) !== JSON.stringify(expected);
+            })) {
+            throw new Error('catalogue_association_write_unconfirmed');
+        }
+        return result.groups;
+    }
+
     async updatePriceStock({ id, productNumber, stock, price }) {
         if (!shopwareId.test(id ?? '') || typeof productNumber !== 'string'
             || productNumber.length < 1 || productNumber.length > 64
@@ -555,6 +577,9 @@ export class ShopwareAdmin {
                 message += ':' + code;
             } else if (typeof connectorError === 'string' && /^[a-z_]{2,70}$/.test(connectorError)) {
                 message += ':' + connectorError;
+                if (connectorError.startsWith('catalogue_association_') && catalogueAssociationKinds.includes(detail?.kind)) {
+                    message += ':' + detail.kind;
+                }
             }
             throw new Error(message);
         }

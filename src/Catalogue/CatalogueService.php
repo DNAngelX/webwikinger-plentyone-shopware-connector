@@ -174,7 +174,7 @@ class CatalogueService
     private function productReferences(array $configuration): array
     {
         $references = [];
-        foreach (ProductDetails::REFERENCES as [$kind]) {
+        foreach (array_merge(array_column(ProductDetails::REFERENCES, 0), array_values(ProductLinks::SOURCES)) as $kind) {
             $references[$kind] = array_column($configuration['mappings'][$kind] ?? [], 'shopwareId', 'plentyId');
         }
 

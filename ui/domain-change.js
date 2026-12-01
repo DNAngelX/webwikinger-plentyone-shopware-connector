@@ -24,6 +24,7 @@ const domainKinds = {
     salesChannel: 'Verkaufskanal', payment: 'Zahlungsart', shipping: 'Versandart', tax: 'Steuer',
     mediaFolder: 'Medienordner', customerGroup: 'Kundengruppe', currency: 'Währung', product: 'Produkt',
     manufacturer: 'Hersteller', deliveryTime: 'Lieferzeit', unit: 'Maßeinheit',
+    category: 'Kategorie', propertyOption: 'Eigenschaftsauswahl', tag: 'Tag',
 };
 let domainView = null;
 

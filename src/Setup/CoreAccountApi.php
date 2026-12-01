@@ -37,6 +37,24 @@ class CoreAccountApi
         return $this->get($request, 'items/units?itemsPerPage=50&page=' . $page);
     }
 
+    public function productCategories(Request $request, int $page, string $search): array
+    {
+        return $this->get($request, 'categories?type=item&lang=de&with=details&itemsPerPage=50&page=' . $page
+            . ($search === '' ? '' : '&name=' . rawurlencode($search)));
+    }
+
+    public function propertySelections(Request $request, int $page, string $propertyId): array
+    {
+        $path = $propertyId === '' ? 'properties/selections?' : 'v2/properties/' . rawurlencode($propertyId) . '/selections?with=names&';
+
+        return $this->get($request, $path . 'itemsPerPage=50&page=' . $page);
+    }
+
+    public function tags(Request $request, string $search): array
+    {
+        return $this->get($request, 'tags?with=names&tagLang=de' . ($search === '' ? '' : '&tagName=' . rawurlencode($search)));
+    }
+
     private function get(Request $request, string $path): array
     {
         $authorization = $request->header('Authorization');

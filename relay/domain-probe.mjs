@@ -15,7 +15,7 @@ export async function inspectDomain(source, target, configuration) {
     if (sourceInstallation === targetInstallation && sourceProof === targetProof) {
         const groups = [
             ['salesChannel', configuration.channelAssignments.map(row => row.shopwareSalesChannelId)],
-            ...['payment', 'shipping', 'tax', 'mediaFolder', 'customerGroup', 'manufacturer', 'deliveryTime', 'unit'].map(kind =>
+            ...['payment', 'shipping', 'tax', 'mediaFolder', 'customerGroup', 'manufacturer', 'deliveryTime', 'unit', 'category', 'propertyOption', 'tag'].map(kind =>
                 [kind, (configuration.mappings[kind] ?? []).map(row => row.shopwareId)]),
             ['currency', configuration.priceCurrencyId ? [configuration.priceCurrencyId] : []],
             ['product', (configuration.productOverrides ?? []).map(row => row.shopwareId).filter(Boolean)],

@@ -120,7 +120,7 @@ try {
     const connectionPath = api + 'connections/' + encodeURIComponent(draft.configuration.connectionKey);
     const connectionState = apply ? await request(connectionPath + '/state') : null;
     if (['detached', 'purged'].includes(connectionState?.status)) throw new Error('connection_detached');
-    const guard = requireActive || Boolean(journalPath) || Boolean(connectionState?.targetIdentity);
+    let guard = requireActive || Boolean(journalPath) || Boolean(connectionState?.targetIdentity);
     if (connectionState?.targetIdentity && (connectionState.status !== 'active' || connectionState.revision !== revision)) {
         throw new Error('connection_revision_not_active');
     }
@@ -171,6 +171,10 @@ try {
     if (targeted) query.set('variationIds', variationIds.join(','));
     if (page !== null) query.set('page', String(page));
     const preview = await request(api + 'setup/drafts/' + revision + '/catalogue-preview?' + query);
+    if (apply && !priceStock && !imagesOnly && preview.products.some(product => Object.hasOwn(product, 'catalogueAssociations'))) {
+        guard = true;
+        await beforeWrite();
+    }
     if (targeted) {
         const allowed = new Set(variationIds);
         const targets = new Map(preview.entries.filter(entry => !entry.excluded && entry.issues.length === 0)
@@ -234,6 +238,8 @@ try {
     }
     if (apply && (preview.products.length > 0 || plans.size > 0)) {
         const connection = { allowPrivateHttp };
+        const associationScope = createHash('sha256')
+            .update(JSON.stringify([new URL(plentyBase).origin, draft.configuration.connectionKey])).digest('hex');
         const mappedIds = new Set([...overrides.values()].filter(Boolean));
         const products = new Map(preview.products.map(product => [product.id, product]));
         const targets = new Set([...products.keys(), ...plans.keys()]);
@@ -266,9 +272,15 @@ try {
                     await shopware.confirmImageProduct(id, productNumber);
                     summary.confirmed.push({ id, productNumber });
                 } else {
-                    summary.confirmed.push(await shopware.upsertProduct(product, {
+                    const { catalogueAssociations, ...shopwareProduct } = product;
+                    const saved = await shopware.upsertProduct(shopwareProduct, {
                         existingOnly: mappedIds.has(product.id), changeParentOptions: !mappedIds.has(product.parentId),
-                    }));
+                    });
+                    if (catalogueAssociations !== undefined) {
+                        await beforeWrite();
+                        await shopware.syncCatalogueAssociations(saved, associationScope, catalogueAssociations);
+                    }
+                    summary.confirmed.push(saved);
                 }
                 confirmed = true;
                 if (!plan?.images) return;

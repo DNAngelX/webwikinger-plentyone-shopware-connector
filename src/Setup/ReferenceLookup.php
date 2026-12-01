@@ -33,6 +33,15 @@ class ReferenceLookup
         if ($kind === 'unit') {
             return $this->productReferences($this->api->units($request, $page), $kind, $page);
         }
+        if ($kind === 'category') {
+            return $this->productReferences($this->api->productCategories($request, $page, $search), $kind, $page);
+        }
+        if ($kind === 'propertyOption') {
+            return $this->productReferences($this->api->propertySelections($request, $page, $search), $kind, $page);
+        }
+        if ($kind === 'tag') {
+            return $this->productReferences($this->api->tags($request, $search), $kind, $page);
+        }
         $entries = match ($kind) {
             'payment' => $this->map(pluginApp(PaymentMethodRepositoryContract::class)->all(), $kind),
             'shipping' => $this->map(pluginApp(ParcelServicePresetRepositoryContract::class)->getPresetList(), $kind),
@@ -110,23 +119,30 @@ class ReferenceLookup
     private function productReferences(array $response, string $kind, int $page): array
     {
         $data = $response['data'] ?? [];
-        if (!is_array($data['entries'] ?? null)) {
+        $flat = $kind === 'tag' && isset($response['data']) && !isset($data['entries']);
+        $rows = $flat ? array_slice($data, ($page - 1) * 50, 50) : ($data['entries'] ?? null);
+        if (!is_array($rows)) {
             throw new RuntimeException('Product references unavailable');
         }
         $entries = [];
-        foreach ($data['entries'] as $row) {
+        foreach ($rows as $row) {
             $id = (string) ($row['id'] ?? '');
             if ($id === '') {
                 continue;
             }
-            $label = $kind === 'unit'
-                ? ($this->localizedName($row['names'] ?? []) ?: ($row['unitOfMeasurement'] ?? ''))
-                : ($row['name'] ?? '');
+            $label = match ($kind) {
+                'unit' => $this->localizedName($row['names'] ?? []) ?: ($row['unitOfMeasurement'] ?? ''),
+                'category' => $this->localizedName($row['details'] ?? []),
+                'propertyOption' => $this->localizedName($row['names'] ?? [])
+                    ?: 'Eigenschaft / Property ' . ($row['propertyId'] ?? '—') . ' · Auswahl / Selection ' . $id,
+                'tag' => $row['tagName'] ?? '',
+                default => $row['name'] ?? '',
+            };
             $entries[] = ['id' => $id, 'label' => (string) ($label ?: $id)];
         }
 
         return ['kind' => $kind, 'page' => $page, 'entries' => $entries,
-            'hasNextPage' => ($data['isLastPage'] ?? true) === false];
+            'hasNextPage' => $flat ? count($data) > $page * 50 : ($data['isLastPage'] ?? true) === false];
     }
 
     private function salesPrices(Request $request, int $page): array
