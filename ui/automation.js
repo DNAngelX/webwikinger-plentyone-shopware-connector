@@ -67,6 +67,7 @@ function automationCard(view, report, job) {
     const supportsOrders = job.job !== 'orders' || report.relayOrderWrites;
     const pending = job.pendingManual?.currentRelease;
     if (!job.available) status.textContent = 'Im freigegebenen Entwurf nicht aktiv';
+    else if (report.connectionStatus === 'detached') status.textContent = 'Verbindung getrennt';
     else if (!runnable) status.textContent = 'Verbindung pausiert';
     else if (!supportsOrders) status.textContent = 'Bestellimport am Relay noch nicht freigegeben';
     else if (pending) status.textContent = 'Manueller Start vorgemerkt';

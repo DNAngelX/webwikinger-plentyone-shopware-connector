@@ -10,6 +10,7 @@ use Plenty\Plugin\CachingRepository;
 use RuntimeException;
 use WebwikingerShopware\Models\CatalogueRetry;
 use WebwikingerShopware\Setup\ConnectionRepository;
+use WebwikingerShopware\Setup\ConnectionLifecycle;
 use WebwikingerShopware\Setup\DraftRepository;
 
 class RetryRepository
@@ -48,6 +49,9 @@ class RetryRepository
                 return $prior->issueIds === $issueIds ? $this->entry($prior) : ['error' => 'retry_request_conflict'];
             }
             $state = $this->connections->status($key);
+            if ($state['connectionKey'] !== $key) {
+                return ['error' => 'connection_key_mismatch'];
+            }
             if ($state['status'] !== 'active') {
                 return ['error' => 'retry_connection_not_active'];
             }
@@ -113,6 +117,9 @@ class RetryRepository
                 return $running->leaseKey === $leaseKey ? ['retry' => $this->entry($running)] : ['retry' => null];
             }
             $state = $this->connections->status($key);
+            if ($state['connectionKey'] !== $key) {
+                return ['error' => 'connection_key_mismatch'];
+            }
             if ($state['status'] !== 'active') {
                 return ['retry' => null];
             }
@@ -249,7 +256,7 @@ class RetryRepository
 
     private function acquire(string $key): ?string
     {
-        $lock = 'WebwikingerShopware:catalogue-retries:' . $key;
+        $lock = ConnectionLifecycle::lockKey(ConnectionLifecycle::RETRIES, $key);
         $owner = hash('sha256', uniqid($lock, true));
 
         return $this->cache->add($lock, $owner, 2) ? $owner : null;
@@ -257,7 +264,7 @@ class RetryRepository
 
     private function release(string $key, string $owner): void
     {
-        $lock = 'WebwikingerShopware:catalogue-retries:' . $key;
+        $lock = ConnectionLifecycle::lockKey(ConnectionLifecycle::RETRIES, $key);
         if ($this->cache->get($lock) === $owner) {
             $this->cache->forget($lock);
         }

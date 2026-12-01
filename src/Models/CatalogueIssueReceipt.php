@@ -9,6 +9,7 @@ use Plenty\Modules\Plugin\DataBase\Contracts\Model;
 class CatalogueIssueReceipt extends Model
 {
     public $receiptId = '';
+    public $connectionKey = '';
     public $payloadHash = '';
     public $receivedAt = 0;
 

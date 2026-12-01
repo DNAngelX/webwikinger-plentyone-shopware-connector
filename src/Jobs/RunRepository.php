@@ -8,17 +8,31 @@ use Plenty\Modules\Plugin\DataBase\Contracts\DataBase;
 use RuntimeException;
 use WebwikingerShopware\Models\SetupDraft;
 use WebwikingerShopware\Models\SyncRun;
+use WebwikingerShopware\Setup\ConnectionLifecycle;
 
 class RunRepository
 {
     private DataBase $database;
+    private ConnectionLifecycle $lifecycle;
 
-    public function __construct(DataBase $database)
+    public function __construct(DataBase $database, ConnectionLifecycle $lifecycle)
     {
         $this->database = $database;
+        $this->lifecycle = $lifecycle;
     }
 
     public function save(SetupDraft $draft, array $report): array
+    {
+        $key = $draft->connectionKey;
+        $owner = $this->lifecycle->beginWrite(ConnectionLifecycle::RUNS, $key);
+        try {
+            return $this->store($draft, $report);
+        } finally {
+            $this->lifecycle->release($key, [ConnectionLifecycle::RUNS], $owner);
+        }
+    }
+
+    private function store(SetupDraft $draft, array $report): array
     {
         $runId = hash('sha256', $draft->revision . ':' . json_encode($report, JSON_THROW_ON_ERROR));
         $rows = $this->database->query(SyncRun::class)->where('runId', '=', $runId)->get();

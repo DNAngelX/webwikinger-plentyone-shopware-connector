@@ -51,6 +51,10 @@ and verifies the deployed manifest version after the build.
 | `GET /connections/{connectionKey}/domain-change` | Read a Shopware address change and its verification |
 | `POST /connections/{connectionKey}/domain-change/plan` | Prepare a proposed Shopware address on a paused connection |
 | `POST /connections/{connectionKey}/domain-change/apply` | Adopt the verified address in a new paused revision |
+| `GET /connections/{connectionKey}/maintenance` | Read whether the connection is detached and review its cleanup plan or result |
+| `POST /connections/{connectionKey}/maintenance/detach` or `/restore` | Detach a paused connection or restore it in the paused state |
+| `POST /connections/{connectionKey}/maintenance/plan` | Count selected connector-owned PlentyONE records |
+| `POST /connections/{connectionKey}/maintenance/purge` | Confirm, execute or resume the reviewed cleanup |
 | `GET /reference/{kind}` | Look up PlentyONE clients, origins, payment methods, shipping profiles, customer classes or sales prices |
 
 Example setup request body:
@@ -362,6 +366,31 @@ address, then release the new revision. Later writes verify the pinned Shopware
 installation again. To roll back, plan a switch to the prior address and repeat
 verification. An independent staging or production installation uses its own
 connection key and a separate migration.
+
+### Detach a connection and clean up its PlentyONE data
+
+Pause the connection and let its active jobs finish. In **Verbindung und
+Connector-Daten verwalten**, load the connection key and detach it. This
+preserves its drafts and history. **Getrennte Verbindung wiederherstellen**
+returns it to the paused state so it can be reviewed and released again.
+
+Cleanup is a separate action. Select configuration and mappings, catalogue
+errors, retries or run history, then review the per-table counts. Enter the
+displayed connection key to confirm deletion. The API uses the same
+`planId` and `confirmConnectionKey`. If a table fails, the status names it.
+Resume with the same plan and confirmation. Deleting configuration also
+removes the stored job settings and address-change metadata. A minimal
+retired status and cleanup receipt protect against delayed work and record
+the result for that key. Use a new key for a new connection.
+
+The cleanup covers records owned by this connector in PlentyONE. Shopware
+and PlentyONE business objects, Shopware queues, relay journals and externally
+stored credentials have their own lifecycle. Historical catalogue receipt
+hashes created before ownership was recorded remain outside a per-connection
+cleanup unless an authenticated replay associates them with that connection.
+The MCP tools are `connection_maintenance_status`,
+`connection_detach_or_restore`, `connection_cleanup_preview` and
+`connection_cleanup_apply`.
 
 Run `node relay/run-released.mjs --apply` from the external scheduler for a
 connection. It reads the released revision, walks the native catalogue pages,

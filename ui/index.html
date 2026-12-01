@@ -9,6 +9,7 @@
   <script src="issues.js" defer></script>
   <script src="automation.js" defer></script>
   <script src="domain-change.js" defer></script>
+  <script src="cleanup.js" defer></script>
   <script src="setup.js" defer></script>
 </head>
 <body>
@@ -221,6 +222,40 @@
           <p id="issue-retry-status" role="status"></p>
           <ul id="issue-retry-rows" class="issue-retry-list"></ul>
         </details>
+      </section>
+      <section id="connection-maintenance" class="panel connection-state" aria-labelledby="maintenance-heading">
+        <h2 id="maintenance-heading">Verbindung und Connector-Daten verwalten</h2>
+        <form id="maintenance-lookup">
+          <label>Verbindungsschlüssel<input name="key" required maxlength="80" pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]*"></label>
+          <div class="actions reference-actions"><button type="submit">Verbindung laden</button></div>
+        </form>
+        <p id="maintenance-status" role="status"></p>
+        <div id="maintenance-actions" hidden>
+          <div class="actions reference-actions">
+            <button type="button" id="maintenance-detach">Verbindung trennen</button>
+            <button type="button" id="maintenance-restore">Getrennte Verbindung wiederherstellen</button>
+          </div>
+          <form id="maintenance-plan" hidden>
+            <fieldset>
+              <legend>PlentyONE-Connector-Daten auswählen</legend>
+              <div class="checks">
+                <label><input type="checkbox" name="groups" value="configuration"> Entwürfe, Zuordnungen und Zeitpläne</label>
+                <label><input type="checkbox" name="groups" value="catalogueErrors"> Katalogfehler und zugeordnete Empfangsbelege</label>
+                <label><input type="checkbox" name="groups" value="retryQueue"> Vorgemerkte und verarbeitete Wiederholungen</label>
+                <label><input type="checkbox" name="groups" value="runHistory"> Laufhistorie</label>
+              </div>
+            </fieldset>
+            <button type="submit">Löschvorschau erstellen</button>
+          </form>
+          <div id="maintenance-preview" class="issue-confirmation" hidden>
+            <p id="maintenance-plan-status" role="status"></p>
+            <ul id="maintenance-counts"></ul>
+            <form id="maintenance-confirm" hidden>
+              <label>Zum Bestätigen den Verbindungsschlüssel eingeben<input name="confirmation" maxlength="80" autocomplete="off" required></label>
+              <div class="actions reference-actions"><button id="maintenance-purge" type="submit">Ausgewählte Connector-Daten löschen</button></div>
+            </form>
+          </div>
+        </div>
       </section>
     </div>
   </main>

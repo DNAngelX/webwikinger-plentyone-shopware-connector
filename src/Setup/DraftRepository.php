@@ -11,10 +11,12 @@ use WebwikingerShopware\Models\SetupDraft;
 class DraftRepository
 {
     private DataBase $database;
+    private ConnectionLifecycle $lifecycle;
 
-    public function __construct(DataBase $database)
+    public function __construct(DataBase $database, ConnectionLifecycle $lifecycle)
     {
         $this->database = $database;
+        $this->lifecycle = $lifecycle;
     }
 
     public function get(string $revision): ?SetupDraft
@@ -26,6 +28,17 @@ class DraftRepository
     }
 
     public function save(array $configuration): SetupDraft
+    {
+        $key = $configuration['connectionKey'];
+        $owner = $this->lifecycle->beginWrite(ConnectionLifecycle::DRAFTS, $key);
+        try {
+            return $this->store($configuration);
+        } finally {
+            $this->lifecycle->release($key, [ConnectionLifecycle::DRAFTS], $owner);
+        }
+    }
+
+    private function store(array $configuration): SetupDraft
     {
         $revision = SetupConfiguration::revision($configuration);
         $found = $this->get($revision);

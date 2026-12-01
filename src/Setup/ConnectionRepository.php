@@ -7,8 +7,6 @@ namespace WebwikingerShopware\Setup;
 use Plenty\Modules\Plugin\DataBase\Contracts\DataBase;
 use Plenty\Plugin\CachingRepository;
 use RuntimeException;
-use WebwikingerShopware\Models\AutomationState;
-use WebwikingerShopware\Models\CatalogueRetry;
 use WebwikingerShopware\Models\ConnectionState;
 use WebwikingerShopware\Models\SetupDraft;
 
@@ -17,17 +15,19 @@ class ConnectionRepository
     private DataBase $database;
     private DraftRepository $drafts;
     private CachingRepository $cache;
+    private ConnectionLifecycle $lifecycle;
 
-    public function __construct(DataBase $database, DraftRepository $drafts, CachingRepository $cache)
+    public function __construct(DataBase $database, DraftRepository $drafts, CachingRepository $cache, ConnectionLifecycle $lifecycle)
     {
         $this->database = $database;
         $this->drafts = $drafts;
         $this->cache = $cache;
+        $this->lifecycle = $lifecycle;
     }
 
     public function status(string $key): array
     {
-        $connection = $this->find($key);
+        $connection = $this->lifecycle->find($key);
         if ($connection === null) {
             return ['connectionKey' => $key, 'status' => 'unconfigured', 'revision' => null, 'stateVersion' => null];
         }
@@ -44,7 +44,13 @@ class ConnectionRepository
         }
 
         try {
-            $current = $this->find($key);
+            $current = $this->lifecycle->find($key);
+            if ($current !== null && $current->connectionKey !== $key) {
+                return ['error' => 'connection_key_mismatch'];
+            }
+            if (ConnectionLifecycle::retired($current?->status)) {
+                return ['error' => 'connection_detached'];
+            }
             $revision = $draft?->revision ?? $current?->revision;
             if ($current !== null && $current->status === $next && $current->revision === $revision) {
                 return $this->report($current);
@@ -85,7 +91,7 @@ class ConnectionRepository
 
     public function domainStatus(string $key): array
     {
-        $current = $this->find($key);
+        $current = $this->lifecycle->find($key);
 
         return ['connectionKey' => $key, 'change' => $this->currentPlan($current)];
     }
@@ -98,9 +104,12 @@ class ConnectionRepository
             return ['error' => 'connection_update_in_progress'];
         }
         try {
-            $current = $this->find($key);
+            $current = $this->lifecycle->find($key);
             if ($current === null) {
                 return ['error' => 'connection_unconfigured'];
+            }
+            if ($current->connectionKey !== $key) {
+                return ['error' => 'connection_key_mismatch'];
             }
             $plan = $this->currentPlan($current);
             $planId = $action === 'plan' ? null : DomainChange::hash($input, 'planId');
@@ -110,7 +119,7 @@ class ConnectionRepository
             if ($current->status !== 'paused') {
                 return ['error' => 'domain_connection_must_pause'];
             }
-            if ($this->hasLiveWork($key)) {
+            if ($this->lifecycle->hasLiveWork($key)) {
                 return ['error' => 'domain_work_still_running'];
             }
             $draft = $this->drafts->get($current->revision);
@@ -175,21 +184,9 @@ class ConnectionRepository
         return $plan;
     }
 
-    private function hasLiveWork(string $key): bool
-    {
-        $now = time();
-        $automation = $this->database->query(AutomationState::class)->where('connectionKey', '=', $key)->get()[0] ?? null;
-        if ($automation instanceof AutomationState && ($automation->schedule['active']['expiresAt'] ?? 0) > $now) {
-            return true;
-        }
-
-        return $this->database->query(CatalogueRetry::class)->where('connectionKey', '=', $key)
-            ->where('status', '=', 'running')->where('leaseUntil', '>', $now)->limit(1)->get() !== [];
-    }
-
     private function lockKey(string $key): string
     {
-        return 'WebwikingerShopware:connection-state:' . $key;
+        return ConnectionLifecycle::lockKey(ConnectionLifecycle::STATE, $key);
     }
 
     private function save(ConnectionState $connection): ConnectionState
@@ -202,20 +199,12 @@ class ConnectionRepository
         return $saved;
     }
 
-    private function find(string $key): ?ConnectionState
-    {
-        $rows = $this->database->query(ConnectionState::class)->where('connectionKey', '=', $key)->get();
-        $found = $rows[0] ?? null;
-
-        return $found instanceof ConnectionState ? $found : null;
-    }
-
     private function report(ConnectionState $connection): array
     {
         $state = [
             'connectionKey' => $connection->connectionKey,
             'status' => $connection->status,
-            'revision' => $connection->revision,
+            'revision' => $connection->revision === '' ? null : $connection->revision,
             'stateVersion' => $connection->stateVersion,
             'updatedAt' => $connection->updatedAt,
         ];

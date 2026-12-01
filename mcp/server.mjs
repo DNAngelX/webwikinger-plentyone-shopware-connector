@@ -249,6 +249,33 @@ server.registerTool("domain_change_apply", {
     annotations: { destructiveHint: false, idempotentHint: true },
 }, ({ connectionKey, planId }) => call("connections/" + encodeURIComponent(connectionKey) + "/domain-change/apply", { planId }));
 
+server.registerTool("connection_maintenance_status", {
+    description: "Read a connection's lifecycle and its connector-data cleanup preview or result.",
+    inputSchema: { connectionKey: key },
+    annotations: { readOnlyHint: true },
+}, ({ connectionKey }) => call("connections/" + encodeURIComponent(connectionKey) + "/maintenance"));
+
+server.registerTool("connection_detach_or_restore", {
+    description: "Detach a paused connection while retaining its data, or restore a detached connection in the paused state.",
+    inputSchema: { connectionKey: key, action: z.enum(['detach', 'restore']), expectedStateVersion: issueId },
+    annotations: { destructiveHint: false, idempotentHint: true },
+}, ({ connectionKey, action, expectedStateVersion }) => call(
+    "connections/" + encodeURIComponent(connectionKey) + "/maintenance/" + action, { expectedStateVersion },
+));
+
+server.registerTool("connection_cleanup_preview", {
+    description: "Count the selected PlentyONE connector records on a detached connection and create a cleanup plan.",
+    inputSchema: { connectionKey: key, expectedStateVersion: issueId,
+        groups: z.array(z.enum(['configuration', 'catalogueErrors', 'retryQueue', 'runHistory'])).min(1).max(4) },
+    annotations: { destructiveHint: false, idempotentHint: true },
+}, ({ connectionKey, ...selection }) => call("connections/" + encodeURIComponent(connectionKey) + "/maintenance/plan", selection));
+
+server.registerTool("connection_cleanup_apply", {
+    description: "Permanently delete the selected PlentyONE connector records. Review the scoped preview before applying or resuming it.",
+    inputSchema: { connectionKey: key, planId: issueId, confirmConnectionKey: key },
+    annotations: { destructiveHint: true, idempotentHint: true },
+}, ({ connectionKey, ...confirmation }) => call("connections/" + encodeURIComponent(connectionKey) + "/maintenance/purge", confirmation));
+
 if (process.env.SHOPWARE_NEXT_URL) {
     server.registerTool("domain_change_verify", {
         description: "Verify both Shopware addresses using this relay's explicitly configured source and destination credentials.",

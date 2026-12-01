@@ -32,28 +32,32 @@ namespace Plenty\Plugin {
 namespace Plenty\Modules\Plugin\DataBase\Contracts {
     class Model
     {
+        public function modelKey(): string
+        {
+            return $this->{$this->primaryKeyFieldName};
+        }
     }
 
     class Query
     {
         private array $filters = [];
 
-        public function __construct(private array $rows)
+        public function __construct(private DataBase $database, private string $class)
         {
         }
 
         public function where(string $field, string $operator, $value): self
         {
-            $this->filters[$field] = $value;
+            $this->filters[$field] = [$operator, $value];
 
             return $this;
         }
 
         public function get(): array
         {
-            return array_values(array_filter($this->rows, function (Model $row): bool {
-                foreach ($this->filters as $field => $value) {
-                    if ($row->{$field} !== $value) {
+            return array_values(array_filter($this->database->rows($this->class), function (Model $row): bool {
+                foreach ($this->filters as $field => [$operator, $value]) {
+                    if ($operator === '=' ? $row->{$field} !== $value : $row->{$field} <= $value) {
                         return false;
                     }
                 }
@@ -61,22 +65,57 @@ namespace Plenty\Modules\Plugin\DataBase\Contracts {
                 return true;
             }));
         }
+
+        public function limit(int $limit): self
+        {
+            return $this;
+        }
+
+        public function getCountForPagination(): int
+        {
+            return count($this->get());
+        }
+
+        public function delete(): bool
+        {
+            return $this->database->delete($this->class, $this->get());
+        }
     }
 
     class DataBase
     {
         private array $rows = [];
+        public ?string $failNextDelete = null;
 
         public function query(string $class): Query
         {
-            return new Query($this->rows[$class] ?? []);
+            return new Query($this, $class);
         }
 
         public function save(Model $model): Model
         {
-            $this->rows[get_class($model)][$model->connectionKey] = clone $model;
+            $this->rows[get_class($model)][$model->modelKey()] = clone $model;
 
             return clone $model;
+        }
+
+        public function rows(string $class): array
+        {
+            return $this->rows[$class] ?? [];
+        }
+
+        public function delete(string $class, array $rows): bool
+        {
+            if ($class === $this->failNextDelete) {
+                $this->failNextDelete = null;
+
+                return false;
+            }
+            foreach ($rows as $row) {
+                unset($this->rows[$class][$row->modelKey()]);
+            }
+
+            return true;
         }
     }
 }
@@ -85,21 +124,40 @@ namespace {
     use Plenty\Modules\Plugin\DataBase\Contracts\DataBase;
     use Plenty\Plugin\CachingRepository;
     use WebwikingerShopware\Models\SetupDraft;
+    use WebwikingerShopware\Models\SyncRun;
+    use WebwikingerShopware\Setup\CleanupRepository;
     use WebwikingerShopware\Setup\ConnectionRepository;
+    use WebwikingerShopware\Setup\ConnectionLifecycle;
     use WebwikingerShopware\Setup\DraftRepository;
 
     require __DIR__ . '/../src/Models/ConnectionState.php';
+    require __DIR__ . '/../src/Models/ConnectionCleanup.php';
     require __DIR__ . '/../src/Models/SetupDraft.php';
+    require __DIR__ . '/../src/Models/SyncRun.php';
+    require __DIR__ . '/../src/Models/AutomationState.php';
+    require __DIR__ . '/../src/Models/CatalogueRetry.php';
     require __DIR__ . '/../src/Setup/DraftRepository.php';
+    require __DIR__ . '/../src/Setup/ConnectionLifecycle.php';
     require __DIR__ . '/../src/Setup/ConnectionRepository.php';
+    require __DIR__ . '/../src/Setup/CleanupSelection.php';
+    require __DIR__ . '/../src/Setup/CleanupRepository.php';
 
     function pluginApp(string $class)
     {
         return new $class();
     }
 
+    function expect($expected, $actual, string $test): void
+    {
+        if ($expected !== $actual) {
+            throw new RuntimeException($test);
+        }
+    }
+
     $database = new DataBase();
-    $repo = new ConnectionRepository($database, new DraftRepository($database), new CachingRepository());
+    $cache = new CachingRepository();
+    $lifecycle = new ConnectionLifecycle($database, $cache);
+    $repo = new ConnectionRepository($database, new DraftRepository($database, $lifecycle), $cache, $lifecycle);
     $draft = new SetupDraft();
     $draft->connectionKey = 'domain-test';
     $draft->revision = str_repeat('a', 64);
@@ -110,4 +168,45 @@ namespace {
         throw new RuntimeException('Release and pause must return the actual persisted connection state.');
     }
     echo "Connection state persistence passed.\n";
+
+    $cleanup = new CleanupRepository($database, $lifecycle);
+    $database->save($draft);
+    $other = new SetupDraft();
+    $other->connectionKey = 'other-connection';
+    $other->revision = str_repeat('b', 64);
+    $database->save($other);
+    foreach ([$draft, $other] as $entry) {
+        $run = new SyncRun();
+        $run->runId = $entry->revision;
+        $run->connectionKey = $entry->connectionKey;
+        $database->save($run);
+    }
+    $detached = $cleanup->execute('domain-test', 'detach', ['expectedStateVersion' => $paused['stateVersion']]);
+    expect('detached', $detached['status'], 'Detach changes the lifecycle state');
+    expect(true, $lifecycle->blocksWrites('domain-test'), 'Detached connection blocks late writes');
+    expect(false, $lifecycle->blocksWrites('other-connection'), 'Another connection remains writable');
+    expect(2, count($database->rows(SetupDraft::class)), 'Detach keeps the drafts');
+    $plan = $cleanup->execute('domain-test', 'plan', [
+        'groups' => ['runHistory', 'configuration'], 'expectedStateVersion' => $detached['stateVersion'],
+    ])['plan'];
+    expect(['drafts' => 1, 'automation' => 0, 'runs' => 1], $plan['counts'], 'Preview counts records for the selected connection and groups');
+    $incorrect = $cleanup->execute('domain-test', 'purge', ['planId' => $plan['id'], 'confirmConnectionKey' => 'other-connection']);
+    expect('cleanup_confirmation_required', $incorrect['error'], 'Confirmation is checked against the actual scope');
+    expect(2, count($database->rows(SetupDraft::class)), 'Wrong confirmation performs no deletion');
+
+    $database->failNextDelete = SyncRun::class;
+    $confirmation = ['planId' => $plan['id'], 'confirmConnectionKey' => 'domain-test'];
+    $partial = $cleanup->execute('domain-test', 'purge', $confirmation);
+    expect('partial', $partial['plan']['status'], 'Failure records a resumable partial cleanup');
+    expect('runs', $partial['plan']['failedDataset'], 'The failed data group is visible');
+    expect('cleanup_already_started', $cleanup->execute('domain-test', 'restore', ['expectedStateVersion' => $detached['stateVersion']])['error'],
+        'An incomplete destructive operation cannot be restored');
+    $complete = $cleanup->execute('domain-test', 'purge', $confirmation);
+    expect('complete', $complete['plan']['status'], 'Retry finishes the saved selection');
+    expect('purged', $complete['status'], 'Deleting configuration leaves the connection retired');
+    expect(null, $repo->status('domain-test')['revision'], 'The tombstone holds no current configuration');
+    expect($complete, $cleanup->execute('domain-test', 'purge', $confirmation), 'A repeated successful request is idempotent');
+    expect([$other->revision], array_keys($database->rows(SetupDraft::class)), 'Other connection drafts survive');
+    expect([$other->revision], array_keys($database->rows(SyncRun::class)), 'Other connection history survives');
+    echo "Connection cleanup preview, isolation and recovery passed.\n";
 }

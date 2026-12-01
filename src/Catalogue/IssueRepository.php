@@ -11,33 +11,47 @@ use RuntimeException;
 use WebwikingerShopware\Models\CatalogueIssue;
 use WebwikingerShopware\Models\CatalogueIssueReceipt;
 use WebwikingerShopware\Models\SetupDraft;
+use WebwikingerShopware\Setup\ConnectionLifecycle;
 
 class IssueRepository
 {
     private DataBase $database;
     private CachingRepository $cache;
+    private ConnectionLifecycle $lifecycle;
 
-    public function __construct(DataBase $database, CachingRepository $cache)
+    public function __construct(DataBase $database, CachingRepository $cache, ConnectionLifecycle $lifecycle)
     {
         $this->database = $database;
         $this->cache = $cache;
+        $this->lifecycle = $lifecycle;
     }
 
     public function observe(SetupDraft $draft, array $batch): array
     {
         $key = $draft->connectionKey;
-        $lock = 'WebwikingerShopware:catalogue-issues:' . $key;
+        $lock = ConnectionLifecycle::lockKey(ConnectionLifecycle::ISSUES, $key);
         $owner = hash('sha256', uniqid($lock, true));
         if (!$this->cache->add($lock, $owner, 2)) {
             return ['error' => 'issues_update_in_progress'];
         }
 
         try {
+            if ($this->lifecycle->blocksWrites($key)) {
+                return ['error' => 'connection_detached'];
+            }
             $receiptId = hash('sha256', $draft->revision . ':' . $batch['runKey'] . ':' . $batch['page'] . ':' . $batch['segment']);
             $payloadHash = hash('sha256', json_encode($batch, JSON_THROW_ON_ERROR));
             $receipt = $this->database->query(CatalogueIssueReceipt::class)->where('receiptId', '=', $receiptId)->get()[0] ?? null;
             if ($receipt instanceof CatalogueIssueReceipt) {
-                return $receipt->payloadHash === $payloadHash ? ['updated' => 0] : ['error' => 'issue_observation_conflict'];
+                if ($receipt->payloadHash !== $payloadHash || (($receipt->connectionKey ?? '') !== '' && $receipt->connectionKey !== $key)) {
+                    return ['error' => 'issue_observation_conflict'];
+                }
+                if (($receipt->connectionKey ?? '') === '') {
+                    $receipt->connectionKey = $key;
+                    $this->saveReceipt($receipt);
+                }
+
+                return ['updated' => 0];
             }
 
             $identities = [];
@@ -111,11 +125,10 @@ class IssueRepository
             if ($needsReceipt) {
                 $receipt = pluginApp(CatalogueIssueReceipt::class);
                 $receipt->receiptId = $receiptId;
+                $receipt->connectionKey = $key;
                 $receipt->payloadHash = $payloadHash;
                 $receipt->receivedAt = time();
-                if (!($this->database->save($receipt) instanceof CatalogueIssueReceipt)) {
-                    throw new RuntimeException('issue_receipt_save_failed');
-                }
+                $this->saveReceipt($receipt);
             }
 
             return ['updated' => $updated];
@@ -167,13 +180,16 @@ class IssueRepository
 
     public function delete(string $key, array $selection, string $confirmation): array
     {
-        $lock = 'WebwikingerShopware:catalogue-issues:' . $key;
+        $lock = ConnectionLifecycle::lockKey(ConnectionLifecycle::ISSUES, $key);
         $owner = hash('sha256', uniqid($lock, true));
         if (!$this->cache->add($lock, $owner, 2)) {
             return ['error' => 'issues_update_in_progress'];
         }
 
         try {
+            if ($this->lifecycle->blocksWrites($key)) {
+                return ['error' => 'connection_detached'];
+            }
             $versions = $this->selectedVersions($key, $selection);
             if ($this->confirmation($key, $versions) !== $confirmation) {
                 return ['error' => 'issue_selection_changed'];
@@ -252,6 +268,13 @@ class IssueRepository
     {
         if (!($this->database->save($issue) instanceof CatalogueIssue)) {
             throw new RuntimeException('issue_save_failed');
+        }
+    }
+
+    private function saveReceipt(CatalogueIssueReceipt $receipt): void
+    {
+        if (!($this->database->save($receipt) instanceof CatalogueIssueReceipt)) {
+            throw new RuntimeException('issue_receipt_save_failed');
         }
     }
 

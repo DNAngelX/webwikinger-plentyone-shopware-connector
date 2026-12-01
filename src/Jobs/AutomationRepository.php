@@ -10,6 +10,7 @@ use RuntimeException;
 use WebwikingerShopware\Catalogue\RetryRepository;
 use WebwikingerShopware\Models\AutomationState;
 use WebwikingerShopware\Setup\ConnectionRepository;
+use WebwikingerShopware\Setup\ConnectionLifecycle;
 use WebwikingerShopware\Setup\DraftRepository;
 
 class AutomationRepository
@@ -42,7 +43,7 @@ class AutomationRepository
 
     public function execute(string $key, string $action, array $body): array
     {
-        $lock = 'WebwikingerShopware:automation:' . $key;
+        $lock = ConnectionLifecycle::lockKey(ConnectionLifecycle::AUTOMATION, $key);
         $owner = hash('sha256', uniqid($lock, true));
         if (!$this->cache->add($lock, $owner, 2)) {
             return ['error' => 'automation_update_in_progress'];
@@ -52,6 +53,12 @@ class AutomationRepository
             $schedule = pluginApp(AutomationSchedule::class, ['data' => $model?->schedule ?? []]);
             $previous = $schedule->data();
             $connection = $this->connections->status($key);
+            if ($connection['connectionKey'] !== $key) {
+                return ['error' => 'connection_key_mismatch'];
+            }
+            if (ConnectionLifecycle::retired($connection['status'])) {
+                return $action === 'claim' ? ['connectionKey' => $key, 'claim' => null] : ['error' => 'connection_detached'];
+            }
             $now = time();
             if ($action === 'settings' || $action === 'start') {
                 $available = $this->available($connection);

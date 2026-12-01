@@ -5,6 +5,7 @@
 namespace WebwikingerShopware\Controllers;
 
 use InvalidArgumentException;
+use RuntimeException;
 use Plenty\Modules\Catalog\Contracts\TemplateContainerContract;
 use Plenty\Plugin\Application;
 use Plenty\Plugin\Controller;
@@ -45,7 +46,8 @@ class SetupController extends Controller
             'api' => 'v1',
             'operations' => ['setup.preview', 'setup.draft.list', 'setup.draft.get', 'setup.draft.save',
                 'catalogue.template', 'catalogue.preview', 'run.report', 'run.list', 'reference.list',
-                'connection.state', 'connection.change', 'catalogue.issues', 'catalogue.retry', 'automation.schedule', 'connection.domain'],
+                'connection.state', 'connection.change', 'catalogue.issues', 'catalogue.retry', 'automation.schedule',
+                'connection.domain', 'connection.cleanup'],
         ]);
     }
 
@@ -108,7 +110,11 @@ class SetupController extends Controller
             return $response->json(['error' => 'invalid_configuration', 'field' => $exception->getMessage()], 422);
         }
 
-        $draft = $this->drafts->save($configuration);
+        try {
+            $draft = $this->drafts->save($configuration);
+        } catch (RuntimeException $exception) {
+            return $this->writeConflict($response, $exception);
+        }
 
         return $response->json($this->report($draft->configuration));
     }
@@ -218,7 +224,11 @@ class SetupController extends Controller
             return $response->json(['error' => $exception->getMessage()], 422);
         }
 
-        return $response->json($runs->save($draft, $report));
+        try {
+            return $response->json($runs->save($draft, $report));
+        } catch (RuntimeException $exception) {
+            return $this->writeConflict($response, $exception);
+        }
     }
 
     public function listRuns(string $connectionKey, Request $request, Response $response, RunRepository $runs)
@@ -318,5 +328,15 @@ class SetupController extends Controller
     private function forbidden(Response $response)
     {
         return $response->json(['error' => 'administrator_required'], 403);
+    }
+
+    private function writeConflict(Response $response, RuntimeException $exception)
+    {
+        $error = $exception->getMessage();
+        if (!in_array($error, ['connection_detached', 'connection_update_in_progress', 'connection_key_mismatch'], true)) {
+            throw $exception;
+        }
+
+        return $response->json(['error' => $error], 409);
     }
 }

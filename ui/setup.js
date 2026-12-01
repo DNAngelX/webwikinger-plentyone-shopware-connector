@@ -154,6 +154,9 @@ async function api(path, body) {
         if (typeof data.error === 'string' && Object.hasOwn(domainErrors, data.error)) {
             throw new Error(domainErrors[data.error]);
         }
+        if (typeof data.error === 'string' && Object.hasOwn(maintenanceErrors, data.error)) {
+            throw new Error(maintenanceErrors[data.error]);
+        }
         if (data.field === 'orderImport') {
             throw new Error('Prüfe Standort-ID, Lager-ID, Startstatus und den dreistelligen Währungscode.');
         }
@@ -292,6 +295,7 @@ function showReport(report, message, saved = false) {
     showIssuesConnection(runConnection);
     showAutomationConnection(runConnection);
     showDomainConnection(runConnection);
+    suggestMaintenanceConnection(runConnection);
     runsStatus.textContent = '';
     runsPanel.hidden = runConnection === null;
     runsResults.hidden = true;
@@ -306,15 +310,42 @@ function showReport(report, message, saved = false) {
 function showConnectionState(state, draft) {
     connectionState = state;
     updateDomainControls();
-    connectionActivate.hidden = state.status === 'active' && state.revision === draft.revision;
+    connectionActivate.hidden = ['detached', 'purged'].includes(state.status)
+        || state.status === 'active' && state.revision === draft.revision;
     connectionPause.hidden = state.status !== 'active';
     const activeRevision = state.revision?.slice(0, 12);
     const messages = {
         unconfigured: 'Für geplante Relay-Läufe ist noch kein Entwurf freigegeben.',
         active: 'Freigegebene Revision ' + activeRevision,
         paused: 'Pausiert · Revision ' + activeRevision,
+        detached: 'Verbindung getrennt',
+        purged: 'Konfiguration entfernt',
     };
     connectionStatus.textContent = messages[state.status] || 'Unbekannter Verbindungsstatus.';
+}
+
+function refreshMaintenanceConnection(key, status) {
+    if (status === 'purged') loadDrafts(page);
+    if (stateDraft?.key !== key) return;
+    if (status !== 'purged') {
+        loadConnectionState(stateDraft);
+        loadAutomation();
+        return;
+    }
+
+    stateDraft = null;
+    connectionState = null;
+    runConnection = null;
+    catalogueRevision = null;
+    connectionPanel.hidden = runsPanel.hidden = cataloguePanel.hidden = true;
+    result.hidden = warnings.hidden = true;
+    showAutomationConnection(null);
+    showDomainConnection(null);
+    showIssuesConnection(null);
+    form.reset();
+    for (const kind of Object.keys(mappings)) mappings[kind] = [];
+    showMappings();
+    showTransportOptions();
 }
 
 async function loadConnectionState(draft) {

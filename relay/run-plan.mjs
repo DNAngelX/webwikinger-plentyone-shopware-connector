@@ -119,6 +119,7 @@ try {
     if (apply && imagesOnly && !journalPath) throw new Error('missing_PLENTY_IMAGE_JOURNAL');
     const connectionPath = api + 'connections/' + encodeURIComponent(draft.configuration.connectionKey);
     const connectionState = apply ? await request(connectionPath + '/state') : null;
+    if (['detached', 'purged'].includes(connectionState?.status)) throw new Error('connection_detached');
     const guard = requireActive || Boolean(journalPath) || Boolean(connectionState?.targetIdentity);
     if (connectionState?.targetIdentity && (connectionState.status !== 'active' || connectionState.revision !== revision)) {
         throw new Error('connection_revision_not_active');
@@ -127,6 +128,7 @@ try {
     const scheduledGuard = automationGuard(request, api, draft.configuration.connectionKey, revision,
         targeted ? 'catalogue-retry' : priceStock ? 'price-stock' : imagesOnly ? 'images' : 'catalogue');
     const beforeWrite = async () => {
+        if (!apply) return;
         if (scheduledGuard) await scheduledGuard();
         if (targeted) {
             const result = await request(connectionPath + '/catalogue-retries/' + retryId + '/renew', { leaseKey });
@@ -137,9 +139,12 @@ try {
             }
             return;
         }
-        if (guard && !scheduledGuard) {
+        if (!scheduledGuard) {
             const state = await request(connectionPath + '/state');
-            if (state.status !== 'active' || state.revision !== revision) throw new Error('connection_revision_not_active');
+            if (['detached', 'purged'].includes(state.status)) throw new Error('connection_detached');
+            if ((guard || state.targetIdentity) && (state.status !== 'active' || state.revision !== revision)) {
+                throw new Error('connection_revision_not_active');
+            }
         }
     };
     await beforeWrite();

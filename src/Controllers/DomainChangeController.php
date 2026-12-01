@@ -5,6 +5,7 @@
 namespace WebwikingerShopware\Controllers;
 
 use InvalidArgumentException;
+use RuntimeException;
 use Plenty\Plugin\Controller;
 use Plenty\Plugin\Http\Request;
 use Plenty\Plugin\Http\Response;
@@ -44,6 +45,11 @@ class DomainChangeController extends Controller
             $result = $this->connections->domainChange($connectionKey, $action, $body);
         } catch (InvalidArgumentException $exception) {
             return $response->json(['error' => $exception->getMessage()], 422);
+        } catch (RuntimeException $exception) {
+            if ($exception->getMessage() !== 'connection_update_in_progress') {
+                throw $exception;
+            }
+            return $response->json(['error' => 'connection_update_in_progress'], 409);
         }
 
         return $response->json($result, isset($result['error']) ? 409 : 200);
