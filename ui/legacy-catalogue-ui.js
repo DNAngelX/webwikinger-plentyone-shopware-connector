@@ -34,7 +34,7 @@ async function request(path, body, method = body === undefined ? 'GET' : 'POST')
     if (token) headers.Authorization = 'Bearer ' + token;
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     const result = await fetch('/rest/' + path, { method, headers, mode: 'same-origin', credentials: 'same-origin',
-        redirect: 'error', body: body === undefined ? undefined : JSON.stringify(body) });
+        redirect: 'error', signal: AbortSignal.timeout(20000), body: body === undefined ? undefined : JSON.stringify(body) });
     if (!result.ok) throw new Error('plenty_http_' + result.status);
     return result.json();
 }
@@ -54,6 +54,7 @@ function message(error) {
         catalogue_migration_write_unconfirmed: 'PlentyONE hat den gespeicherten Kataloginhalt noch nicht bestätigt. Prüfe die Vorschau erneut.',
         catalogue_migration_filter_snapshot_stale: 'Die Filterdatei weicht von den aktuellen Filtern der Altvorlage ab.',
         catalogue_migration_filter_snapshot_invalid: 'Die Filterdatei gehört zu einem anderen Katalog oder hat ein ungültiges Format.',
+        catalogue_migration_native_preview_failed: 'Die native PlentyONE-Vorschau konnte den gespeicherten Katalog nicht auslesen.',
     };
     if (text.startsWith('catalogue_migration_target_field_conflict:')) {
         const key = text.split(':')[1];

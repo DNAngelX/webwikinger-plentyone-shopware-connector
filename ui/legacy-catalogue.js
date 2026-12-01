@@ -85,16 +85,17 @@ function itemValues(value) {
 }
 
 function marketValues(value) {
-    if (!Array.isArray(value) || !value.length || value.some(id =>
+    const parts = typeof value === 'string' ? value.split(',').map(part => part.trim()) : value;
+    if (!Array.isArray(parts) || !parts.length || parts.some(id =>
         !/^\d{1,12}(?:\.\d{1,6})?$/.test(String(id)))) {
         throw new Error('catalogue_migration_markets_invalid');
     }
-    return [...new Set(value.map(Number))].sort((a, b) => a - b);
+    return [...new Set(parts.map(Number))].sort((a, b) => a - b);
 }
 
 function filterDefinition(filter) {
     if (filter.key === 'itemHasIds') return { ...filter, values: itemValues(filter.values).join(',') };
-    if (filter.key === 'variationIsVisibleForAtLeastOneMarket') return { ...filter, values: marketValues(filter.values) };
+    if (filter.key === 'variationIsVisibleForAtLeastOneMarket') return { ...filter, values: marketValues(filter.values).join(',') };
     return filter;
 }
 
@@ -131,7 +132,8 @@ function normalizeSnapshot(snapshot, source) {
         || snapshot.unsupportedFilters.some(key => typeof key !== 'string' || !idPattern.test(key))) {
         throw new Error('catalogue_migration_filter_snapshot_invalid');
     }
-    return { sourceId: source.id, legacyTemplateId: source.template, filters: snapshot.filters.map(filterDefinition),
+    return { sourceId: source.id, legacyTemplateId: source.template,
+        filters: snapshot.filters.map(row => ({ key: row.key, values: marketValues(row.values) })),
         unsupportedFilters: [...new Set(snapshot.unsupportedFilters)].sort() };
 }
 
@@ -319,6 +321,10 @@ export async function migrateLegacyCatalogue(request, sourceId, options, reviewI
         }
     }
     verifyInactive(await request(targetPath), report, target.id);
+    const nativePreview = await request(targetPath + '/preview');
+    if (!nativePreview || typeof nativePreview !== 'object' || nativePreview.error) {
+        throw new Error('catalogue_migration_native_preview_failed');
+    }
     let linkedDraft;
     if (draft) {
         const configuration = { ...draft.configuration, catalogueId: target.id };

@@ -67,6 +67,7 @@ function setup({ data = legacyContent(), targetActive = false, existing = false,
         if (path.startsWith(catalogues + '?')) return { isLastPage: true, entries: target ? [source, target] : [source] };
         if (path === catalogues + '/' + sourceId + '/content') return structuredClone(data);
         if (path === catalogues + '/' + targetId) return target;
+        if (path === catalogues + '/' + targetId + '/preview') return [];
         if (path === catalogues && method === 'POST') {
             assert.equal(body.active, false);
             assert.equal(body.template, 'template-ref');
@@ -110,7 +111,7 @@ assert.deepEqual(transferred('name'), fallback);
 assert.deepEqual(transferred('priceNet'), []);
 assert.equal(transferred('parentVariationId')[0].key, 'mainVariationId');
 assert.equal(transferred('plentyTaxId')[0].key, 'vatId');
-assert.deepEqual(applied.filters, [{ key: 'variationIsVisibleForAtLeastOneMarket', values: [12.1, 17] }, { key: 'itemHasIds', values: '8' }]);
+assert.deepEqual(applied.filters, [{ key: 'variationIsVisibleForAtLeastOneMarket', values: '12.1,17' }, { key: 'itemHasIds', values: '8' }]);
 const retry = await migrateLegacyCatalogue(test.request, sourceId, options, plan.reviewId);
 assert.equal(retry.targetId, first.targetId);
 assert.equal(retry.linkedDraft, first.linkedDraft);
