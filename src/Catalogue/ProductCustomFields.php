@@ -21,6 +21,26 @@ final class ProductCustomFields
         return (array)$decoded;
     }
 
+    public static function fileSources($input, array $otherFields): array
+    {
+        try {
+            $fields = self::values($input);
+        } catch (InvalidArgumentException $exception) {
+            throw new InvalidArgumentException('product_file_fields_invalid');
+        }
+        if (count($fields) > 15 || array_intersect_key($fields, $otherFields) !== []) {
+            throw new InvalidArgumentException('product_file_fields_invalid');
+        }
+        foreach ($fields as $source) {
+            if ($source !== null && (!is_string($source) || strlen($source) > 2048
+                || preg_match('/\A(?:https:\/\/[^\s?#]+|[0-9]+(?:\/[\p{L}\p{M}\p{N}._()+, -]+)+)\z/u', $source) !== 1)) {
+                throw new InvalidArgumentException('product_file_source_invalid');
+            }
+        }
+
+        return $fields;
+    }
+
     private static function valid(array $fields): bool
     {
         if (count($fields) > 50) {

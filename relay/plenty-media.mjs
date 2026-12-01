@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-const maxImageBytes = 12_000_000;
+const maxMediaBytes = 12_000_000;
 const extensions = new Map([
     ['image/jpeg', 'jpg'], ['image/png', 'png'], ['image/webp', 'webp'],
 ]);
@@ -111,23 +111,39 @@ export async function collectImagePlans(entries, configuration, read) {
 }
 
 export async function downloadImage(source, allowedOrigins) {
+    return await downloadMedia(source, allowedOrigins, false);
+}
+
+export async function downloadProductFile(source, allowedOrigins) {
+    return await downloadMedia(source, allowedOrigins, true);
+}
+
+async function downloadMedia(source, allowedOrigins, productFile) {
     const url = new URL(source);
-    if (!allowedOrigins.has(url.origin) || url.username || url.password) throw new Error('image_origin_not_allowed');
+    const kind = productFile ? 'product_file' : 'image';
+    const file = productFile ? kind : 'image_file';
+    if (!allowedOrigins.has(url.origin) || url.username || url.password) throw new Error(kind + '_origin_not_allowed');
     const response = await fetch(url, { signal: AbortSignal.timeout(20000), redirect: 'error' });
-    if (!response.ok) throw new Error('plenty_image_http_' + response.status);
-    const extension = extensions.get(response.headers.get('content-type')?.split(';')[0].toLowerCase());
+    if (!response.ok) throw new Error('plenty_' + kind + '_http_' + response.status);
+    const mediaType = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+    let extension = productFile && mediaType === 'application/pdf' ? 'pdf' : extensions.get(mediaType);
+    if (productFile && mediaType === 'application/octet-stream') extension = 'binary';
     if (!extension || !response.body) {
         await response.body?.cancel();
-        throw new Error('image_file_type_unsupported');
+        throw new Error(file + '_type_unsupported');
     }
     const chunks = [];
     let size = 0;
     for await (const chunk of response.body) {
         size += chunk.byteLength;
-        if (size > maxImageBytes) throw new Error('image_file_too_large');
+        if (size > maxMediaBytes) throw new Error(file + '_too_large');
         chunks.push(chunk);
     }
     const bytes = Buffer.concat(chunks, size);
-    if (!matchesImageType(bytes, extension)) throw new Error('image_file_type_mismatch');
+    const pdf = bytes.toString('ascii', 0, 5) === '%PDF-';
+    if (extension === 'binary') extension = pdf ? 'pdf' : [...extensions.values()].find(type => matchesImageType(bytes, type));
+    if (!extension || (extension === 'pdf' ? !pdf : !matchesImageType(bytes, extension))) {
+        throw new Error(file + '_type_mismatch');
+    }
     return { bytes, extension };
 }

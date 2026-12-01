@@ -699,6 +699,16 @@ keys outside the mapping stay in place. Configure Shopware custom field
 definitions and product assignment for fields you want visible in Administration.
 Use the translation catalogue's `translationCustomFields` for other languages.
 
+For Shopware media field definitions, map `productFileFields` to a JSON object
+with the field names and HTTPS source URLs. A PlentyONE file property path such
+as `123/manual.pdf` uses the tenant CDN base from `PLENTY_PRODUCT_FILE_BASE_URL`.
+The relay downloads PDFs and supported product image formats only from
+`PLENTY_MEDIA_ORIGINS` and attaches confirmed Shopware media IDs to the fields.
+The optional `productFiles` entry in `mappings.mediaFolder` overrides `default`.
+An explicit `null` clears the field value. Previously uploaded media remain
+available for other references. Reused content shares a media ID within the
+connection and media folder.
+
 ### Export product translations
 
 Assign a native catalogue to each additional Shopware language in **Übersetzungskataloge**.

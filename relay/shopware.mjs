@@ -899,8 +899,19 @@ export class ShopwareAdmin {
             throw new Error('catalogue_category_media_invalid');
         }
         const mediaId = this.#id('category-media', id, scope, folder ?? 'default', createHash('sha256').update(bytes).digest('hex'));
-        const uploaded = await this.#ensureImageFile(mediaId, 'ww-category-' + mediaId, bytes, extension, folder, beforeWrite);
+        const uploaded = await this.#ensureMediaFile(mediaId, 'ww-category-' + mediaId, bytes, extension, folder, beforeWrite);
         if (folder && uploaded.mediaFolderId !== folder) throw new Error('media_folder_not_confirmed');
+        return mediaId;
+    }
+
+    async ensureProductFile(scope, bytes, extension, folder, beforeWrite) {
+        if (!/^[a-f0-9]{64}$/.test(scope ?? '') || !Buffer.isBuffer(bytes) || bytes.length < 1 || bytes.length > 12_000_000
+            || !['png', 'jpg', 'webp', 'pdf'].includes(extension) || (folder !== undefined && !shopwareId.test(folder))) {
+            throw new Error('product_file_upload_invalid');
+        }
+        const mediaId = this.#id('product-file', scope, folder ?? 'default', extension, createHash('sha256').update(bytes).digest('hex'));
+        const uploaded = await this.#ensureMediaFile(mediaId, 'ww-product-file-' + mediaId, bytes, extension, folder, beforeWrite);
+        if (uploaded.fileExtension !== extension || (folder && uploaded.mediaFolderId !== folder)) throw new Error('product_file_upload_unconfirmed');
         return mediaId;
     }
 
@@ -1325,7 +1336,7 @@ export class ShopwareAdmin {
                 && !previousMediaIds.includes(currentAssignment?.mediaId)))) {
             throw new Error('image_assignment_conflict');
         }
-        const uploadedFields = await this.#ensureImageFile(mediaId, 'ww-' + mediaId, bytes, extension, mediaFolderId);
+        const uploadedFields = await this.#ensureMediaFile(mediaId, 'ww-' + mediaId, bytes, extension, mediaFolderId);
         const normalizedTitle = typeof title === 'string' ? title : '';
         const normalizedAlt = typeof alt === 'string' ? alt : '';
         if ((uploadedFields.title ?? '') !== normalizedTitle || (uploadedFields.alt ?? '') !== normalizedAlt
@@ -1355,7 +1366,7 @@ export class ShopwareAdmin {
         return { mediaId, productMediaId };
     }
 
-    async #ensureImageFile(mediaId, fileName, bytes, extension, mediaFolderId, beforeWrite) {
+    async #ensureMediaFile(mediaId, fileName, bytes, extension, mediaFolderId, beforeWrite) {
         const path = '/api/media/' + mediaId;
         const media = await this.#request(path, { allowNotFound: true });
         if (!media) {

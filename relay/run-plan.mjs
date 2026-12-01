@@ -9,6 +9,7 @@ import { retryOutcomes } from './catalogue-retry-outcomes.mjs';
 import { automationGuard } from './automation-guard.mjs';
 import { catalogueReadQuery, validCatalogueRead } from './catalogue-read.mjs';
 import { applyCrossSelling, catalogueOwnershipScope } from './cross-selling.mjs';
+import { resolveProductFiles } from './product-files.mjs';
 import { referenceDataPlans, referenceLayoutMissing, referencesForProduct } from './reference-data.mjs';
 
 const revisionPattern = /^[a-f0-9]{64}$/;
@@ -274,7 +275,7 @@ try {
     const referencePlans = provisionReferences ? referenceDataPlans(preview, draft.configuration) : new Map();
     if (apply && (contextual || advanced || purchasePrices || provisionOptions || provisionReferences || (!priceStock && !imagesOnly && (exportCrossSelling
         || preview.products.some(product => product.catalogueAssociations !== undefined || product.seoUrl !== undefined
-            || product.productCustomFields !== undefined))))) {
+            || product.productCustomFields !== undefined || product.productFileFields !== undefined))))) {
         guard = true;
         await beforeWrite();
     }
@@ -369,6 +370,7 @@ try {
         const propertyGroups = new Map();
         const variantOptions = new Map();
         const referenceWrites = new Map();
+        const uploadedProductFiles = new Map();
         const products = new Map(preview.products.map(product => [product.id, product]));
         const targets = new Set([...products.keys(), ...plans.keys()]);
         const crossSellingPlans = [];
@@ -425,7 +427,8 @@ try {
                         }
                         await referenceWrites.get(target);
                     }
-                    const { catalogueAssociations, dynamicPropertyOptions, crossSelling, attributeOptions, optionProvisioning, seoUrl, productCustomFields,
+                    const { catalogueAssociations, dynamicPropertyOptions, crossSelling, attributeOptions, optionProvisioning, seoUrl,
+                        productCustomFields, productFileFields,
                         advancedPrices: priceTiers, ...shopwareProduct } = product;
                     if (nativeOptions && mappedIds.has(product.id)) delete shopwareProduct.configuratorSettings;
                     if (dynamicPropertyOptions !== undefined && (!Array.isArray(dynamicPropertyOptions)
@@ -460,8 +463,10 @@ try {
                         await beforeWrite();
                         await shopware.syncAdvancedPrices(saved, associationScope, priceTiers);
                     }
-                    if (productCustomFields !== undefined) {
-                        await shopware.syncBaseProductCustomFields(saved, productCustomFields, beforeWrite);
+                    if (productCustomFields !== undefined || productFileFields !== undefined) {
+                        const files = productFileFields === undefined ? {} : await resolveProductFiles(productFileFields,
+                            draft.configuration, process.env, shopware, associationScope, beforeWrite, uploadedProductFiles);
+                        await shopware.syncBaseProductCustomFields(saved, { ...productCustomFields, ...files }, beforeWrite);
                     }
                     if (catalogueAssociations !== undefined) {
                         if (dynamicPropertyOptions?.length) {

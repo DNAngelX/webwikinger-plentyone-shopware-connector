@@ -75,6 +75,13 @@ same(['fabric' => 'linen', 'count' => 0, 'eco' => false, 'colors' => ['blue', 'b
 same(['product_custom_fields_invalid'], \WebwikingerShopware\Catalogue\ProductDetails::inspect([
     'productCustomFields' => '{"fabric":{"invalid":true}}',
 ], [])['issues'], 'Objects nested within base custom fields are rejected');
+$productFiles = \WebwikingerShopware\Catalogue\ProductDetails::inspect([
+    'productFileFields' => '{"manual":"123/Anleitung.pdf","previous":null}',
+], []);
+same(['manual' => '123/Anleitung.pdf', 'previous' => null], $productFiles['fields']['productFileFields'], 'Media references support a PlentyONE relative file path and explicit clearing');
+same(['product_file_fields_invalid'], \WebwikingerShopware\Catalogue\ProductDetails::inspect([
+    'productFileFields' => '{"manual":"123/Anleitung.pdf"}', 'productCustomFields' => '{"manual":"text"}',
+], [])['issues'], 'One Shopware field cannot be mapped as both media and a scalar');
 
 $draft = [
     'connectionKey' => 'demo',

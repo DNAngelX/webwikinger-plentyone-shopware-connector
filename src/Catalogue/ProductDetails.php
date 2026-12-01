@@ -19,6 +19,7 @@ final class ProductDetails
                 'metaDescription' => 'Meta-Beschreibung / Meta description',
                 'keywords' => 'SEO-Schlagwörter / SEO keywords',
                 'productCustomFields' => 'Produktzusatzfelder (JSON) / Product custom fields (JSON)',
+                'productFileFields' => 'Dateien für Produktzusatzfelder (JSON) / Product custom field files (JSON)',
             ],
         ],
         'delivery' => [
@@ -71,6 +72,14 @@ final class ProductDetails
             $customFields = ProductCustomFields::values($row['productCustomFields'] ?? null);
             if ($customFields !== []) {
                 $fields['productCustomFields'] = $customFields;
+            }
+        } catch (InvalidArgumentException $exception) {
+            $issues[] = $exception->getMessage();
+        }
+        try {
+            $files = ProductCustomFields::fileSources($row['productFileFields'] ?? null, $fields['productCustomFields'] ?? []);
+            if ($files !== []) {
+                $fields['productFileFields'] = $files;
             }
         } catch (InvalidArgumentException $exception) {
             $issues[] = $exception->getMessage();
