@@ -138,6 +138,14 @@ try {
     const reuse = { ...renamed, shopwareGroupId: existing.groupId, group: null };
     assert.equal(await admin.resolveVariantAttributeOption(reuse, '2'.repeat(64), false), provisioned);
     assert.equal(referenceWrites, 3);
+    const dynamicGroup = await admin.resolveDynamicPropertyGroup(attributes.attributeId, attributes.group, scope);
+    assert.notEqual(dynamicGroup, existing.groupId);
+    assert.equal(references.get('property_group:' + dynamicGroup).name, 'Color');
+    assert.equal(referenceWrites, 4);
+    assert.equal(await admin.resolveDynamicPropertyGroup(attributes.attributeId, attributes.group, scope), dynamicGroup);
+    assert.equal(referenceWrites, 4);
+    assert.notEqual(await admin.resolveDynamicPropertyGroup(attributes.attributeId, attributes.group, '2'.repeat(64)), dynamicGroup);
+    assert.equal(referenceWrites, 5);
 } finally {
     globalThis.fetch = originalFetch;
 }

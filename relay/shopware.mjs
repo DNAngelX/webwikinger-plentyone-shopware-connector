@@ -1053,6 +1053,20 @@ export class ShopwareAdmin {
         }
     }
 
+    async resolveDynamicPropertyGroup(propertyId, group, scope) {
+        if (!/^[a-f0-9]{64}$/.test(scope ?? '') || !Number.isInteger(propertyId) || propertyId < 1 || propertyId > 2147483647) {
+            throw new Error('dynamic_property_group_invalid');
+        }
+        const id = this.#id('dynamic-property-group', scope, propertyId);
+        const labels = await this.#referenceLabels(group);
+        const existing = await this.#variantReference('property_group', id);
+        if (!this.#variantLabelsMatch(existing, labels)) {
+            await this.#saveVariantReference('property_group', id, labels,
+                existing === null ? { displayType: 'text', sortingType: 'alphanumeric', filterable: true } : {});
+        }
+        return id;
+    }
+
     async resolvePropertyOption({ shopwareGroupId, value }) {
         if (!shopwareId.test(shopwareGroupId ?? '') || typeof value !== 'string' || value.trim() !== value
             || value === '' || Buffer.byteLength(value) > 255) {

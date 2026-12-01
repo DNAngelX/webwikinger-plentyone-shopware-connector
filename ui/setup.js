@@ -222,6 +222,7 @@ function productDetailIssue(code) {
     }
     if (reason === 'product_dynamic_property_unmapped') return 'Für die PlentyONE-Eigenschaft ' + field + ' fehlt eine Wertzuordnung.';
     if (reason === 'product_dynamic_property_value_invalid') return 'Für die PlentyONE-Eigenschaft ' + field + ' fehlt ein gültiger Wert in der gewählten Sprache.';
+    if (reason === 'product_dynamic_property_group_name_missing') return 'Für die PlentyONE-Eigenschaft ' + field + ' fehlt ein Gruppenname. Ergänze einen Namen in PlentyONE oder wähle eine vorhandene Shopware-Gruppe.';
     if (reason === 'product_field_invalid' && Object.hasOwn(productDetailLabels, field)) {
         return 'Prüfe das Katalogfeld „' + productDetailLabels[field] + '“. Der Wert ist ungültig.';
     }
@@ -936,9 +937,21 @@ function showDynamicProperties() {
         legend.textContent = 'Eigenschaft ' + (index + 1);
         const fields = document.createElement('div');
         fields.className = 'fields';
+        const groupField = dynamicInput('shopwareGroupId', 'Vorhandene Shopware-Gruppen-ID (optional)', 32, rule);
+        const groupId = groupField.querySelector('input');
+        const createLabel = document.createElement('label');
+        const create = document.createElement('input');
+        create.type = 'checkbox';
+        create.dataset.field = 'createShopwareGroup';
+        create.checked = rule.createShopwareGroup === true;
+        groupId.disabled = create.checked;
+        create.addEventListener('change', () => {
+            rule.createShopwareGroup = create.checked;
+            groupId.disabled = create.checked;
+        });
+        createLabel.append(create, ' Shopware-Gruppe automatisch anlegen');
         fields.append(dynamicInput('propertyId', 'PlentyONE-Eigenschafts-ID', 10, rule),
-            dynamicInput('language', 'Quellsprache, z. B. de', 2, rule),
-            dynamicInput('shopwareGroupId', 'Shopware-Gruppen-ID für automatische Optionen', 32, rule));
+            dynamicInput('language', 'Quellsprache, z. B. de', 2, rule), groupField, createLabel);
         group.append(legend, fields);
         for (const [valueIndex, value] of rule.values.entries()) {
             const row = document.createElement('div');
@@ -987,7 +1000,8 @@ function normalizedDynamicProperties() {
         };
         const propertyId = Number(rule.propertyId);
         const language = rule.language.trim().toLowerCase();
-        const shopwareGroupId = rule.shopwareGroupId?.trim() || null;
+        const createShopwareGroup = rule.createShopwareGroup === true;
+        const shopwareGroupId = createShopwareGroup ? null : rule.shopwareGroupId?.trim() || null;
         if (!/^[1-9][0-9]*$/.test(String(rule.propertyId)) || propertyId > 2147483647 || propertyIds.has(propertyId)) {
             invalid('propertyId', 'Gib jede PlentyONE-Eigenschafts-ID einmal als positive ganze Zahl an.');
         }
@@ -1006,7 +1020,7 @@ function normalizedDynamicProperties() {
             names.add(value);
             return { value, shopwareId };
         });
-        return { propertyId, language, shopwareGroupId, values };
+        return { propertyId, language, shopwareGroupId, values, ...(createShopwareGroup ? { createShopwareGroup } : {}) };
     });
 }
 

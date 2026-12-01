@@ -1975,9 +1975,18 @@
                             "additionalProperties": false
                           },
                           "dynamicPropertyOptions": {"type": "array", "maxItems": 100, "items": {
-                            "type": "object", "required": ["shopwareGroupId", "value"],
+                            "type": "object", "required": ["value"], "additionalProperties": false,
+                            "oneOf": [{"required": ["shopwareGroupId"]}, {"required": ["propertyId", "group"]}],
                             "properties": {
                               "shopwareGroupId": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+                              "propertyId": {"type": "integer", "minimum": 1},
+                              "group": {"type": "object", "required": ["name", "translations"], "properties": {
+                                "name": {"type": "string", "minLength": 1, "maxLength": 255},
+                                "translations": {"type": "array", "items": {"type": "object", "required": ["language", "name"], "properties": {
+                                  "language": {"type": "string", "pattern": "^[a-z]{2}$"},
+                                  "name": {"type": "string", "minLength": 1, "maxLength": 255}
+                                }}}
+                              }},
                               "value": {"type": "string", "minLength": 1, "maxLength": 255}
                             }
                           }
@@ -2639,6 +2648,7 @@
                 "propertyId": {"type": "integer", "minimum": 1, "maximum": 2147483647},
                 "language": {"type": "string", "pattern": "^[a-z]{2}$", "default": "de"},
                 "shopwareGroupId": {"type": ["string", "null"], "pattern": "^[a-f0-9]{32}$", "description": "Existing Shopware group for matching or creating options after manual mappings."},
+                "createShopwareGroup": {"type": "boolean", "default": false, "description": "Create a dedicated group with the PlentyONE property's names when an unmapped value is first exported. Requires shopwareGroupId to be omitted or null."},
                 "values": {"type": "array", "maxItems": 1000, "items": {
                   "type": "object", "additionalProperties": false, "required": ["value", "shopwareId"],
                   "properties": {

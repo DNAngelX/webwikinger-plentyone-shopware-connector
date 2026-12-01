@@ -20,6 +20,7 @@ final class PropertyValues
                 $issues[] = 'product_dynamic_property_value_invalid:' . $id;
                 continue;
             }
+            $group = ($rule['createShopwareGroup'] ?? false) ? self::group($relation['property'], $rule['language']) : null;
             foreach ($values as $value) {
                 $option = $rule['valuesByName'][$value] ?? null;
                 if ($option !== null) {
@@ -27,6 +28,10 @@ final class PropertyValues
                 } elseif ($rule['shopwareGroupId'] !== null) {
                     $key = $rule['shopwareGroupId'] . ':' . $value;
                     $create[$key] = ['shopwareGroupId' => $rule['shopwareGroupId'], 'value' => $value];
+                } elseif ($group !== null) {
+                    $create[$id . ':' . $value] = ['propertyId' => $id, 'value' => $value, 'group' => $group];
+                } elseif ($rule['createShopwareGroup'] ?? false) {
+                    $issues[] = 'product_dynamic_property_group_name_missing:' . $id;
                 } else {
                     $issues[] = 'product_dynamic_property_unmapped:' . $id;
                     $unmapped[$id . ':' . $value] = ['propertyId' => $id, 'value' => $value];
@@ -38,6 +43,29 @@ final class PropertyValues
 
         return ['issues' => array_values(array_unique($issues)), 'optionIds' => array_keys($options),
             'create' => array_values($create), 'unmapped' => array_values($unmapped)];
+    }
+
+    private static function group(array $property, string $language): ?array
+    {
+        $names = [];
+        foreach ($property['names'] ?? [] as $row) {
+            $lang = $row['lang'] ?? null;
+            $name = is_string($row['name'] ?? null) ? trim($row['name']) : '';
+            if (is_string($lang) && preg_match('/\A[a-z]{2}\z/', $lang) === 1 && $name !== '' && strlen($name) <= 255) {
+                $names[$lang] = $name;
+            }
+        }
+        ksort($names, SORT_STRING);
+        $name = $names[$language] ?? ($names['de'] ?? ($names['en'] ?? (array_values($names)[0] ?? null)));
+        if ($name === null) {
+            return null;
+        }
+        $translations = [];
+        foreach ($names as $lang => $label) {
+            $translations[] = ['language' => $lang, 'name' => $label];
+        }
+
+        return ['name' => $name, 'translations' => $translations];
     }
 
     private static function values(array $relation, string $language): ?array

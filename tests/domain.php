@@ -333,6 +333,10 @@ rejected(fn () => SetupConfiguration::normalize($draft + ['exportCrossSelling' =
 same($freeDraft, SetupConfiguration::normalize($freeDraft), 'Dynamic property rules survive a draft round trip');
 same($freeDraft, SetupConfiguration::normalize($draft + ['dynamicProperties' => array_reverse($freeRules)]), 'Dynamic property rules are canonical');
 rejected(fn () => SetupConfiguration::normalize($draft + ['dynamicProperties' => [$freeRules[0], $freeRules[0]]]), 'dynamicProperties');
+$autoGroupDraft = SetupConfiguration::normalize($draft + ['dynamicProperties' => [['propertyId' => 78, 'createShopwareGroup' => true]]]);
+same(true, $autoGroupDraft['dynamicProperties'][0]['createShopwareGroup'], 'Automatic groups require an explicit choice');
+same($autoGroupDraft, SetupConfiguration::normalize($autoGroupDraft), 'Automatic group rules survive a draft round trip');
+rejected(fn () => SetupConfiguration::normalize($draft + ['dynamicProperties' => [$freeRules[1] + ['createShopwareGroup' => true]]]), 'dynamicProperties');
 $freeReferences = $links + ['dynamicPropertyRules' => [
     78 => ['language' => 'de', 'valuesByName' => ['Steel' => $manufacturerId], 'shopwareGroupId' => null],
     74 => ['language' => 'de', 'valuesByName' => [], 'shopwareGroupId' => $unitId],
@@ -356,6 +360,17 @@ $freePreview = ProductPreview::batch([$freeRow], $taxes, $currency, '1:demo', []
 same([], $freePreview['products'], 'Block product writes on unmapped free values');
 same(['product_dynamic_property_unmapped:78'], $freePreview['entries'][0]['issues'], 'Name the property with an unmapped value');
 same([['propertyId' => 78, 'value' => 'Wood']], $freePreview['entries'][0]['unmappedDynamicProperties'], 'Show the exact unmapped value in the preview');
+$freeReferences['dynamicPropertyRules'][78]['createShopwareGroup'] = true;
+same(['product_dynamic_property_group_name_missing:78'], ProductPreview::check($freeRow, $taxes, null, $freeReferences)['issues'],
+    'Require a real source label before provisioning a group');
+$freeRow['_dynamicPropertyRows'][0]['property']['names'] = [['lang' => 'en', 'name' => 'Material'], ['lang' => 'de', 'name' => 'Werkstoff']];
+$autoPreview = ProductPreview::batch([$freeRow], $taxes, $currency, '1:demo', [], null, $freeReferences);
+same(['name' => 'Werkstoff', 'translations' => [['language' => 'de', 'name' => 'Werkstoff'], ['language' => 'en', 'name' => 'Material']]],
+    $autoPreview['products'][0]['dynamicPropertyOptions'][0]['group'], 'A free value can provision a translated property group');
+$freeRow['_dynamicPropertyRows'][0]['values'][1]['value'] = ' Steel ';
+$manualPreview = ProductPreview::batch([$freeRow], $taxes, $currency, '1:demo', [], null, $freeReferences);
+same([['shopwareGroupId' => $unitId, 'value' => '0']], $manualPreview['products'][0]['dynamicPropertyOptions'],
+    'Explicit value mappings take priority over automatic group creation');
 $child = array_replace($variant, ['variationId' => '91', 'parentVariationId' => '90', 'productNumber' => 'WW-91']);
 same(['variant_options_required'], ProductPreview::check($child, $taxes)['issues'], 'Reject variant without target options');
 $child['optionIds'] = [str_repeat('b', 32)];

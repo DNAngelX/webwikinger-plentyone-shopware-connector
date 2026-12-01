@@ -61,9 +61,10 @@ class CoreAccountApi
             . ($search === '' ? '' : (preg_match('/\A[1-9][0-9]{0,9}\z/', $search) === 1 ? '&id=' : '&name=') . rawurlencode($search)));
     }
 
-    public function variationPropertyValues(Request $request, array $variationIds, array $propertyIds, int $page): array
+    public function variationPropertyValues(Request $request, array $variationIds, array $propertyIds, int $page, bool $includeNames): array
     {
-        return $this->get($request, 'v2/properties/relations?type=item&with=values,property&itemsPerPage=250&page=' . $page
+        return $this->get($request, 'v2/properties/relations?type=item&with=values,' . ($includeNames ? 'property.names' : 'property')
+            . '&itemsPerPage=250&page=' . $page
             . '&targetId=' . rawurlencode('in:' . implode(',', $variationIds))
             . '&propertyId=' . rawurlencode('in:' . implode(',', $propertyIds)));
     }

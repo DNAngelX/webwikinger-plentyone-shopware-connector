@@ -95,7 +95,7 @@ class CatalogueService
         $productVisibility = !$priceStock && !$imagesOnly && ($configuration['exportProductVisibility'] ?? false);
         if (!$priceStock && !$imagesOnly) {
             $rows = $this->variantOptions->enrich($request, $rows, $variantMappings, $overrides, null, $attributeGroups);
-            $rows = $this->dynamicProperties->enrich($request, $rows, array_keys($references['dynamicPropertyRules']));
+            $rows = $this->dynamicProperties->enrich($request, $rows, $references['dynamicPropertyRules']);
             if ($productVisibility) {
                 $rows = $this->visibility->enrich($request, $rows, $configuration['channelAssignments'], $overrides);
             }
@@ -191,7 +191,7 @@ class CatalogueService
             }
             if (!$priceStock && !$imagesOnly) {
                 $rows = $this->variantOptions->enrich($request, $rows, $variantMappings, $overrides, $targets, $attributeGroups);
-                $rows = $this->dynamicProperties->enrich($request, $rows, array_keys($references['dynamicPropertyRules']), $targets);
+                $rows = $this->dynamicProperties->enrich($request, $rows, $references['dynamicPropertyRules'], $targets);
                 if ($productVisibility) {
                     $rows = $this->visibility->enrich($request, $rows, $configuration['channelAssignments'], $overrides, $targets);
                 }

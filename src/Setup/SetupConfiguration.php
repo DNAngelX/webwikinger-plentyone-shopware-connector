@@ -395,11 +395,13 @@ final class SetupConfiguration
         $valueCount = 0;
         foreach ($rules as $rule) {
             $rule = self::arrayValue($rule, 'dynamicProperties');
-            self::assertKeys($rule, ['propertyId', 'language', 'shopwareGroupId', 'values']);
+            self::assertKeys($rule, ['propertyId', 'language', 'shopwareGroupId', 'createShopwareGroup', 'values']);
             $id = self::positiveInteger($rule['propertyId'] ?? null, 'dynamicProperties');
             $language = $rule['language'] ?? 'de';
             $group = $rule['shopwareGroupId'] ?? null;
+            $create = $rule['createShopwareGroup'] ?? false;
             if ($id > 2147483647 || isset($result[$id]) || !is_string($language) || preg_match('/\A[a-z]{2}\z/', $language) !== 1
+                || !is_bool($create) || ($create && $group !== null)
                 || ($group !== null && (!is_string($group) || preg_match('/\A[a-f0-9]{32}\z/', $group) !== 1))) {
                 throw new InvalidArgumentException('dynamicProperties');
             }
@@ -418,6 +420,9 @@ final class SetupConfiguration
             ksort($mappings, SORT_STRING);
             $result[$id] = ['propertyId' => $id, 'language' => $language, 'shopwareGroupId' => $group,
                 'values' => array_values($mappings)];
+            if ($create) {
+                $result[$id]['createShopwareGroup'] = true;
+            }
         }
         ksort($result, SORT_NUMERIC);
 

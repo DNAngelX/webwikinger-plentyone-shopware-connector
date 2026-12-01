@@ -201,6 +201,8 @@ try {
     const exportVisibility = !priceStock && !imagesOnly && draft.configuration.exportProductVisibility === true;
     const provisionReferences = !priceStock && !imagesOnly && jobs.referenceData === true;
     const attributeGroups = new Map((draft.configuration.variantAttributeGroups ?? []).map(row => [row.attributeId, row.shopwareGroupId]));
+    const automaticPropertyGroups = new Set((draft.configuration.dynamicProperties ?? [])
+        .filter(row => row.createShopwareGroup === true).map(row => row.propertyId));
     const nativeOptions = draft.configuration.mappings?.variantOption?.length > 0 || attributeGroups.size > 0;
     const provisionOptions = !priceStock && !imagesOnly && attributeGroups.size > 0;
     if (imagesOnly && (prefetch || draft.configuration.dynamicProperties?.length || exportCrossSelling || draft.configuration.exportProductVisibility || priceContexts.length
@@ -362,6 +364,7 @@ try {
         const associationScope = catalogueOwnershipScope(plentyBase, draft.configuration.connectionKey);
         const mappedIds = new Set([...overrides.values()].filter(Boolean));
         const propertyOptions = new Map();
+        const propertyGroups = new Map();
         const variantOptions = new Map();
         const referenceWrites = new Map();
         const products = new Map(preview.products.map(product => [product.id, product]));
@@ -424,7 +427,9 @@ try {
                         advancedPrices: priceTiers, ...shopwareProduct } = product;
                     if (nativeOptions && mappedIds.has(product.id)) delete shopwareProduct.configuratorSettings;
                     if (dynamicPropertyOptions !== undefined && (!Array.isArray(dynamicPropertyOptions)
-                        || dynamicPropertyOptions.length > 100 || !Array.isArray(catalogueAssociations?.propertyOption))) {
+                        || dynamicPropertyOptions.length > 100 || !Array.isArray(catalogueAssociations?.propertyOption)
+                        || dynamicPropertyOptions.some(option => !option || (option.propertyId !== undefined
+                            && (!automaticPropertyGroups.has(option.propertyId) || option.shopwareGroupId !== undefined || !option.group))))) {
                         throw new Error('dynamic_property_plan_invalid');
                     }
                     if (optionProvisioning !== undefined) {
@@ -457,10 +462,18 @@ try {
                         if (dynamicPropertyOptions?.length) {
                             const options = new Set(catalogueAssociations.propertyOption);
                             for (const option of dynamicPropertyOptions) {
-                                const key = JSON.stringify([option?.shopwareGroupId, option?.value]);
+                                let { shopwareGroupId, propertyId, value } = option;
+                                if (propertyId !== undefined) {
+                                    if (!propertyGroups.has(propertyId)) {
+                                        await beforeWrite();
+                                        propertyGroups.set(propertyId, await shopware.resolveDynamicPropertyGroup(propertyId, option.group, associationScope));
+                                    }
+                                    shopwareGroupId = propertyGroups.get(propertyId);
+                                }
+                                const key = JSON.stringify([shopwareGroupId, value]);
                                 if (!propertyOptions.has(key)) {
                                     await beforeWrite();
-                                    propertyOptions.set(key, await shopware.resolvePropertyOption(option));
+                                    propertyOptions.set(key, await shopware.resolvePropertyOption({ shopwareGroupId, value }));
                                 }
                                 options.add(propertyOptions.get(key));
                             }
