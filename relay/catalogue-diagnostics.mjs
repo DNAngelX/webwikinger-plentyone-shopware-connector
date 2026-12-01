@@ -46,10 +46,10 @@ export function catalogueObservations(entries, summary, mediaObserved) {
     return [...observations.values()];
 }
 
-export async function publishObservations(request, path, batch) {
+export async function publishObservations(request, path, { segmentOffset = 0, ...batch }) {
     let updated = 0;
     for (let start = 0; start < batch.entries.length; start += 125) {
-        const body = { ...batch, segment: start / 125 + 1, entries: batch.entries.slice(start, start + 125) };
+        const body = { ...batch, segment: segmentOffset + start / 125 + 1, entries: batch.entries.slice(start, start + 125) };
         for (let attempt = 0; attempt < 3; attempt++) {
             try {
                 const result = await request(path, body);

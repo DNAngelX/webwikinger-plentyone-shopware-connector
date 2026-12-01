@@ -104,6 +104,18 @@ function productDetailIssue(code) {
     }
     return null;
 }
+function crossSellingIssue(code) {
+    const target = /^cross_selling_target_main_variation_missing:([1-9][0-9]*)$/.exec(code);
+    if (target) return 'Für die Empfehlung zu PlentyONE-Artikel ' + target[1] + ' fehlt die Hauptvariante.';
+    if (code === 'cross_selling_source_variation_missing') return 'Die PlentyONE-Variante für das Cross-Selling konnte nicht geladen werden.';
+    if (code === 'cross_selling_source_unavailable') return 'PlentyONE hat die Produktempfehlungen nicht vollständig geliefert. Starte den Lauf erneut.';
+    if (code === 'cross_selling_group_limit') return 'Eine Cross-Selling-Gruppe überschreitet die Grenze von 100 Zielartikeln.';
+    if (code.endsWith(':cross_selling_target_missing')) return 'Mindestens eine Produktempfehlung fehlt in Shopware. Prüfe Katalogfilter und Produktzuordnungen.';
+    if (code.endsWith(':cross_selling_scope_conflict')) return 'Eine andere Verbindung verwaltet die Cross-Selling-Gruppe dieses Produkts.';
+    if (code.endsWith(':cross_selling_group_conflict')) return 'Eine Cross-Selling-Gruppe wurde in Shopware auf einen anderen Gruppentyp umgestellt.';
+    if (code.endsWith(':cross_selling_product_mismatch')) return 'Prüfe, ob die Shopware-Zuordnung für Cross-Selling auf den richtigen Hauptartikel verweist.';
+    return null;
+}
 const catalogueErrors = {
     catalogue_required: 'Der gespeicherte Entwurf hat keinen Katalog.',
     wrong_catalogue_template: 'Der Katalog verwendet eine andere Vorlage als „shopware-products“.',
@@ -415,6 +427,7 @@ function configuration() {
         plentyClientId: Number(fields.get('plentyClientId')),
         catalogueId: fields.get('catalogueId') || null,
         priceCurrencyId: fields.get('priceCurrencyId') || null,
+        ...(fields.has('exportCrossSelling') ? { exportCrossSelling: true } : {}),
         channelAssignments: channel.map(row => ({ plentyReferrerId: Number(row.plentyId), shopwareSalesChannelId: row.shopwareId })),
         mappings: typedMappings,
         ...(dynamicProperties.length ? { dynamicProperties: normalizedDynamicProperties() } : {}),
@@ -541,6 +554,7 @@ async function openDraft(revision) {
             form.elements.namedItem(key).value = config[key] ?? '';
         }
         showTransportOptions();
+        form.elements.namedItem('exportCrossSelling').checked = config.exportCrossSelling === true;
         for (const checkbox of form.querySelectorAll('input[name=jobs]')) {
             checkbox.checked = config.jobs[checkbox.value] === true;
         }
@@ -651,6 +665,8 @@ async function checkCatalogue(job) {
                     }
                     issues.append(unmapped);
                 }
+            } else if (entry.crossSellingIssue) {
+                issues.textContent = crossSellingIssue(entry.crossSellingIssue) ?? 'Produktempfehlungen konnten nicht vorbereitet werden.';
             } else {
                 issues.textContent = 'Exportdaten vollständig';
                 issues.className = 'catalogue-ok';

@@ -7,6 +7,7 @@ import { imageFailure, imageScope, syncImages } from './image-sync.mjs';
 import { catalogueObservations, publishObservations } from './catalogue-diagnostics.mjs';
 import { retryOutcomes } from './catalogue-retry-outcomes.mjs';
 import { automationGuard } from './automation-guard.mjs';
+import { applyCrossSelling, catalogueOwnershipScope } from './cross-selling.mjs';
 
 const revisionPattern = /^[a-f0-9]{64}$/;
 const shopwareId = /^[a-f0-9]{32}$/;
@@ -20,6 +21,7 @@ const images = flags.has('--images') || imagesOnly;
 const priceStock = flags.has('--price-stock');
 const record = flags.has('--record-run');
 const requireActive = flags.has('--require-active');
+const deferCrossSelling = flags.has('--defer-cross-selling');
 const diagnosticOptions = options.filter(option => option.startsWith('--diagnostic-run='));
 const diagnosticRun = diagnosticOptions[0]?.slice(17);
 const retryOptions = options.filter(option => option.startsWith('--retry-id='));
@@ -31,6 +33,7 @@ if (!revisionPattern.test(revision ?? '') || flags.size !== options.length
     || ((record || requireActive) && !apply)
     || (priceStock && images)
     || (imagesOnly && flags.has('--images'))
+    || (deferCrossSelling && (!apply || !requireActive || page === null || !diagnosticRun || priceStock || imagesOnly))
     || diagnosticOptions.length > 1 || (diagnosticRun !== undefined && (!/^[a-f0-9]{32}$/.test(diagnosticRun) || !apply || record))
     || pages.length > 1 || (page !== null && (!/^[1-9][0-9]{0,4}$/.test(pages[0].slice(7)) || page > 10000))
     || retryOptions.length > 1 || variationOptions.length > 1 || targeted !== (variationOptions.length === 1)
@@ -41,7 +44,7 @@ if (!revisionPattern.test(revision ?? '') || flags.size !== options.length
     || options.some(option => !option.startsWith('--page=')
         && !option.startsWith('--diagnostic-run=')
         && !option.startsWith('--retry-id=') && !option.startsWith('--variations=')
-        && !['--apply', '--images', '--images-only', '--price-stock', '--record-run', '--require-active'].includes(option))) {
+        && !['--apply', '--images', '--images-only', '--price-stock', '--record-run', '--require-active', '--defer-cross-selling'].includes(option))) {
     process.stderr.write('Usage: node relay/run-plan.mjs <draft-revision> [--apply [--record-run] [--require-active]] [--images | --images-only | --price-stock] [--page=N]\n');
     process.exit(2);
 }
@@ -168,11 +171,16 @@ try {
         throw new Error('price_currency_required');
     }
     if (priceStock) query.set('job', 'price-stock');
-    if (imagesOnly && draft.configuration.dynamicProperties?.length) query.set('job', 'images');
+    const exportCrossSelling = draft.configuration.exportCrossSelling === true;
+    if (imagesOnly && (draft.configuration.dynamicProperties?.length || exportCrossSelling)) query.set('job', 'images');
     if (targeted) query.set('variationIds', variationIds.join(','));
     if (page !== null) query.set('page', String(page));
     const preview = await request(api + 'setup/drafts/' + revision + '/catalogue-preview?' + query);
-    if (apply && !priceStock && !imagesOnly && preview.products.some(product => Object.hasOwn(product, 'catalogueAssociations'))) {
+    if (!priceStock && !imagesOnly && exportCrossSelling && preview.exportCrossSelling !== true) {
+        throw new Error('cross_selling_source_unavailable');
+    }
+    if (apply && !priceStock && !imagesOnly && (exportCrossSelling
+        || preview.products.some(product => Object.hasOwn(product, 'catalogueAssociations')))) {
         guard = true;
         await beforeWrite();
     }
@@ -206,6 +214,7 @@ try {
 
     const summary = { scanned: preview.entries.length, valid: preview.validCount,
         skipped: preview.skippedCount ?? 0, confirmed: [], failed: [] };
+    if (deferCrossSelling) summary.crossSelling = [];
     if (page !== null) {
         summary.page = page;
         summary.nextPage = preview.nextPage;
@@ -239,12 +248,13 @@ try {
     }
     if (apply && (preview.products.length > 0 || plans.size > 0)) {
         const connection = { allowPrivateHttp };
-        const associationScope = createHash('sha256')
-            .update(JSON.stringify([new URL(plentyBase).origin, draft.configuration.connectionKey])).digest('hex');
+        const associationScope = catalogueOwnershipScope(plentyBase, draft.configuration.connectionKey);
         const mappedIds = new Set([...overrides.values()].filter(Boolean));
         const propertyOptions = new Map();
         const products = new Map(preview.products.map(product => [product.id, product]));
         const targets = new Set([...products.keys(), ...plans.keys()]);
+        const crossSellingPlans = [];
+        const sourceVariations = new Map(preview.entries.map(entry => [entry.shopwareProductId, entry.variationId]));
         let shopwarePromise;
         const shopwareClient = () => shopwarePromise ??= shopwareAccessToken(shopwareBase, process.env, connection)
             .then(async token => {
@@ -274,7 +284,7 @@ try {
                     await shopware.confirmImageProduct(id, productNumber);
                     summary.confirmed.push({ id, productNumber });
                 } else {
-                    const { catalogueAssociations, dynamicPropertyOptions, ...shopwareProduct } = product;
+                    const { catalogueAssociations, dynamicPropertyOptions, crossSelling, ...shopwareProduct } = product;
                     if (dynamicPropertyOptions !== undefined && (!Array.isArray(dynamicPropertyOptions)
                         || dynamicPropertyOptions.length > 100 || !Array.isArray(catalogueAssociations?.propertyOption))) {
                         throw new Error('dynamic_property_plan_invalid');
@@ -298,7 +308,11 @@ try {
                         await beforeWrite();
                         await shopware.syncCatalogueAssociations(saved, associationScope, catalogueAssociations);
                     }
-                    summary.confirmed.push(saved);
+                    if (exportCrossSelling && crossSelling !== undefined) {
+                        crossSellingPlans.push({ ...saved, variationId: sourceVariations.get(id), plan: crossSelling });
+                    } else {
+                        summary.confirmed.push(saved);
+                    }
                 }
                 confirmed = true;
                 if (!plan?.images) return;
@@ -328,6 +342,13 @@ try {
                     summary.images.failed.push({ productNumber, productId: id, code: failure.code });
                 }
             }
+        }
+        if (deferCrossSelling) {
+            summary.crossSelling = crossSellingPlans;
+        } else if (crossSellingPlans.length) {
+            const result = await applyCrossSelling(crossSellingPlans, shopwareClient, associationScope, beforeWrite);
+            summary.confirmed.push(...result.confirmed);
+            summary.failed.push(...result.failed);
         }
     }
     if (priceStock) {

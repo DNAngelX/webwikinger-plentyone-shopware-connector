@@ -43,6 +43,11 @@
             <label>Shopware-Währungs-ID für den Preisabgleich<input name="priceCurrencyId" maxlength="32" pattern="[a-f0-9]{32}" spellcheck="false"></label>
           </fieldset>
           <details>
+            <summary>Produktempfehlungen</summary>
+            <label><input name="exportCrossSelling" type="checkbox"> Cross-Selling bei Produktläufen übertragen</label>
+            <p>Zubehör, Ersatzteile, ähnliche Artikel und Bundles werden aus PlentyONE übernommen. Die Zielartikel müssen in Shopware vorhanden sein oder im selben Produktlauf angelegt werden.</p>
+          </details>
+          <details>
             <summary>Bestellimport in PlentyONE</summary>
             <div class="fields">
               <label>Buchhaltungsstandort-ID<input name="orderLocationId" type="number" min="1" step="1"></label>

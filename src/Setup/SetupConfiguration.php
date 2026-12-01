@@ -15,7 +15,7 @@ final class SetupConfiguration
     public static function normalize(array $input): array
     {
         $allowed = ['connectionKey', 'label', 'shopwareUrl', 'transport', 'plentyClientId', 'catalogueId',
-            'channelAssignments', 'mappings', 'jobs', 'productOverrides', 'orderImport', 'priceCurrencyId', 'dynamicProperties'];
+            'channelAssignments', 'mappings', 'jobs', 'productOverrides', 'orderImport', 'priceCurrencyId', 'dynamicProperties', 'exportCrossSelling'];
         self::assertKeys($input, $allowed);
         $transport = $input['transport'] ?? 'direct';
         if (!in_array($transport, ['direct', 'lanRelay'], true)) {
@@ -40,6 +40,13 @@ final class SetupConfiguration
         $dynamic = self::dynamicProperties($input['dynamicProperties'] ?? []);
         if ($dynamic !== []) {
             $configuration['dynamicProperties'] = $dynamic;
+        }
+        $exportCrossSelling = array_key_exists('exportCrossSelling', $input) ? $input['exportCrossSelling'] : false;
+        if (!is_bool($exportCrossSelling)) {
+            throw new InvalidArgumentException('exportCrossSelling');
+        }
+        if ($exportCrossSelling) {
+            $configuration['exportCrossSelling'] = true;
         }
         if (array_key_exists('orderImport', $input)) {
             $configuration['orderImport'] = self::orderImport($input['orderImport']);

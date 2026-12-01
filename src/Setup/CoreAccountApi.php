@@ -68,6 +68,16 @@ class CoreAccountApi
             . '&propertyId=' . rawurlencode('in:' . implode(',', $propertyIds)));
     }
 
+    public function variationCrossSelling(Request $request, array $variationIds): array
+    {
+        return $this->get($request, 'pim/variations?itemsPerPage=25&with=base.crossSelling&ids=' . rawurlencode(implode(',', $variationIds)));
+    }
+
+    public function mainVariationsForItems(Request $request, array $itemIds): array
+    {
+        return $this->get($request, 'items/variations?itemsPerPage=100&isMain=true&itemId=' . rawurlencode(implode(',', $itemIds)));
+    }
+
     private function get(Request $request, string $path): array
     {
         $authorization = $request->header('Authorization');

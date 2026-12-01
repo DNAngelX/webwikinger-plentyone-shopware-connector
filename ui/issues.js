@@ -111,6 +111,8 @@ function issueExplanation(code) {
     if (Object.hasOwn(catalogueIssueLabels, code)) return catalogueIssueLabels[code] + ' ' + issueActions[code];
     const productDetails = productDetailIssue(code);
     if (productDetails) return productDetails;
+    const crossSelling = crossSellingIssue(code);
+    if (crossSelling) return crossSelling;
     if (code === 'dynamic_property_option_ambiguous' || code === 'dynamic_property_option_conflict') {
         return 'Ein Eigenschaftswert ist in der Shopware-Gruppe nicht eindeutig. Wähle die gewünschte Option in der Wertzuordnung.';
     }

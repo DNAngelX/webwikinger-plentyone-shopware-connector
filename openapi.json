@@ -1432,6 +1432,7 @@
                     "page": { "type": "integer", "minimum": 1 },
                     "nextPage": { "type": ["integer", "null"], "minimum": 1 },
                     "targeted": { "type": "array", "items": { "type": "integer", "minimum": 1 } },
+                    "exportCrossSelling": { "const": true, "description": "This plan includes Cross-Selling for main variations." },
                     "job": { "const": "price-stock" },
                     "selected": { "type": "object", "properties": {
                       "stocks": { "type": "boolean" }, "prices": { "type": "boolean" }
@@ -1458,6 +1459,7 @@
                           },
                           "shopwareProductId": { "type": "string", "pattern": "^[a-f0-9]{32}$" },
                           "excluded": { "type": "boolean" },
+                          "crossSellingIssue": {"type": "string", "description": "Cross-Selling planning issue. The base product can still be exported."},
                           "unmappedDynamicProperties": {"type": "array", "items": {
                             "type": "object", "required": ["propertyId", "value"],
                             "properties": {"propertyId": {"type": "integer", "minimum": 1}, "value": {"type": "string"}}
@@ -1485,6 +1487,23 @@
                       "items": {
                         "type": "object",
                         "properties": {
+                          "crossSelling": {
+                            "type": "object", "additionalProperties": false,
+                            "properties": {
+                              "issue": {"type": "string"},
+                              "groups": {
+                                "type": "object", "additionalProperties": false,
+                                "required": ["Accessory", "ReplacementPart", "Similar", "Bundle"],
+                                "properties": {
+                                  "Accessory": {"$ref": "#/components/schemas/ShopwareAssociationIds"},
+                                  "ReplacementPart": {"$ref": "#/components/schemas/ShopwareAssociationIds"},
+                                  "Similar": {"$ref": "#/components/schemas/ShopwareAssociationIds"},
+                                  "Bundle": {"$ref": "#/components/schemas/ShopwareAssociationIds"}
+                                }
+                              }
+                            },
+                            "oneOf": [{"required": ["issue"]}, {"required": ["groups"]}]
+                          },
                           "catalogueAssociations": {
                             "type": "object",
                             "description": "Complete desired connector-owned target lists. An empty list clears an explicitly managed group.",
@@ -1949,6 +1968,7 @@
             },
             "additionalProperties": false
           },
+          "exportCrossSelling": {"type": "boolean", "default": false, "description": "Synchronize PlentyONE item recommendations for main variations."},
           "dynamicProperties": {
             "type": "array", "maxItems": 100,
             "description": "Rules for free-value product properties. The catalogue must explicitly map plentyPropertySelectionIds. Up to 1000 manual values across the connection.",

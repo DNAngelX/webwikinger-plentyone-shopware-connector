@@ -359,6 +359,23 @@ export class ShopwareAdmin {
         return result.groups;
     }
 
+    async syncCrossSelling({ id, productNumber }, scope, groups) {
+        const kinds = ['Accessory', 'ReplacementPart', 'Similar', 'Bundle'];
+        if (!shopwareId.test(id ?? '') || typeof productNumber !== 'string' || Buffer.byteLength(productNumber) > 64
+            || productNumber === '' || !/^[a-f0-9]{64}$/.test(scope ?? '') || !groups || Object.keys(groups).length !== kinds.length
+            || kinds.some(kind => !Array.isArray(groups[kind]) || groups[kind].length > 100
+                || groups[kind].some(target => !shopwareId.test(target ?? '') || target === id))) {
+            throw new Error('cross_selling_plan_invalid');
+        }
+        const result = await this.#request('/api/_action/webwikinger-plenty/v1/products/' + id + '/cross-selling', {
+            method: 'PUT', data: { productNumber, scope, groups },
+        });
+        if (result?.productId !== id || result.scope !== scope || Object.keys(result.groups ?? {}).length !== kinds.length
+            || kinds.some(kind => JSON.stringify(result.groups[kind]) !== JSON.stringify([...new Set(groups[kind])]))) {
+            throw new Error('cross_selling_write_unconfirmed');
+        }
+    }
+
     async resolvePropertyOption({ shopwareGroupId, value }) {
         if (!shopwareId.test(shopwareGroupId ?? '') || typeof value !== 'string' || value.trim() !== value
             || value === '' || Buffer.byteLength(value) > 255) {

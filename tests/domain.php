@@ -190,6 +190,9 @@ $freeRules = [
 ];
 $freeDraft = SetupConfiguration::normalize($draft + ['dynamicProperties' => $freeRules]);
 same($normalized, SetupConfiguration::normalize($draft + ['dynamicProperties' => []]), 'An empty dynamic property section preserves the old revision');
+same($normalized, SetupConfiguration::normalize($draft + ['exportCrossSelling' => false]), 'Opting out preserves the old revision');
+same(true, SetupConfiguration::normalize($draft + ['exportCrossSelling' => true])['exportCrossSelling'], 'Explicitly opt into cross-selling');
+rejected(fn () => SetupConfiguration::normalize($draft + ['exportCrossSelling' => 'false']), 'exportCrossSelling');
 same($freeDraft, SetupConfiguration::normalize($freeDraft), 'Dynamic property rules survive a draft round trip');
 same($freeDraft, SetupConfiguration::normalize($draft + ['dynamicProperties' => array_reverse($freeRules)]), 'Dynamic property rules are canonical');
 rejected(fn () => SetupConfiguration::normalize($draft + ['dynamicProperties' => [$freeRules[0], $freeRules[0]]]), 'dynamicProperties');

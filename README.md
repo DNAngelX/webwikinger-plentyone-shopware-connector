@@ -232,6 +232,16 @@ for these catalogues, using the literal `[]` when there are no fixed selections.
 This declares the scope of connector-owned property links. The relay retains
 links managed in Shopware and does not create property groups or translate options.
 
+Enable `exportCrossSelling` in the connection to export PlentyONE accessories,
+replacement parts, similar products and bundles. Shopware companion `0.1.7`
+or later reconciles up to 100 target products per type in connector-owned
+groups on the main product. The relay resolves target main variations using
+the current product mappings and processes the groups after all product
+pages have been written. Excluded targets are skipped. Missing targets are
+reported in the catalogue issues and can be retried after the target product
+is present. Manual Shopware groups and manually added links are retained.
+Disabling the setting stops synchronization of the existing groups.
+
 For native PlentyONE automation, get the ID and available group keys from
 `/catalogue/template`. Send the ID as `template` with `name` and `active: false` to
 `POST /rest/catalogs/catalogs`. Read the new catalogue's `/content`, add the

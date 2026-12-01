@@ -2,8 +2,17 @@
 
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { mkdtemp, open, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { plentyAccessToken } from './plenty-session.mjs';
+import { ShopwareAdmin, shopwareOrigin, shopwareAccessToken, assertShopwareInstallation } from './shopware.mjs';
+import { automationGuard } from './automation-guard.mjs';
+import { catalogueObservations, publishObservations } from './catalogue-diagnostics.mjs';
+import { applyCrossSelling, catalogueOwnershipScope } from './cross-selling.mjs';
 
 const keyPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
 const revisionPattern = /^[0-9a-f]{64}$/;
@@ -25,11 +34,12 @@ function safeError(error) {
         ? error.message : 'released_run_failed';
 }
 
-function runPage(revision, page, withImages, token, runKey) {
+function runPage(revision, page, withImages, token, runKey, crossSelling) {
     const args = [runner, revision, '--apply', '--require-active', '--page=' + page, '--diagnostic-run=' + runKey];
     if (priceStock) args.push('--price-stock');
     else if (imagesOnly) args.push('--images-only');
     else if (withImages) args.push('--images');
+    if (crossSelling) args.push('--defer-cross-selling');
     return new Promise((resolve, reject) => {
         const env = { ...process.env, PLENTY_CONNECTOR_TOKEN: token };
         delete env.PLENTY_CONNECTOR_PASSWORD;
@@ -44,6 +54,7 @@ function runPage(revision, page, withImages, token, runKey) {
                 const result = JSON.parse(stdout);
                 if (result.page !== page || !revisionPattern.test(result.pageFingerprint ?? '')
                     || (job && result.job !== job)
+                    || (crossSelling && !Array.isArray(result.crossSelling))
                     || (result.nextPage !== null && result.nextPage !== page + 1)) {
                     throw new Error('invalid_catalogue_batch');
                 }
@@ -53,6 +64,50 @@ function runPage(revision, page, withImages, token, runKey) {
             }
         });
     });
+}
+
+async function finishCrossSelling(path, draft, state, origin, request, runKey, counts) {
+    const config = draft.configuration;
+    const options = { allowPrivateHttp: config.transport === 'lanRelay' };
+    const target = shopwareOrigin(process.env.SHOPWARE_CONNECTOR_URL, options);
+    if (!(options.allowPrivateHttp && config.shopwareUrl === null) && config.shopwareUrl !== target) {
+        throw new Error('unexpected_shopware_target');
+    }
+    const prefix = 'connections/' + encodeURIComponent(connectionKey) + '/state';
+    const scheduledGuard = automationGuard(request, '', connectionKey, draft.revision, 'catalogue');
+    const beforeWrite = async () => {
+        if (scheduledGuard) await scheduledGuard();
+        const latest = await request(prefix);
+        if (latest.status !== 'active' || latest.revision !== draft.revision || latest.stateVersion !== state.stateVersion) {
+            throw new Error('connection_revision_not_active');
+        }
+    };
+    let shopwarePromise;
+    const shopware = () => shopwarePromise ??= shopwareAccessToken(target, process.env, options).then(async token => {
+        const client = new ShopwareAdmin(target, token, options);
+        await assertShopwareInstallation(client, state.targetIdentity);
+        return client;
+    });
+    const scope = catalogueOwnershipScope(origin, connectionKey);
+    const stream = createReadStream(path);
+    const lines = createInterface({ input: stream, crlfDelay: Infinity });
+    try {
+        for await (const line of lines) {
+            const { page, plans } = JSON.parse(line);
+            const result = await applyCrossSelling(plans, shopware, scope, beforeWrite);
+            counts.confirmed += result.confirmed.length;
+            counts.failed += result.failed.length;
+            const candidates = plans.map(({ id, variationId, productNumber }) =>
+                ({ shopwareProductId: id, variationId, productNumber, issues: [] }));
+            const entries = catalogueObservations(candidates, result, new Set()).filter(entry => entry.phase === 'product');
+            await publishObservations(request, 'setup/drafts/' + draft.revision + '/catalogue-diagnostics', {
+                runKey, page, observedAt: Math.floor(Date.now() / 1000), entries, segmentOffset: 50,
+            });
+        }
+    } finally {
+        lines.close();
+        stream.destroy();
+    }
 }
 
 try {
@@ -96,9 +151,18 @@ try {
         let page = 1;
         let pages = 0;
         let interruption = null;
+        const crossSelling = !job && draft.configuration.exportCrossSelling === true;
+        let spool;
+        let spoolPath;
+        let spoolFile;
         try {
+            if (crossSelling) {
+                spool = await mkdtemp(join(tmpdir(), 'webwikinger-cross-selling-'));
+                spoolPath = join(spool, 'plans.ndjson');
+                spoolFile = await open(spoolPath, 'w', 0o600);
+            }
             while (page !== null) {
-                const batch = await runPage(revision, page, !productsOnly && jobs.images === true, token, runKey);
+                const batch = await runPage(revision, page, !productsOnly && jobs.images === true, token, runKey, crossSelling);
                 if (batch.scanned > 0 && seen.has(batch.pageFingerprint)) throw new Error('catalogue_page_repeated');
                 seen.add(batch.pageFingerprint);
                 if (batch.scanned > 0) pages++;
@@ -113,10 +177,25 @@ try {
                 if (batch.images?.detached) counts.imagesDetached = (counts.imagesDetached ?? 0) + batch.images.detached;
                 if (priceStock) counts.unchanged += batch.unchanged;
                 if (batch.diagnostics?.failed) throw new Error('catalogue_diagnostic_reporting_failed');
+                if (crossSelling && batch.crossSelling.length) {
+                    await spoolFile.writeFile(JSON.stringify({ page, plans: batch.crossSelling }) + '\n');
+                }
                 page = batch.nextPage;
+            }
+            if (spoolFile) {
+                await spoolFile.close();
+                spoolFile = null;
+                await finishCrossSelling(spoolPath, draft, state, origin, request, runKey, counts);
             }
         } catch (error) {
             interruption = safeError(error);
+        } finally {
+            try {
+                await spoolFile?.close();
+                if (spool) await rm(spool, { recursive: true, force: true });
+            } catch (error) {
+                interruption ??= safeError(error);
+            }
         }
 
         const report = { runKey, startedAt, finishedAt: Math.floor(Date.now() / 1000), counts, interruption,

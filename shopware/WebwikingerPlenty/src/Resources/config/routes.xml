@@ -5,4 +5,5 @@
     <import resource="../../Orders/OrderOutboxController.php" type="attribute"/>
     <import resource="../../Connection/InstallationController.php" type="attribute"/>
     <import resource="../../Catalogue/ProductAssociationController.php" type="attribute"/>
+    <import resource="../../Catalogue/CrossSellingController.php" type="attribute"/>
 </routes>

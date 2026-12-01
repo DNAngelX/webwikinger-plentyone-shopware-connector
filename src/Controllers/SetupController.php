@@ -47,7 +47,8 @@ class SetupController extends Controller
             'operations' => ['setup.preview', 'setup.draft.list', 'setup.draft.get', 'setup.draft.save',
                 'catalogue.template', 'catalogue.preview', 'run.report', 'run.list', 'reference.list',
                 'connection.state', 'connection.change', 'catalogue.issues', 'catalogue.retry', 'automation.schedule',
-                'connection.domain', 'connection.cleanup', 'catalogue.product-details', 'catalogue.product-associations', 'catalogue.dynamic-properties'],
+                'connection.domain', 'connection.cleanup', 'catalogue.product-details', 'catalogue.product-associations',
+                'catalogue.dynamic-properties', 'catalogue.cross-selling'],
         ]);
     }
 

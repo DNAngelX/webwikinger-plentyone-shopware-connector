@@ -17,17 +17,20 @@ class CatalogueService
     private CatalogExportRepositoryContract $exports;
     private TemplateContainerContract $templates;
     private DynamicPropertySource $dynamicProperties;
+    private CrossSellingSource $crossSelling;
 
     public function __construct(
         CatalogRepositoryContract $catalogues,
         CatalogExportRepositoryContract $exports,
         TemplateContainerContract $templates,
-        DynamicPropertySource $dynamicProperties
+        DynamicPropertySource $dynamicProperties,
+        CrossSellingSource $crossSelling
     ) {
         $this->catalogues = $catalogues;
         $this->exports = $exports;
         $this->templates = $templates;
         $this->dynamicProperties = $dynamicProperties;
+        $this->crossSelling = $crossSelling;
     }
 
     public function preview(
@@ -71,8 +74,14 @@ class CatalogueService
         $references = $this->productReferences($configuration);
         if (!$priceStock && !$imagesOnly) {
             $rows = $this->dynamicProperties->enrich($request, $rows, array_keys($references['dynamicPropertyRules']));
+            if (($configuration['exportCrossSelling'] ?? false) && $sourceKey !== null) {
+                $rows = $this->crossSelling->enrich($request, $rows, $sourceKey, $overrides);
+            }
         }
         $result = ['catalogueId' => $id] + ProductPreview::batch($rows, $taxes, $currencyId, $sourceKey, $overrides, $selected, $references);
+        if (!$priceStock && !$imagesOnly && ($configuration['exportCrossSelling'] ?? false) && $sourceKey !== null) {
+            $result['exportCrossSelling'] = true;
+        }
         if ($selected !== null) {
             $result['job'] = 'price-stock';
             $result['selected'] = $selected;
@@ -112,6 +121,9 @@ class CatalogueService
             }
             if (!$priceStock && !$imagesOnly) {
                 $rows = $this->dynamicProperties->enrich($request, $rows, array_keys($references['dynamicPropertyRules']), $targets);
+                if ($configuration['exportCrossSelling'] ?? false) {
+                    $rows = $this->crossSelling->enrich($request, $rows, $sourceKey, $overrides, $targets);
+                }
             }
 
             $batch = ProductPreview::batch($rows, $taxes, $currencyId, $sourceKey, $overrides, $selected, $references);
@@ -176,6 +188,9 @@ class CatalogueService
             $result['entries'][] = $entry;
         }
         $result['products'] = array_merge($result['products'], $variants);
+        if (!$priceStock && !$imagesOnly && ($configuration['exportCrossSelling'] ?? false)) {
+            $result['exportCrossSelling'] = true;
+        }
         if ($selected !== null) {
             $result['job'] = 'price-stock';
             $result['selected'] = $selected;

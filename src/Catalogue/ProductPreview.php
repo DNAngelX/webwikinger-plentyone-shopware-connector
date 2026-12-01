@@ -58,12 +58,17 @@ final class ProductPreview
 
         $details = $priceStock === null ? ProductDetails::inspect($row, $references) : ['fields' => [], 'issues' => [], 'unmapped' => []];
 
+        $crossSelling = $priceStock === null ? ($row['_crossSelling'] ?? null) : null;
+        if ($crossSelling !== null) {
+            $details['fields']['crossSelling'] = $crossSelling;
+        }
         return [[
             'variationId' => $id,
             'parentVariationId' => $parent,
             'productNumber' => $number,
             'issues' => array_merge($issues, $details['issues']),
-        ] + ($details['unmapped'] === [] ? [] : ['unmappedDynamicProperties' => $details['unmapped']]), $details['fields']];
+        ] + ($details['unmapped'] === [] ? [] : ['unmappedDynamicProperties' => $details['unmapped']])
+            + (isset($crossSelling['issue']) ? ['crossSellingIssue' => $crossSelling['issue']] : []), $details['fields']];
     }
 
     public static function prepare(array $row, array $taxMappings, string $currencyId, string $sourceKey, array $overrides = [], array $references = []): array
@@ -134,7 +139,7 @@ final class ProductPreview
             if ($id !== null && array_key_exists($id, $overrides) && $overrides[$id] === null) {
                 $entry['excluded'] = true;
                 $entry['issues'] = [];
-                unset($entry['unmappedDynamicProperties']);
+                unset($entry['unmappedDynamicProperties'], $entry['crossSellingIssue']);
                 $entries[$index] = $entry;
                 continue;
             }
@@ -229,7 +234,7 @@ final class ProductPreview
         ];
     }
 
-    private static function shopwareId(string $connectionKey, int $variationId): string
+    public static function shopwareId(string $connectionKey, int $variationId): string
     {
         return substr(hash('sha256', 'webwikinger-shopware-product:' . $connectionKey . ':' . $variationId), 0, 32);
     }
