@@ -102,6 +102,10 @@ const attributes = {
 };
 globalThis.fetch = async (target, options) => {
     const path = new URL(target).pathname;
+    if (/^\/api\/property-group-option\/[a-f0-9]{32}$/.test(path)) {
+        const row = references.get('property_group_option:' + path.split('/').at(-1));
+        return row ? Response.json({ data: row }) : new Response(null, { status: 404 });
+    }
     const data = JSON.parse(options.body);
     if (path === '/api/search/language') {
         return Response.json({ data: [{ id: systemLanguage, locale: { code: 'en-GB' } }, { id: german, locale: { code: 'de-DE' } }] });
@@ -146,6 +150,17 @@ try {
     assert.equal(referenceWrites, 4);
     assert.notEqual(await admin.resolveDynamicPropertyGroup(attributes.attributeId, attributes.group, '2'.repeat(64)), dynamicGroup);
     assert.equal(referenceWrites, 5);
+    const translated = { shopwareGroupId: dynamicGroup, value: 'Mahogany', translations: [
+        { language: 'en', name: 'Mahogany' }, { language: 'de', name: 'Mahagoni' },
+    ] };
+    const translatedId = await admin.resolvePropertyOption(translated);
+    const translatedOption = references.get('property_group_option:' + translatedId);
+    assert.deepEqual(translatedOption.translations, [{ languageId: german, name: 'Mahagoni' }]);
+    assert.equal(await admin.resolvePropertyOption(translated), translatedId);
+    assert.equal(referenceWrites, 6);
+    await assert.rejects(() => admin.resolvePropertyOption({ ...translated, translations: [{ language: 'de', name: 'Abweichung' }] }),
+        /dynamic_property_option_translation_conflict/);
+    assert.equal(referenceWrites, 6);
 } finally {
     globalThis.fetch = originalFetch;
 }

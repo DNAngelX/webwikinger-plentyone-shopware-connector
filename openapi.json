@@ -1980,6 +1980,10 @@
                             "properties": {
                               "shopwareGroupId": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
                               "propertyId": {"type": "integer", "minimum": 1},
+                              "translations": {"type": "array", "maxItems": 100, "items": {"type": "object", "required": ["language", "name"], "properties": {
+                                "language": {"type": "string", "pattern": "^[a-z]{2}$"},
+                                "name": {"type": "string", "minLength": 1, "maxLength": 255}
+                              }}},
                               "group": {"type": "object", "required": ["name", "translations"], "properties": {
                                 "name": {"type": "string", "minLength": 1, "maxLength": 255},
                                 "translations": {"type": "array", "items": {"type": "object", "required": ["language", "name"], "properties": {

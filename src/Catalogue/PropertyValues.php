@@ -21,21 +21,43 @@ final class PropertyValues
                 continue;
             }
             $group = ($rule['createShopwareGroup'] ?? false) ? self::group($relation['property'], $rule['language']) : null;
+            $translations = self::translations($relation, $values, $rule['language']);
             foreach ($values as $value) {
                 $option = $rule['valuesByName'][$value] ?? null;
                 if ($option !== null) {
                     $options[$option] = true;
-                } elseif ($rule['shopwareGroupId'] !== null) {
+                    continue;
+                }
+                if ($rule['shopwareGroupId'] !== null) {
                     $key = $rule['shopwareGroupId'] . ':' . $value;
-                    $create[$key] = ['shopwareGroupId' => $rule['shopwareGroupId'], 'value' => $value];
+                    $planned = ['shopwareGroupId' => $rule['shopwareGroupId'], 'value' => $value];
                 } elseif ($group !== null) {
-                    $create[$id . ':' . $value] = ['propertyId' => $id, 'value' => $value, 'group' => $group];
+                    $key = $id . ':' . $value;
+                    $planned = ['propertyId' => $id, 'value' => $value, 'group' => $group];
                 } elseif ($rule['createShopwareGroup'] ?? false) {
                     $issues[] = 'product_dynamic_property_group_name_missing:' . $id;
+                    continue;
                 } else {
                     $issues[] = 'product_dynamic_property_unmapped:' . $id;
                     $unmapped[$id . ':' . $value] = ['propertyId' => $id, 'value' => $value];
+                    continue;
                 }
+                $names = array_column($create[$key]['translations'] ?? [], 'name', 'language');
+                foreach ($translations as $lang => $label) {
+                    if (isset($names[$lang]) && $names[$lang] !== $label) {
+                        $issues[] = 'product_dynamic_property_translation_conflict:' . $id;
+                    } else {
+                        $names[$lang] = $label;
+                    }
+                }
+                if ($names !== []) {
+                    ksort($names, SORT_STRING);
+                    $planned['translations'] = [];
+                    foreach ($names as $lang => $label) {
+                        $planned['translations'][] = ['language' => $lang, 'name' => $label];
+                    }
+                }
+                $create[$key] = $planned;
             }
         }
         ksort($create, SORT_STRING);
@@ -43,6 +65,30 @@ final class PropertyValues
 
         return ['issues' => array_values(array_unique($issues)), 'optionIds' => array_keys($options),
             'create' => array_values($create), 'unmapped' => array_values($unmapped)];
+    }
+
+    private static function translations(array $relation, array $values, string $language): array
+    {
+        if (count($values) !== 1 || !in_array($relation['property']['cast'] ?? null, ['string', 'text'], true)) {
+            return [];
+        }
+        $names = [];
+        foreach ($relation['values'] ?? [] as $row) {
+            $lang = $row['lang'] ?? null;
+            $value = is_string($row['value'] ?? null) ? trim($row['value']) : '';
+            if (is_string($lang) && preg_match('/\A[a-z]{2}\z/', $lang) === 1 && $value !== '' && strlen($value) <= 255) {
+                $names[$lang][$value] = $value;
+            }
+        }
+        $translations = [];
+        $names[$language] = [$values[0]];
+        foreach ($names as $lang => $labels) {
+            if (count($labels) === 1) {
+                $translations[$lang] = array_values($labels)[0];
+            }
+        }
+
+        return count($translations) > 1 ? $translations : [];
     }
 
     private static function group(array $property, string $language): ?array
@@ -109,6 +155,6 @@ final class PropertyValues
             $values[] = $value;
         }
 
-        return $values;
+        return array_values(array_unique($values, SORT_STRING));
     }
 }

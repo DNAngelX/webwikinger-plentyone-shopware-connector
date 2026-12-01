@@ -367,6 +367,14 @@ $freeRow['_dynamicPropertyRows'][0]['property']['names'] = [['lang' => 'en', 'na
 $autoPreview = ProductPreview::batch([$freeRow], $taxes, $currency, '1:demo', [], null, $freeReferences);
 same(['name' => 'Werkstoff', 'translations' => [['language' => 'de', 'name' => 'Werkstoff'], ['language' => 'en', 'name' => 'Material']]],
     $autoPreview['products'][0]['dynamicPropertyOptions'][0]['group'], 'A free value can provision a translated property group');
+$freeRow['_dynamicPropertyRows'][0]['values'][0]['value'] = 'Wood EN';
+$autoPreview = ProductPreview::batch([$freeRow], $taxes, $currency, '1:demo', [], null, $freeReferences);
+same([['language' => 'de', 'name' => 'Wood'], ['language' => 'en', 'name' => 'Wood EN']],
+    $autoPreview['products'][0]['dynamicPropertyOptions'][0]['translations'], 'Copy only identifiable names for the same free option');
+$freeRow['_dynamicPropertyRows'][0]['values'][] = ['lang' => 'en', 'value' => 'Another option'];
+$ambiguous = ProductPreview::batch([$freeRow], $taxes, $currency, '1:demo', [], null, $freeReferences);
+same(false, isset($ambiguous['products'][0]['dynamicPropertyOptions'][0]['translations']), 'Do not pair ambiguous localized values by position');
+array_pop($freeRow['_dynamicPropertyRows'][0]['values']);
 $freeRow['_dynamicPropertyRows'][0]['values'][1]['value'] = ' Steel ';
 $manualPreview = ProductPreview::batch([$freeRow], $taxes, $currency, '1:demo', [], null, $freeReferences);
 same([['shopwareGroupId' => $unitId, 'value' => '0']], $manualPreview['products'][0]['dynamicPropertyOptions'],

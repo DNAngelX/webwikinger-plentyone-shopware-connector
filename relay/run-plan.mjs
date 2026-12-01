@@ -462,7 +462,7 @@ try {
                         if (dynamicPropertyOptions?.length) {
                             const options = new Set(catalogueAssociations.propertyOption);
                             for (const option of dynamicPropertyOptions) {
-                                let { shopwareGroupId, propertyId, value } = option;
+                                let { shopwareGroupId, propertyId, value, translations } = option;
                                 if (propertyId !== undefined) {
                                     if (!propertyGroups.has(propertyId)) {
                                         await beforeWrite();
@@ -470,10 +470,10 @@ try {
                                     }
                                     shopwareGroupId = propertyGroups.get(propertyId);
                                 }
-                                const key = JSON.stringify([shopwareGroupId, value]);
+                                const key = JSON.stringify([shopwareGroupId, value, translations]);
                                 if (!propertyOptions.has(key)) {
                                     await beforeWrite();
-                                    propertyOptions.set(key, await shopware.resolvePropertyOption({ shopwareGroupId, value }));
+                                    propertyOptions.set(key, await shopware.resolvePropertyOption({ shopwareGroupId, value, translations }));
                                 }
                                 options.add(propertyOptions.get(key));
                             }

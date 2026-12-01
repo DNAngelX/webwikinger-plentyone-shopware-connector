@@ -223,6 +223,8 @@ function productDetailIssue(code) {
     if (reason === 'product_dynamic_property_unmapped') return 'Für die PlentyONE-Eigenschaft ' + field + ' fehlt eine Wertzuordnung.';
     if (reason === 'product_dynamic_property_value_invalid') return 'Für die PlentyONE-Eigenschaft ' + field + ' fehlt ein gültiger Wert in der gewählten Sprache.';
     if (reason === 'product_dynamic_property_group_name_missing') return 'Für die PlentyONE-Eigenschaft ' + field + ' fehlt ein Gruppenname. Ergänze einen Namen in PlentyONE oder wähle eine vorhandene Shopware-Gruppe.';
+    if (reason === 'product_dynamic_property_translation_conflict') return 'Für denselben Wert der PlentyONE-Eigenschaft ' + field + ' gibt es unterschiedliche Übersetzungen. Prüfe die Werte in PlentyONE.';
+    if (reason === 'dynamic_property_option_translation_conflict') return 'Eine vorhandene Shopware-Option hat eine andere Übersetzung. Prüfe die Optionen in der Shopware-Eigenschaftsgruppe.';
     if (reason === 'product_field_invalid' && Object.hasOwn(productDetailLabels, field)) {
         return 'Prüfe das Katalogfeld „' + productDetailLabels[field] + '“. Der Wert ist ungültig.';
     }

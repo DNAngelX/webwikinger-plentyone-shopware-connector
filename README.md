@@ -399,7 +399,11 @@ Explicit value mappings take priority in either mode. The preview identifies
 missing mappings by property ID and value. Map `plentyPropertySelectionIds`
 for these catalogues, using the literal `[]` when there are no fixed selections.
 This declares the scope of connector-owned property links. The relay retains
-links managed in Shopware. Options use the configured source language.
+links managed in Shopware. The configured source language supplies the base
+option name. For single textual values, newly created options also take
+unambiguous translations for Shopware's available additional languages. Existing
+connector-created options can gain missing translations. Reused manual options
+keep their existing labels. Conflicting translations are reported in the run.
 
 Enable `exportCrossSelling` in the connection to export PlentyONE accessories,
 replacement parts, similar products and bundles. Shopware companion `0.1.7`

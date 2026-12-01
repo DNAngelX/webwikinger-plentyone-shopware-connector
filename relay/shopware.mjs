@@ -1067,7 +1067,7 @@ export class ShopwareAdmin {
         return id;
     }
 
-    async resolvePropertyOption({ shopwareGroupId, value }) {
+    async resolvePropertyOption({ shopwareGroupId, value, translations }) {
         if (!shopwareId.test(shopwareGroupId ?? '') || typeof value !== 'string' || value.trim() !== value
             || value === '' || Buffer.byteLength(value) > 255) {
             throw new Error('dynamic_property_option_invalid');
@@ -1081,6 +1081,7 @@ export class ShopwareAdmin {
         const known = await this.#request(path, { allowNotFound: true });
         if (known) {
             if (known.data?.id !== id || !matchesOption(known.data)) throw new Error('dynamic_property_option_conflict');
+            if (translations !== undefined) await this.#writePropertyOptionTranslations(id, shopwareGroupId, value, translations);
             return id;
         }
         const found = await this.#request('/api/search/property-group-option', { method: 'POST', data: {
@@ -1096,12 +1097,33 @@ export class ShopwareAdmin {
             }
             return existing.id;
         }
+        if (translations !== undefined) {
+            await this.#writePropertyOptionTranslations(id, shopwareGroupId, value, translations);
+            return id;
+        }
         await this.#upsert('property_group_option', { id, groupId: shopwareGroupId, name: value });
         const created = await this.#request(path);
         if (created?.data?.id !== id || !matchesOption(created.data)) {
             throw new Error('dynamic_property_option_write_unconfirmed');
         }
         return id;
+    }
+
+    async #writePropertyOptionTranslations(id, groupId, value, translations) {
+        const labels = await this.#referenceLabels({ name: value, translations });
+        labels.name = value;
+        const existing = await this.#variantReference('property_group_option', id);
+        if (existing !== null) {
+            const current = new Map((existing.translations ?? []).filter(row => typeof row.name === 'string' && row.name !== '')
+                .map(row => [row.languageId, row.name]));
+            if (existing.groupId !== groupId || existing.name !== value
+                || Object.entries(labels.translations).some(([lang, { name }]) => current.has(lang) && current.get(lang) !== name)) {
+                throw new Error('dynamic_property_option_translation_conflict');
+            }
+        }
+        if (!this.#variantLabelsMatch(existing, labels)) {
+            await this.#saveVariantReference('property_group_option', id, labels, { groupId });
+        }
     }
 
     async updatePriceStock({ id, productNumber, stock, price, prices }) {
