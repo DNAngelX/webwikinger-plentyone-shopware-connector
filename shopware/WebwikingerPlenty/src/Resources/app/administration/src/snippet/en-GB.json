@@ -1,0 +1,33 @@
+{
+    "webwikinger-plenty": {
+        "menu": "PlentyONE transfers",
+        "filterHeading": "Filter transfers",
+        "channel": "Sales channel",
+        "chooseChannel": "Select a sales channel",
+        "status": "Status",
+        "all": "All",
+        "pending": "Waiting for transfer",
+        "confirmed": "Transferred",
+        "refresh": "Refresh",
+        "loading": "Loading transfers…",
+        "loadError": "Transfers could not be loaded. Please try refreshing.",
+        "captureEnabled": "Order capture enabled",
+        "captureDisabled": "Order capture paused",
+        "queueOrder": "Queue order",
+        "orderNumber": "Shopware order number",
+        "noUniqueOrder": "No unique order with this number was found in the selected sales channel.",
+        "channelMismatch": "The order now belongs to a different sales channel.",
+        "queueFailed": "The order could not be queued. Check your permissions and the order state.",
+        "queued": "The order is waiting for transfer.",
+        "alreadyTransferred": "This order has already been transferred to PlentyONE.",
+        "listHeading": "Transfers in the sales channel",
+        "empty": "No transfers match this filter.",
+        "plentyOrderId": "PlentyONE order ID",
+        "queuedAt": "Queued at",
+        "confirmedAt": "Confirmed at",
+        "pagination": "Transfer pages",
+        "previous": "Previous",
+        "next": "Next",
+        "page": "Page {number}"
+    }
+}

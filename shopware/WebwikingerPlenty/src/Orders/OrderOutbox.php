@@ -7,6 +7,7 @@ namespace Webwikinger\Plenty\Orders;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
+use Shopware\Core\Defaults;
 use Shopware\Core\Framework\Uuid\Uuid;
 
 final class OrderOutbox
@@ -42,6 +43,57 @@ final class OrderOutbox
         ], array_slice($rows, 0, $limit));
 
         return ['entries' => $entries, 'nextCursor' => $nextCursor];
+    }
+
+    public function overview(string $salesChannelId, string $status, int $limit, ?int $before): array
+    {
+        $channel = Uuid::fromHexToBytes($salesChannelId);
+        $conditions = ['outbox.sales_channel_id = ?'];
+        $parameters = [Uuid::fromHexToBytes(Defaults::LIVE_VERSION), $channel];
+        $types = [ParameterType::BINARY, ParameterType::BINARY];
+        if ($status === 'pending') {
+            $conditions[] = 'outbox.plenty_order_id IS NULL';
+        } elseif ($status === 'confirmed') {
+            $conditions[] = 'outbox.plenty_order_id IS NOT NULL';
+        }
+        if ($before !== null) {
+            $conditions[] = 'outbox.sequence_id < ?';
+            $parameters[] = $before;
+            $types[] = ParameterType::INTEGER;
+        }
+        $parameters[] = $limit + 1;
+        $types[] = ParameterType::INTEGER;
+
+        $rows = $this->database->fetchAllAssociative(
+            'SELECT outbox.sequence_id, outbox.order_id, outbox.plenty_order_id,
+                    outbox.queued_at, outbox.confirmed_at, shop_order.order_number
+             FROM webwikinger_plenty_order_outbox AS outbox
+             LEFT JOIN `order` AS shop_order ON shop_order.id = outbox.order_id AND shop_order.version_id = ?
+             WHERE ' . implode(' AND ', $conditions) . ' ORDER BY outbox.sequence_id DESC LIMIT ?',
+            $parameters,
+            $types
+        );
+        $counts = $this->database->fetchAssociative(
+            'SELECT COUNT(*) AS total, COUNT(plenty_order_id) AS confirmed
+             FROM webwikinger_plenty_order_outbox WHERE sales_channel_id = ?',
+            [$channel],
+            [ParameterType::BINARY]
+        );
+
+        return [
+            'entries' => array_map(static fn (array $row): array => [
+                'orderId' => Uuid::fromBytesToHex($row['order_id']),
+                'orderNumber' => $row['order_number'],
+                'plentyOrderId' => $row['plenty_order_id'],
+                'queuedAt' => $row['queued_at'],
+                'confirmedAt' => $row['confirmed_at'],
+            ], array_slice($rows, 0, $limit)),
+            'nextCursor' => count($rows) > $limit ? (string) $rows[$limit - 1]['sequence_id'] : null,
+            'counts' => [
+                'pending' => (int) $counts['total'] - (int) $counts['confirmed'],
+                'confirmed' => (int) $counts['confirmed'],
+            ],
+        ];
     }
 
     public function reference(string $orderId): ?array

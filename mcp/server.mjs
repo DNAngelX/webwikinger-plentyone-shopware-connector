@@ -300,6 +300,18 @@ if (process.env.SHOPWARE_NEXT_URL) {
 if (process.env.SHOPWARE_CONNECTOR_URL) {
     const connection = { allowPrivateHttp: process.env.SHOPWARE_ALLOW_PRIVATE_HTTP === '1' };
     const shopwareBase = shopwareOrigin(process.env.SHOPWARE_CONNECTOR_URL, connection);
+    const shopwareId = z.string().regex(/^[a-f0-9]{32}$/);
+    const shopwareCall = async (operation) => {
+        try {
+            const access = await shopwareAccessToken(shopwareBase, process.env, connection);
+            const result = await operation(new ShopwareAdmin(shopwareBase, access, connection));
+            return { structuredContent: result, content: [{ type: "text", text: JSON.stringify(result) }] };
+        } catch (error) {
+            const code = error instanceof Error && /^[a-zA-Z0-9_:.]{1,140}$/.test(error.message)
+                ? error.message : 'shopware_request_failed';
+            return { isError: true, content: [{ type: "text", text: code }] };
+        }
+    };
     server.registerTool("setup_shopware_reference_data", {
         description: "Load setup reference data from the Shopware instance configured for this MCP server.",
         inputSchema: {
@@ -307,17 +319,24 @@ if (process.env.SHOPWARE_CONNECTOR_URL) {
             search: z.string().max(100).optional(),
         },
         annotations: { readOnlyHint: true },
-    }, async ({ kind, page, search }) => {
-        try {
-            const access = await shopwareAccessToken(shopwareBase, process.env, connection);
-            const result = await new ShopwareAdmin(shopwareBase, access, connection).listReferences(kind, page, search);
-            return { structuredContent: result, content: [{ type: "text", text: JSON.stringify(result) }] };
-        } catch (error) {
-            const code = error instanceof Error && /^[a-zA-Z0-9_:.]{1,140}$/.test(error.message)
-                ? error.message : 'shopware_request_failed';
-            return { isError: true, content: [{ type: "text", text: code }] };
-        }
-    });
+    }, ({ kind, page, search }) => shopwareCall(shop => shop.listReferences(kind, page, search)));
+
+    server.registerTool("shopware_order_overview", {
+        description: "Read queued and confirmed Shopware orders for a sales channel. Use nextCursor as before for older records.",
+        inputSchema: {
+            salesChannelId: shopwareId,
+            status: z.enum(['all', 'pending', 'confirmed']).optional(),
+            limit: z.number().int().min(1).max(100).optional(),
+            before: z.string().regex(/^[1-9]\d{0,18}$/).optional(),
+        },
+        annotations: { readOnlyHint: true },
+    }, ({ salesChannelId, ...filters }) => shopwareCall(shop => shop.orderOverview(salesChannelId, filters)));
+
+    server.registerTool("shopware_queue_order", {
+        description: "Queue an existing Shopware order for transfer in its enabled sales channel. The worker performs the transfer separately.",
+        inputSchema: { salesChannelId: shopwareId, orderId: shopwareId },
+        annotations: { destructiveHint: false, idempotentHint: true },
+    }, ({ orderId, salesChannelId }) => shopwareCall(shop => shop.queueOrder(orderId, salesChannelId)));
 }
 
 await server.connect(new StdioServerTransport());

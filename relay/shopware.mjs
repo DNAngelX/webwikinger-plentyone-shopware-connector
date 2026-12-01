@@ -225,6 +225,36 @@ export class ShopwareAdmin {
         return order.attributes ?? order;
     }
 
+    async orderOverview(salesChannelId, { status = 'all', limit = 25, before } = {}) {
+        if (!shopwareId.test(salesChannelId ?? '') || !['all', 'pending', 'confirmed'].includes(status)
+            || !Number.isSafeInteger(limit) || limit < 1 || limit > 100
+            || (before !== undefined && !/^[1-9]\d{0,18}$/.test(before))) {
+            throw new Error('invalid_order_overview_query');
+        }
+        const query = new URLSearchParams({ status, limit, ...(before === undefined ? {} : { before }) });
+        const path = '/api/_action/webwikinger-plenty/v1/channels/' + salesChannelId + '/order-overview?' + query;
+        const result = await this.#request(path);
+        if (result?.salesChannelId !== salesChannelId || typeof result.enabled !== 'boolean'
+            || !Array.isArray(result.entries) || result.entries.some(row => !shopwareId.test(row?.orderId ?? ''))
+            || ![result.counts?.pending, result.counts?.confirmed].every(count => Number.isSafeInteger(count) && count >= 0)
+            || (result.nextCursor !== null && !/^[1-9]\d{0,18}$/.test(result.nextCursor))) {
+            throw new Error('invalid_order_overview_response');
+        }
+        return result;
+    }
+
+    async queueOrder(id, salesChannelId) {
+        if (!shopwareId.test(id ?? '') || !shopwareId.test(salesChannelId ?? '')) {
+            throw new Error('invalid_order_queue_scope');
+        }
+        const path = '/api/_action/webwikinger-plenty/v1/orders/' + id + '/queue?salesChannelId=' + salesChannelId;
+        const result = await this.#request(path, { method: 'POST' });
+        if (result?.orderId !== id || result.salesChannelId !== salesChannelId || !result.queuedAt) {
+            throw new Error('shopware_order_queue_mismatch');
+        }
+        return result;
+    }
+
     async productNumberById(id) {
         if (!shopwareId.test(id ?? '')) throw new Error('invalid_shopware_product_id');
         const result = await this.#request('/api/product/' + id, { allowNotFound: true });
@@ -501,8 +531,14 @@ export class ShopwareAdmin {
         if (!response.ok) {
             const detail = await response.json().catch(() => null);
             const code = detail?.errors?.[0]?.code;
-            const safe = typeof code === 'string' && /^[A-Z0-9_]{2,100}$/.test(code) ? ':' + code : '';
-            throw new Error('shopware_http_' + response.status + safe);
+            const connectorError = path.startsWith('/api/_action/webwikinger-plenty/v1/') ? detail?.error : null;
+            let message = 'shopware_http_' + response.status;
+            if (typeof code === 'string' && /^[A-Z0-9_]{2,100}$/.test(code)) {
+                message += ':' + code;
+            } else if (typeof connectorError === 'string' && /^[a-z_]{2,70}$/.test(connectorError)) {
+                message += ':' + connectorError;
+            }
+            throw new Error(message);
         }
         if (response.status === 204) return null;
         const body = await response.json().catch(() => null);

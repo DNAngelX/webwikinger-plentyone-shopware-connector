@@ -1,0 +1,98 @@
+<sw-page class="webwikinger-plenty-orders">
+    <template #smart-bar-header>
+        <h2>{{ $t('webwikinger-plenty.menu') }}</h2>
+    </template>
+
+    <template #content>
+        <div class="webwikinger-plenty-orders__content">
+            <section class="webwikinger-plenty-orders__panel" :aria-label="$t('webwikinger-plenty.filterHeading')">
+                <div class="webwikinger-plenty-orders__filters">
+                    <sw-entity-single-select
+                        entity="sales_channel"
+                        :label="$t('webwikinger-plenty.channel')"
+                        :placeholder="$t('webwikinger-plenty.chooseChannel')"
+                        :value="channel"
+                        @update:value="changeChannel"
+                    />
+                    <label class="webwikinger-plenty-orders__field">
+                        {{ $t('webwikinger-plenty.status') }}
+                        <select v-model="status" :disabled="!channel" @change="refresh">
+                            <option value="all">{{ $t('webwikinger-plenty.all') }}</option>
+                            <option value="pending">{{ $t('webwikinger-plenty.pending') }}</option>
+                            <option value="confirmed">{{ $t('webwikinger-plenty.confirmed') }}</option>
+                        </select>
+                    </label>
+                    <sw-button size="small" :disabled="!channel || isLoading" @click="refresh">
+                        {{ $t('webwikinger-plenty.refresh') }}
+                    </sw-button>
+                </div>
+
+                <p v-if="!channel" class="webwikinger-plenty-orders__message">{{ $t('webwikinger-plenty.chooseChannel') }}</p>
+                <p v-else-if="isLoading" role="status" class="webwikinger-plenty-orders__message">{{ $t('webwikinger-plenty.loading') }}</p>
+                <p v-else-if="loadError" role="alert" class="webwikinger-plenty-orders__error">{{ $t('webwikinger-plenty.loadError') }}</p>
+                <div v-else-if="report" class="webwikinger-plenty-orders__summary" aria-live="polite">
+                    <dl>
+                        <div><dt>{{ $t('webwikinger-plenty.pending') }}</dt><dd>{{ report.counts.pending }}</dd></div>
+                        <div><dt>{{ $t('webwikinger-plenty.confirmed') }}</dt><dd>{{ report.counts.confirmed }}</dd></div>
+                    </dl>
+                    <span class="webwikinger-plenty-orders__pill" :class="{ 'is-enabled': report.enabled }">
+                        {{ $t(report.enabled ? 'webwikinger-plenty.captureEnabled' : 'webwikinger-plenty.captureDisabled') }}
+                    </span>
+                </div>
+            </section>
+
+            <section v-if="channel && canQueue && (report || queueMessage)" class="webwikinger-plenty-orders__panel" :aria-label="$t('webwikinger-plenty.queueOrder')">
+                <form class="webwikinger-plenty-orders__queue" @submit.prevent="queueOrder">
+                    <div class="webwikinger-plenty-orders__field">
+                        <label for="webwikinger-plenty-order-number">{{ $t('webwikinger-plenty.orderNumber') }}</label>
+                        <input id="webwikinger-plenty-order-number" v-model="orderNumber" maxlength="64" :disabled="!report || !report.enabled || isQueuing">
+                    </div>
+                    <sw-button type="submit" size="small" variant="primary" :disabled="!report || !report.enabled || !orderNumber.trim() || isQueuing">
+                        {{ $t('webwikinger-plenty.queueOrder') }}
+                    </sw-button>
+                </form>
+                <p v-if="queueMessage" :role="queueError ? 'alert' : 'status'" :class="queueError ? 'webwikinger-plenty-orders__error' : 'webwikinger-plenty-orders__message'">
+                    {{ queueMessage }}
+                </p>
+            </section>
+
+            <section v-if="report" class="webwikinger-plenty-orders__panel webwikinger-plenty-orders__list" :aria-label="$t('webwikinger-plenty.listHeading')">
+                <p v-if="!report.entries.length" class="webwikinger-plenty-orders__message">{{ $t('webwikinger-plenty.empty') }}</p>
+                <div v-else class="webwikinger-plenty-orders__table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th scope="col">{{ $t('webwikinger-plenty.orderNumber') }}</th>
+                                <th scope="col">{{ $t('webwikinger-plenty.status') }}</th>
+                                <th scope="col">{{ $t('webwikinger-plenty.plentyOrderId') }}</th>
+                                <th scope="col">{{ $t('webwikinger-plenty.queuedAt') }}</th>
+                                <th scope="col">{{ $t('webwikinger-plenty.confirmedAt') }}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="entry in report.entries" :key="entry.orderId">
+                                <td>
+                                    <router-link v-if="entry.orderNumber" :to="{ name: 'sw.order.detail', params: { id: entry.orderId } }">{{ entry.orderNumber }}</router-link>
+                                    <span v-else>{{ entry.orderId }}</span>
+                                </td>
+                                <td>
+                                    <span class="webwikinger-plenty-orders__pill" :class="{ 'is-enabled': entry.plentyOrderId }">
+                                        {{ $t(entry.plentyOrderId ? 'webwikinger-plenty.confirmed' : 'webwikinger-plenty.pending') }}
+                                    </span>
+                                </td>
+                                <td>{{ entry.plentyOrderId || '—' }}</td>
+                                <td>{{ formatTime(entry.queuedAt) }}</td>
+                                <td>{{ formatTime(entry.confirmedAt) }}</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <nav v-if="cursors.length > 1 || report.nextCursor" class="webwikinger-plenty-orders__pagination" :aria-label="$t('webwikinger-plenty.pagination')">
+                    <sw-button size="small" :disabled="cursors.length < 2" @click="previousPage">{{ $t('webwikinger-plenty.previous') }}</sw-button>
+                    <span>{{ $t('webwikinger-plenty.page', { number: cursors.length }) }}</span>
+                    <sw-button size="small" :disabled="!report.nextCursor" @click="nextPage">{{ $t('webwikinger-plenty.next') }}</sw-button>
+                </nav>
+            </section>
+        </div>
+    </template>
+</sw-page>

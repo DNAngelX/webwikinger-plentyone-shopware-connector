@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+import assert from 'node:assert/strict';
+import { ShopwareAdmin } from '../relay/shopware.mjs';
+
+const origin = 'https://shop.example.invalid';
+const channel = 'a'.repeat(32);
+const order = 'b'.repeat(32);
+const cursor = '9007199254740993';
+const entries = [{ orderId: order }];
+const report = { salesChannelId: channel, enabled: true, entries, counts: { pending: 1, confirmed: 0 }, nextCursor: cursor };
+const reference = { orderId: order, salesChannelId: channel, queuedAt: '2026-12-01 03:15:00.000' };
+const admin = new ShopwareAdmin(origin, 'test-access-token');
+
+const requests = [];
+const fetchOriginal = globalThis.fetch;
+let response = Response.json(report);
+globalThis.fetch = async (target, options) => {
+    requests.push({ path: new URL(target).pathname, query: new URL(target).searchParams, method: options.method });
+    return response;
+};
+
+try {
+    assert.deepEqual(await admin.orderOverview(channel, { status: 'pending', limit: 1, before: cursor }), report);
+    assert.deepEqual(requests[0], {
+        path: '/api/_action/webwikinger-plenty/v1/channels/' + channel + '/order-overview',
+        query: new URLSearchParams({ status: 'pending', limit: '1', before: cursor }), method: 'GET',
+    });
+    await assert.rejects(admin.orderOverview(channel, { before: '0' }), /invalid_order_overview_query/);
+    await assert.rejects(admin.queueOrder(order, 'wrong channel'), /invalid_order_queue_scope/);
+    assert.equal(requests.length, 1);
+
+    response = Response.json(reference);
+    assert.deepEqual(await admin.queueOrder(order, channel), reference);
+    assert.deepEqual(requests[1], {
+        path: '/api/_action/webwikinger-plenty/v1/orders/' + order + '/queue',
+        query: new URLSearchParams({ salesChannelId: channel }), method: 'POST',
+    });
+    response = Response.json({ error: 'order_sales_channel_mismatch' }, { status: 409 });
+    await assert.rejects(admin.queueOrder(order, channel), /shopware_http_409:order_sales_channel_mismatch/);
+    response = Response.json({ ...reference, salesChannelId: 'c'.repeat(32) });
+    await assert.rejects(admin.queueOrder(order, channel), /shopware_order_queue_mismatch/);
+    response = Response.json({ ...report, nextCursor: '' });
+    await assert.rejects(admin.orderOverview(channel), /invalid_order_overview_response/);
+} finally {
+    globalThis.fetch = fetchOriginal;
+}
+
+console.log('Shopware order queries preserve large cursors, scope manual queueing and report rejected channels.');

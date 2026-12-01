@@ -89,11 +89,13 @@ override, then save and release the new revision. For automation, use
 
 ## Install the Shopware companion
 
-The companion targets self-hosted Shopware 6.7. Build its ZIP with
-`python3 ops/build-shopware.py /tmp/WebwikingerPlenty.zip`. In Shopware Admin,
-go to **Extensions → My extensions**, upload the ZIP, install it and
-activate **Webwikinger PlentyONE**. You can deactivate the extension while
-retaining its configuration and queue.
+The companion targets self-hosted Shopware 6.7. With Shopware CLI 0.22.0
+installed, build the application and its Administration assets with
+`python3 ops/build-shopware.py /tmp/WebwikingerPlenty.zip`. Use `--shopware-cli`
+to supply the executable path if needed. In Shopware Admin, go to
+**Extensions → My extensions**, upload the ZIP, install it and activate
+**Webwikinger PlentyONE**. You can deactivate the extension while retaining
+its configuration and queue.
 
 The extension configuration includes **Queue new orders**, disabled by
 default and configurable per sales channel. When enabled, checkout queues a
@@ -101,13 +103,20 @@ local reference to the order. The admin API can also enqueue an existing
 order. Queue entries contain identifiers and timestamps. The order relay
 reads the required details directly from Shopware at runtime.
 
+**Orders → PlentyONE transfers** shows the queued and confirmed orders for a
+sales channel, including while its capture is paused. The list links to the
+Shopware order and shows the confirmed PlentyONE order ID. Order editors can
+queue an existing order by its exact Shopware order number when the selected
+channel has order capture enabled.
+
 The authenticated Shopware API prefix is `/api/_action/webwikinger-plenty/v1`.
 
 | Method and suffix | Result |
 | --- | --- |
 | `GET /health` | Installed companion protocol and queue capability |
 | `GET /channels/{salesChannelId}/pending-orders` | Up to 100 pending order references for an enabled channel. Since companion 0.1.1, follow `nextCursor` with `after`. |
-| `POST /orders/{orderId}/queue` | Queue an existing order for its enabled channel |
+| `GET /channels/{salesChannelId}/order-overview` | Order numbers, counts and confirmation references, with `status`, `limit` and a `before` cursor for older entries. |
+| `POST /orders/{orderId}/queue` | Queue an existing order for its enabled channel. `salesChannelId` optionally checks the expected channel before queueing. |
 | `GET /orders/{orderId}` | Read queue entry and mapped PlentyONE order ID |
 | `PUT /orders/{orderId}/confirm` | Confirm a transferred order with its `plentyOrderId` string |
 
@@ -162,9 +171,9 @@ reference data.
 
 Set `SHOPWARE_CONNECTOR_URL` and provide an integration key and secret or a
 current `SHOPWARE_ACCESS_TOKEN` to expose `setup_shopware_reference_data`.
-It reads reference data from that Shopware installation. For a private LAN
-test target using HTTP, set `SHOPWARE_ALLOW_PRIVATE_HTTP=1` on the local MCP
-process.
+The same connection enables `shopware_order_overview` and
+`shopware_queue_order` for the order queue. For a private LAN test target
+using HTTP, set `SHOPWARE_ALLOW_PRIVATE_HTTP=1` on the local MCP process.
 
 ## Development
 

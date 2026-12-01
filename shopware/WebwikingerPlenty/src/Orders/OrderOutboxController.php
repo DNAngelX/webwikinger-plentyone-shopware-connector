@@ -63,6 +63,36 @@ final class OrderOutboxController
         ] + ($enabled ? $this->outbox->pending($salesChannelId, $limit, $after) : ['entries' => [], 'nextCursor' => null]));
     }
 
+    #[Route(path: '/channels/{salesChannelId}/order-overview', name: 'api.action.webwikinger_plenty.order_overview',
+        defaults: ['_acl' => ['order:read']], requirements: ['salesChannelId' => self::ID_PATTERN], methods: ['GET'])]
+    public function overview(string $salesChannelId, Request $request): JsonResponse
+    {
+        $status = $request->query->get('status', 'all');
+        if (!in_array($status, ['all', 'pending', 'confirmed'], true)) {
+            return new JsonResponse(['error' => 'invalid_order_status'], 400);
+        }
+        $limit = filter_var($request->query->get('limit', '25'), FILTER_VALIDATE_INT, [
+            'options' => ['min_range' => 1, 'max_range' => 100],
+        ]);
+        if ($limit === false) {
+            return new JsonResponse(['error' => 'invalid_limit'], 400);
+        }
+        $before = null;
+        if ($request->query->has('before')) {
+            $before = filter_var($request->query->get('before'), FILTER_VALIDATE_INT, [
+                'options' => ['min_range' => 1],
+            ]);
+            if ($before === false) {
+                return new JsonResponse(['error' => 'invalid_order_cursor'], 400);
+            }
+        }
+
+        return new JsonResponse([
+            'salesChannelId' => $salesChannelId,
+            'enabled' => $this->configuration->getBool(OrderPlacedSubscriber::CONFIG_KEY, $salesChannelId),
+        ] + $this->outbox->overview($salesChannelId, $status, $limit, $before));
+    }
+
     #[Route(path: '/orders/{orderId}', name: 'api.action.webwikinger_plenty.order_reference',
         defaults: ['_acl' => ['order:read']], requirements: ['orderId' => self::ID_PATTERN], methods: ['GET'])]
     public function reference(string $orderId): JsonResponse
@@ -76,16 +106,23 @@ final class OrderOutboxController
 
     #[Route(path: '/orders/{orderId}/queue', name: 'api.action.webwikinger_plenty.queue_order',
         defaults: ['_acl' => ['order:read', 'order:update']], requirements: ['orderId' => self::ID_PATTERN], methods: ['POST'])]
-    public function enqueue(string $orderId, Context $context): JsonResponse
+    public function enqueue(string $orderId, Request $request, Context $context): JsonResponse
     {
         if ($context->getVersionId() !== Defaults::LIVE_VERSION) {
             return new JsonResponse(['error' => 'live_order_required'], 409);
+        }
+        $expectedChannel = $request->query->get('salesChannelId');
+        if ($expectedChannel !== null && !preg_match('/\A' . self::ID_PATTERN . '\z/', $expectedChannel)) {
+            return new JsonResponse(['error' => 'invalid_sales_channel'], 400);
         }
         $order = $this->orders->search(new Criteria([$orderId]), $context)->first();
         if (!$order instanceof OrderEntity) {
             return new JsonResponse(['error' => 'order_not_found'], 404);
         }
         $channelId = $order->getSalesChannelId();
+        if ($expectedChannel !== null && $channelId !== $expectedChannel) {
+            return new JsonResponse(['error' => 'order_sales_channel_mismatch'], 409);
+        }
         if (!$this->configuration->getBool(OrderPlacedSubscriber::CONFIG_KEY, $channelId)) {
             return new JsonResponse(['error' => 'order_capture_disabled'], 409);
         }

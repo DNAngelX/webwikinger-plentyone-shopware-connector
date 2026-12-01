@@ -1,0 +1,33 @@
+{
+    "webwikinger-plenty": {
+        "menu": "PlentyONE-Übertragungen",
+        "filterHeading": "Übertragungen filtern",
+        "channel": "Verkaufskanal",
+        "chooseChannel": "Verkaufskanal auswählen",
+        "status": "Status",
+        "all": "Alle",
+        "pending": "Wartet auf Übertragung",
+        "confirmed": "Übertragen",
+        "refresh": "Aktualisieren",
+        "loading": "Übertragungen werden geladen …",
+        "loadError": "Die Übertragungen konnten nicht geladen werden. Bitte aktualisieren.",
+        "captureEnabled": "Bestellerfassung aktiv",
+        "captureDisabled": "Bestellerfassung pausiert",
+        "queueOrder": "Bestellung vormerken",
+        "orderNumber": "Shopware-Bestellnummer",
+        "noUniqueOrder": "Im gewählten Verkaufskanal wurde keine eindeutige Bestellung mit dieser Nummer gefunden.",
+        "channelMismatch": "Die Bestellung gehört inzwischen zu einem anderen Verkaufskanal.",
+        "queueFailed": "Die Bestellung konnte nicht vorgemerkt werden. Bitte Berechtigung und Bestellstatus prüfen.",
+        "queued": "Die Bestellung wartet auf Übertragung.",
+        "alreadyTransferred": "Diese Bestellung wurde bereits an PlentyONE übertragen.",
+        "listHeading": "Übertragungen im Verkaufskanal",
+        "empty": "Für diesen Filter sind keine Übertragungen vorhanden.",
+        "plentyOrderId": "PlentyONE-Auftrags-ID",
+        "queuedAt": "Vorgemerkt am",
+        "confirmedAt": "Bestätigt am",
+        "pagination": "Übertragungsseiten",
+        "previous": "Zurück",
+        "next": "Weiter",
+        "page": "Seite {number}"
+    }
+}
