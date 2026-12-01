@@ -63,6 +63,9 @@
         <service id="Webwikinger\Plenty\Orders\OrderOutbox">
             <argument type="service" id="Doctrine\DBAL\Connection"/>
         </service>
+        <service id="Webwikinger\Plenty\Orders\OrderAddressOutbox">
+            <argument type="service" id="Doctrine\DBAL\Connection"/>
+        </service>
         <service id="Webwikinger\Plenty\Orders\OrderPlacedSubscriber">
             <argument type="service" id="Shopware\Core\System\SystemConfig\SystemConfigService"/>
             <argument type="service" id="Webwikinger\Plenty\Orders\OrderOutbox"/>
@@ -73,6 +76,7 @@
             <argument type="service" id="order.repository"/>
             <argument type="service" id="Shopware\Core\System\SystemConfig\SystemConfigService"/>
             <argument type="service" id="Webwikinger\Plenty\Orders\OrderOutbox"/>
+            <argument type="service" id="Webwikinger\Plenty\Orders\OrderAddressOutbox"/>
             <tag name="controller.service_arguments"/>
         </service>
         <service id="Webwikinger\Plenty\Orders\ShipmentController" public="true">

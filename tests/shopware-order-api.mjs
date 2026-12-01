@@ -57,6 +57,23 @@ try {
     assert.equal(requests.at(-1).method, 'PUT');
     await assert.rejects(() => admin.confirmTransferredPayment(order, transactionId, 502), /shopware_payment_confirmation_mismatch/);
 
+    const addressEntry = { orderId: order, plentyOrderId: '501', sourceVersion: 'a'.repeat(64) };
+    response = Response.json({ protocol: 1, orderAddressChanges: true });
+    assert.equal(await admin.supportsOrderAddressChanges(), true);
+    response = Response.json({ salesChannelId: channel, enabled: true, entries: [addressEntry], nextCursor: null });
+    assert.deepEqual((await admin.pendingOrderAddressChanges(channel, 1, cursor)).entries, [addressEntry]);
+    assert.deepEqual(requests.at(-1), {
+        path: '/api/_action/webwikinger-plenty/v1/channels/' + channel + '/pending-address-changes',
+        query: new URLSearchParams({ limit: '1', after: cursor }), method: 'GET',
+    });
+    response = Response.json({ salesChannelId: channel, enabled: true, entries: [{ ...addressEntry, sourceVersion: 'bad' }], nextCursor: null });
+    await assert.rejects(() => admin.pendingOrderAddressChanges(channel), /invalid_order_address_queue_response/);
+    response = Response.json({ ...addressEntry, salesChannelId: channel });
+    assert.deepEqual(await admin.confirmOrderAddressChange(addressEntry, channel), { ...addressEntry, salesChannelId: channel });
+    assert.equal(requests.at(-1).method, 'PUT');
+    response = Response.json({ ...addressEntry, salesChannelId: channel, sourceVersion: 'b'.repeat(64) });
+    await assert.rejects(() => admin.confirmOrderAddressChange(addressEntry, channel), /order_address_confirmation_mismatch/);
+
     const captureState = 'e'.repeat(32);
     const refundState = 'f'.repeat(32);
     response = (url, options) => {

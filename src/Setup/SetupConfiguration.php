@@ -20,7 +20,7 @@ final class SetupConfiguration
             'channelAssignments', 'mappings', 'jobs', 'productOverrides', 'productMappingSetId', 'orderImport', 'orderStatusExports', 'orderDocumentExports', 'priceCurrencyId',
             'dynamicProperties', 'exportCrossSelling', 'exportProductVisibility', 'exportCategoryImages', 'exportCategoryOrder', 'exportShipments', 'priceContexts', 'advancedPrices',
             'purchasePriceCurrencyId', 'shopwareCategoryRootId', 'shopwareCategoryCmsPageId', 'variantAttributeGroups', 'incrementalProducts',
-            'translationCatalogues', 'activateMainWithActiveVariants', 'exportMainVariationCopies', 'productCopyMappingSetId'];
+            'translationCatalogues', 'activateMainWithActiveVariants', 'exportMainVariationCopies', 'productCopyMappingSetId', 'importOrderAddressChanges'];
         self::assertKeys($input, $allowed);
         $transport = $input['transport'] ?? 'direct';
         if (!in_array($transport, ['direct', 'lanRelay'], true)) {
@@ -63,7 +63,7 @@ final class SetupConfiguration
             $configuration['translationCatalogues'] = $translations;
         }
         foreach (['exportCrossSelling', 'exportProductVisibility', 'exportCategoryImages', 'exportCategoryOrder', 'exportShipments',
-            'incrementalProducts', 'activateMainWithActiveVariants', 'exportMainVariationCopies'] as $field) {
+            'incrementalProducts', 'activateMainWithActiveVariants', 'exportMainVariationCopies', 'importOrderAddressChanges'] as $field) {
             $enabled = array_key_exists($field, $input) ? $input[$field] : false;
             if (!is_bool($enabled)) {
                 throw new InvalidArgumentException($field);
@@ -158,6 +158,9 @@ final class SetupConfiguration
         }
         if (($configuration['exportShipments'] ?? false) && !$configuration['jobs']['orders']) {
             $warnings[] = 'shipment_order_job_required';
+        }
+        if (($configuration['importOrderAddressChanges'] ?? false) && !$configuration['jobs']['orders']) {
+            $warnings[] = 'order_address_job_required';
         }
         if (isset($configuration['orderStatusExports']) && !$configuration['jobs']['orders']) {
             $warnings[] = 'order_status_job_required';

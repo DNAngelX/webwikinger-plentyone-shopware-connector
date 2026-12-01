@@ -9,6 +9,7 @@ import { prepareOrderRefunds } from './order-refund.mjs';
 import { applyOrderShipment } from './order-shipment.mjs';
 import { applyOrderStatus } from './order-status.mjs';
 import { applyOrderDocument } from './order-document.mjs';
+import { syncOrderAddresses } from './order-address-change.mjs';
 import { feedbackPage } from './order-feedback-source.mjs';
 import { plentyAccessToken } from './plenty-session.mjs';
 import { ShopwareAdmin, shopwareOrigin, shopwareAccessToken, assertShopwareInstallation } from './shopware.mjs';
@@ -39,16 +40,20 @@ try {
     if (origin.protocol !== 'https:' || origin.username || origin.password || origin.hash || origin.search
         || origin.pathname !== '/') throw new Error('invalid_plenty_configuration');
     const token = await plentyAccessToken(origin);
-    const request = async (path, body) => {
+    const request = async (path, body, method = body === undefined ? 'GET' : 'POST', responseType = 'json') => {
         const headers = { Accept: 'application/json', Authorization: 'Bearer ' + token };
         if (body !== undefined) headers['Content-Type'] = 'application/json';
         const response = await fetch(new URL('/rest/' + path, origin), {
             headers, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20000),
-            ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }),
+            method, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         });
         if (!response.ok) {
             const failure = path.endsWith('/content') ? (await response.json().catch(() => null))?.error : null;
             throw new Error(/^document_[a-z_]{1,60}$/.test(failure ?? '') ? failure : 'plenty_http_' + response.status);
+        }
+        if (responseType === 'status') {
+            await response.body?.cancel();
+            return true;
         }
         return response.json();
     };
@@ -93,6 +98,9 @@ try {
         const capabilities = opted.length ? await shop.orderPaymentCapabilities() : {};
         if (captures.length && !capabilities.captures) throw new Error('shopware_capture_queue_unavailable');
         if (refunds.length && !capabilities.refunds) throw new Error('shopware_refund_queue_unavailable');
+        if (config.importOrderAddressChanges && !await shop.supportsOrderAddressChanges()) {
+            throw new Error('shopware_address_change_queue_unavailable');
+        }
         const entries = [];
         let queue;
         let cursor = null;
@@ -203,6 +211,30 @@ try {
                     } while (payments.enabled && paymentCursor !== null);
                 }
             }
+        }
+        if (queue.enabled && config.importOrderAddressChanges) {
+            let addressCursor = null;
+            let changes;
+            do {
+                changes = await shop.pendingOrderAddressChanges(channel, 25, addressCursor);
+                for (const entry of changes.entries) {
+                    const prior = entries.find(row => row.orderId === entry.orderId);
+                    try {
+                        await syncOrderAddresses(entry.orderId, assignment, config, { apply, shop, request, journal, beforeWrite,
+                            instance: origin.origin, expectedOrderId: entry.plentyOrderId });
+                        if (apply) {
+                            await beforeWrite();
+                            await shop.confirmOrderAddressChange(entry, channel);
+                        }
+                        if (!prior) entries.push({ orderId: entry.orderId, kind: 'address', status: apply ? 'confirmed' : 'ready' });
+                    } catch (error) {
+                        const blocked = { kind: 'address', status: 'blocked', issue: safeError(error) };
+                        if (!prior) entries.push({ orderId: entry.orderId, ...blocked });
+                        else if (prior.status !== 'blocked') Object.assign(prior, blocked);
+                    }
+                }
+                addressCursor = changes.nextCursor;
+            } while (changes.enabled && addressCursor !== null);
         }
         const feedback = [
             { queue: 'order-status-updates', kind: 'orderStatus', enabled: Object.keys(config.orderStatusExports ?? {}).length > 0

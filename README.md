@@ -261,7 +261,12 @@ The update is available for registered customers on open, unshipped orders
 before documents have been created, starting ten minutes after import. It
 creates an order-specific address snapshot, then verifies the updated relation.
 An existing manually linked address or an adopted legacy reference requires
-manual review. Address changes currently use these on-demand commands.
+manual review. With companion 0.1.30, enable **Geänderte Bestellanschriften
+aus Shopware übernehmen** (`importOrderAddressChanges: true`) to process
+these changes during scheduled order runs. Shopware assigns a version to each
+address update and moves the entry out of the queue after the worker reads the
+updated order back in PlentyONE. The MCP tool `shopware_pending_order_address_changes`
+shows the queued order IDs and source versions.
 
 For shipping confirmation, enable **Versandstatus und Sendungsnummern an
 Shopware übertragen** (`exportShipments: true`) in the released connection,

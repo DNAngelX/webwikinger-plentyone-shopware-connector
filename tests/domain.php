@@ -128,6 +128,14 @@ $shipmentScope = ShipmentOrder::scope($shipmentDelivery, $shipmentSale);
 same($shipmentChannel, ShipmentOrder::channel($shipmentScope, $shipmentDraft), 'Route a shipment to the assigned channel');
 same(null, ShipmentOrder::channel($shipmentScope, $normalized), 'Shipment export is opt-in');
 same($normalized, SetupConfiguration::normalize($draft + ['exportShipments' => false]), 'False preserves existing revision');
+same($normalized, SetupConfiguration::normalize($draft + ['importOrderAddressChanges' => false]),
+    'Disabling the address check preserves existing revisions');
+$addressDraft = SetupConfiguration::normalize($draft + ['importOrderAddressChanges' => true]);
+same(true, in_array('order_address_job_required', SetupConfiguration::warnings($addressDraft), true),
+    'Address automation requires the order job');
+same(false, in_array('order_address_job_required', SetupConfiguration::warnings(
+    SetupConfiguration::normalize($shipmentDraft + ['importOrderAddressChanges' => true])), true),
+    'The order job enables the address automation option');
 rejected(fn () => ShipmentOrder::scope(array_replace($shipmentDelivery, ['plentyId' => 2]), $shipmentSale), 'shipment_source_unverified');
 $statusDraft = SetupConfiguration::normalize($shipmentDraft + ['orderStatusExports' => ['returnDelivery' => 9.1, 'process' => 6]]);
 same(['process' => 6.0, 'returnDelivery' => 9.1], $statusDraft['orderStatusExports'], 'Normalize status mappings and revisions');

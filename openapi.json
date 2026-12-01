@@ -2775,6 +2775,7 @@
           "exportCategoryOrder": {"type": "boolean", "default": false, "description": "Sort managed sibling categories after a complete reference-data run. Requires a Shopware category root."},
           "incrementalProducts": {"type": "boolean", "default": false, "description": "Use the native update timestamp on scheduled product-only runs after a complete export. Requires the Shopware companion and the products job."},
           "exportShipments": {"type": "boolean", "default": false, "description": "Transfer verified PlentyONE shipment information in order runs."},
+          "importOrderAddressChanges": {"type": "boolean", "default": false, "description": "Check for later address changes to confirmed Shopware orders during order runs."},
           "orderStatusExports": {
             "type": "object", "description": "PlentyONE status IDs that enable each order or delivery status export action.",
             "propertyNames": {"$ref": "#/components/schemas/OrderStatusAction"}, "additionalProperties": {"type": "number", "exclusiveMinimum": 0}

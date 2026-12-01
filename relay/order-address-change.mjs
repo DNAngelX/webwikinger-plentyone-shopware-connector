@@ -71,14 +71,15 @@ function readCurrentAddresses(sale, prefix) {
     });
 }
 
-export async function syncOrderAddresses(orderId, assignment, configuration, { request, shop, instance, journal, beforeWrite, apply }) {
+export async function syncOrderAddresses(orderId, assignment, configuration, { request, shop, instance, journal, beforeWrite, apply, expectedOrderId }) {
     const channel = assignment.shopwareSalesChannelId;
     if (configuration.jobs?.orders !== true || !shopwareOrderId.test(orderId ?? '') || !positiveInt(configuration.orderImport?.locationId)) {
         throw new Error('order_address_change_unsupported');
     }
     const reference = await shop.orderShipmentReference(orderId);
     const plentyOrderId = Number(reference?.plentyOrderId);
-    if (!positiveInt(plentyOrderId) || reference.salesChannelId !== channel || !reference.confirmedAt || reference.legacyExternalOrderId) {
+    if (!positiveInt(plentyOrderId) || (expectedOrderId !== undefined && reference.plentyOrderId !== expectedOrderId)
+        || reference.salesChannelId !== channel || !reference.confirmedAt || reference.legacyExternalOrderId) {
         throw new Error('order_address_destination_unverified');
     }
     const job = { shopwareOrderId: orderId, salesChannelId: channel, plentyOrderId, sourceOrderId: plentyOrderId };

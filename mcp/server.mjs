@@ -81,6 +81,7 @@ const configuration = z.strictObject({
     exportCategoryImages: z.boolean().optional(),
     exportCategoryOrder: z.boolean().optional(),
     exportShipments: z.boolean().optional(),
+    importOrderAddressChanges: z.boolean().optional(),
     orderStatusExports: z.partialRecord(orderStatusAction, z.number().positive()).optional(),
     orderDocumentExports: z.array(orderDocumentType).max(4).optional(),
     channelAssignments: z.array(z.strictObject({
@@ -551,6 +552,13 @@ if (process.env.SHOPWARE_CONNECTOR_URL) {
         inputSchema: addressChangeInput,
         annotations: { readOnlyHint: true },
     }, input => orderAddresses(input, false));
+
+    server.registerTool("shopware_pending_order_address_changes", {
+        description: "Read the confirmed Shopware orders with address changes waiting for the PlentyONE order worker.",
+        inputSchema: { salesChannelId: shopwareId, limit: z.number().int().min(1).max(100).optional(),
+            after: z.string().regex(/^[1-9]\d{0,18}$/).optional() },
+        annotations: { readOnlyHint: true },
+    }, ({ salesChannelId, limit, after }) => shopwareCall(shop => shop.pendingOrderAddressChanges(salesChannelId, limit, after)));
 
     if (process.env.PLENTY_ORDER_JOURNAL) {
         server.registerTool("order_address_apply", {

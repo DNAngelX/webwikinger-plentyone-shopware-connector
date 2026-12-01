@@ -29,6 +29,7 @@ final class OrderOutboxController
         private readonly EntityRepository $orders,
         private readonly SystemConfigService $configuration,
         private readonly OrderOutbox $outbox,
+        private readonly OrderAddressOutbox $addressChanges,
     ) {
     }
 
@@ -36,7 +37,8 @@ final class OrderOutboxController
         defaults: ['_acl' => ['order:read']], methods: ['GET'])]
     public function health(): JsonResponse
     {
-        return new JsonResponse(['protocol' => 1, 'orderOutbox' => true, 'orderPayments' => true, 'orderCaptures' => true, 'orderRefunds' => true]);
+        return new JsonResponse(['protocol' => 1, 'orderOutbox' => true, 'orderPayments' => true, 'orderCaptures' => true, 'orderRefunds' => true,
+            'orderAddressChanges' => true]);
     }
 
     #[Route(path: '/channels/{salesChannelId}/pending-payments', name: 'api.action.webwikinger_plenty.pending_payments',
@@ -58,6 +60,42 @@ final class OrderOutboxController
     public function pendingRefunds(string $salesChannelId, Request $request): JsonResponse
     {
         return $this->paymentQueue($salesChannelId, $request, 'refunds');
+    }
+
+    #[Route(path: '/channels/{salesChannelId}/pending-address-changes', name: 'api.action.webwikinger_plenty.pending_address_changes',
+        defaults: ['_acl' => ['order:read']], requirements: ['salesChannelId' => self::ID_PATTERN], methods: ['GET'])]
+    public function pendingAddressChanges(string $salesChannelId, Request $request): JsonResponse
+    {
+        $limit = filter_var($request->query->get('limit', '50'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 100]]);
+        $after = filter_var($request->query->get('after', '0'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+        if ($limit === false || $after === false) {
+            return new JsonResponse(['error' => 'invalid_order_address_queue_query'], 400);
+        }
+        $enabled = $this->configuration->getBool(OrderPlacedSubscriber::CONFIG_KEY, $salesChannelId);
+        return new JsonResponse(['salesChannelId' => $salesChannelId, 'enabled' => $enabled]
+            + ($enabled ? $this->addressChanges->pending($salesChannelId, $limit, $after) : ['entries' => [], 'nextCursor' => null]));
+    }
+
+    #[Route(path: '/orders/{orderId}/address-changes/confirm', name: 'api.action.webwikinger_plenty.confirm_address_change',
+        defaults: ['_acl' => ['order:read', 'order:update']], requirements: ['orderId' => self::ID_PATTERN], methods: ['PUT'])]
+    public function confirmAddressChange(string $orderId, Request $request, Context $context): JsonResponse
+    {
+        $input = json_decode($request->getContent(), true);
+        $channel = $input['salesChannelId'] ?? null;
+        $target = $input['plentyOrderId'] ?? null;
+        $source = $input['sourceVersion'] ?? null;
+        if (!is_string($channel) || preg_match('/\A' . self::ID_PATTERN . '\z/', $channel) !== 1
+            || !is_string($target) || preg_match('/\A[1-9][0-9]{0,15}\z/', $target) !== 1
+            || !is_string($source) || preg_match('/\A[a-f0-9]{64}\z/', $source) !== 1) {
+            return new JsonResponse(['error' => 'invalid_order_address_confirmation'], 422);
+        }
+        if ($context->getVersionId() !== Defaults::LIVE_VERSION
+            || !$this->configuration->getBool(OrderPlacedSubscriber::CONFIG_KEY, $channel)
+            || !$this->addressChanges->confirm($channel, $orderId, $target, $source)) {
+            return new JsonResponse(['error' => 'order_address_confirmation_conflict'], 409);
+        }
+
+        return new JsonResponse(['orderId' => $orderId, 'salesChannelId' => $channel, 'plentyOrderId' => $target, 'sourceVersion' => $source]);
     }
 
     private function paymentQueue(string $salesChannelId, Request $request, string $kind): JsonResponse
