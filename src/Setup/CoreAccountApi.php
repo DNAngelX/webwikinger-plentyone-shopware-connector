@@ -32,6 +32,11 @@ class CoreAccountApi
             . ($search === '' ? '' : '&name=' . rawurlencode($search)));
     }
 
+    public function units(Request $request, int $page): array
+    {
+        return $this->get($request, 'items/units?itemsPerPage=50&page=' . $page);
+    }
+
     private function get(Request $request, string $path): array
     {
         $authorization = $request->header('Authorization');

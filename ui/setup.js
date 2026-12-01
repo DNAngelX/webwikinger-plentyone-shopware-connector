@@ -219,7 +219,7 @@ function showMappings() {
             input.spellcheck = false;
             input.setAttribute('aria-label', label + ' · Zuordnung ' + (index + 1));
             if (kind === 'channel' && field === 'plentyId') input.inputMode = 'decimal';
-            if (kind === 'product' && field === 'plentyId') input.inputMode = 'numeric';
+            if ((kind === 'product' || Object.hasOwn(productReferenceLabels, kind)) && field === 'plentyId') input.inputMode = 'numeric';
             input.addEventListener('input', () => { entry[field] = input.value; });
             const cell = row.insertCell();
             if (kind === 'product' && field === 'shopwareId') {

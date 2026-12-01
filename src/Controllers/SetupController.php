@@ -47,7 +47,7 @@ class SetupController extends Controller
             'operations' => ['setup.preview', 'setup.draft.list', 'setup.draft.get', 'setup.draft.save',
                 'catalogue.template', 'catalogue.preview', 'run.report', 'run.list', 'reference.list',
                 'connection.state', 'connection.change', 'catalogue.issues', 'catalogue.retry', 'automation.schedule',
-                'connection.domain', 'connection.cleanup'],
+                'connection.domain', 'connection.cleanup', 'catalogue.product-details'],
         ]);
     }
 
@@ -56,12 +56,18 @@ class SetupController extends Controller
         if (!$this->administrator->allows($request)) {
             return $this->forbidden($response);
         }
-        $template = ProductTemplate::register($container);
+        $registered = ProductTemplate::register($container);
+        $template = $container->getTemplate($registered->getIdentifier());
+        $groups = [];
+        foreach ($template->getGroupContainer()->getGroups() as $group) {
+            $groups[] = ['key' => $group->getIdentifier(), 'label' => $group->getLabel()];
+        }
 
         return $response->json([
             'id' => $template->getIdentifier(),
             'type' => $template->getType(),
             'name' => $template->getName(),
+            'groups' => $groups,
         ]);
     }
 

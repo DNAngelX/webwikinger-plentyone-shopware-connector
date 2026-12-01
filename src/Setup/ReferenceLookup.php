@@ -6,7 +6,6 @@ namespace WebwikingerShopware\Setup;
 
 use Plenty\Modules\Account\Contact\Contracts\ContactClassRepositoryContract;
 use Plenty\Modules\Item\Availability\Contracts\AvailabilityRepositoryContract;
-use Plenty\Modules\Item\Unit\Contracts\UnitRepositoryContract;
 use Plenty\Modules\Order\Referrer\Contracts\OrderReferrerRepositoryContract;
 use Plenty\Modules\Order\Shipping\Contracts\ParcelServicePresetRepositoryContract;
 use Plenty\Modules\Payment\Method\Contracts\PaymentMethodRepositoryContract;
@@ -29,12 +28,10 @@ class ReferenceLookup
             return $this->salesPrices($request, $page);
         }
         if ($kind === 'manufacturer') {
-            return $this->manufacturers($request, $search, $page);
+            return $this->productReferences($this->api->manufacturers($request, $page, $search), $kind, $page);
         }
         if ($kind === 'unit') {
-            $result = pluginApp(UnitRepositoryContract::class)->all([], 50, $page);
-            return ['kind' => $kind, 'page' => $page, 'entries' => $this->map($result->getResult(), $kind),
-                'hasNextPage' => !$result->isLastPage()];
+            return $this->productReferences($this->api->units($request, $page), $kind, $page);
         }
         $entries = match ($kind) {
             'payment' => $this->map(pluginApp(PaymentMethodRepositoryContract::class)->all(), $kind),
@@ -68,7 +65,6 @@ class ReferenceLookup
                 'shipping' => [$row->id, $row->backendName],
                 'referrer' => [$row->id, $row->name ?: $row->backendName],
                 'client' => [$row->storeIdentifier, $row->name],
-                'unit' => [$row->id, $this->localizedName($row->names) ?: $row->unitOfMeasurement],
                 'deliveryTime' => [$row->id, $this->localizedName($row->names) ?: $row->averageDays . ' d'],
             };
             $id = (string) $value;
@@ -111,21 +107,25 @@ class ReferenceLookup
         return $first;
     }
 
-    private function manufacturers(Request $request, string $search, int $page): array
+    private function productReferences(array $response, string $kind, int $page): array
     {
-        $data = $this->api->manufacturers($request, $page, $search)['data'] ?? [];
+        $data = $response['data'] ?? [];
         if (!is_array($data['entries'] ?? null)) {
-            throw new RuntimeException('Manufacturers unavailable');
+            throw new RuntimeException('Product references unavailable');
         }
         $entries = [];
-        foreach ($data['entries'] as $manufacturer) {
-            $id = (string) ($manufacturer['id'] ?? '');
-            if ($id !== '') {
-                $entries[] = ['id' => $id, 'label' => (string) (($manufacturer['name'] ?? '') ?: $id)];
+        foreach ($data['entries'] as $row) {
+            $id = (string) ($row['id'] ?? '');
+            if ($id === '') {
+                continue;
             }
+            $label = $kind === 'unit'
+                ? ($this->localizedName($row['names'] ?? []) ?: ($row['unitOfMeasurement'] ?? ''))
+                : ($row['name'] ?? '');
+            $entries[] = ['id' => $id, 'label' => (string) ($label ?: $id)];
         }
 
-        return ['kind' => 'manufacturer', 'page' => $page, 'entries' => $entries,
+        return ['kind' => $kind, 'page' => $page, 'entries' => $entries,
             'hasNextPage' => ($data['isLastPage'] ?? true) === false];
     }
 

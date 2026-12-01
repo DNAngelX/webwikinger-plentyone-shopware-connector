@@ -200,12 +200,13 @@ quantities, and dimensions and packaging. Map `plentyManufacturerId`,
 mappings are ready. The `plentyUnitId` source is the unit ID, not the variation's
 unit combination ID. `weightGrams` is converted to kilograms, and width,
 height and length stay in millimetres. A mapped maximum purchase of zero clears
-the limit. Blank optional fields leave the existing Shopware values intact.
+the product's own limit. Shopware inheritance applies to variants. Blank
+optional fields leave the existing Shopware values intact.
 Invalid values and missing target mappings appear in the preview and in the
 catalogue error list. Stock and base-price runs keep their existing field scope.
 
-For native PlentyONE automation, get the ID from `/catalogue/template` and
-send it as `template` with `name` and `active: false` to
+For native PlentyONE automation, get the ID and available group keys from
+`/catalogue/template`. Send the ID as `template` with `name` and `active: false` to
 `POST /rest/catalogs/catalogs`. Read the new catalogue's `/content`, add the
 desired sources under `mappings.<group>.fields`, and write the content back
 with `PUT`. The item selection filter is an entry in `filters` with

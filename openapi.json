@@ -1171,7 +1171,9 @@
                   "properties": {
                     "id": { "type": "string" },
                     "type": { "const": "WebwikingerShopware" },
-                    "name": { "const": "shopware-products" }
+                    "name": { "const": "shopware-products" },
+                    "groups": { "type": "array", "items": { "type": "object", "required": ["key", "label"],
+                      "properties": { "key": { "type": "string" }, "label": { "type": "string" } } } }
                   },
                   "required": ["id", "type", "name"]
                 }

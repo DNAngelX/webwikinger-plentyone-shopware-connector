@@ -9,7 +9,8 @@ const nonce = 'b'.repeat(32);
 const id = 'c'.repeat(32);
 const config = {
     channelAssignments: [{ shopwareSalesChannelId: id }],
-    mappings: { payment: [], shipping: [], tax: [{ shopwareId: id }, { shopwareId: id }], mediaFolder: [], customerGroup: [] },
+    mappings: { payment: [], shipping: [], tax: [{ shopwareId: id }, { shopwareId: id }], mediaFolder: [], customerGroup: [],
+        manufacturer: [{ shopwareId: id }], deliveryTime: [{ shopwareId: id }], unit: [{ shopwareId: id }] },
     priceCurrencyId: null,
 };
 let proofKey;
@@ -32,12 +33,12 @@ const target = {
     },
     missingReferences: async (kind, ids) => {
         checked.push([kind, ids]);
-        return kind === 'tax' ? ids : [];
+        return kind === 'tax' || kind === 'unit' ? ids : [];
     },
 };
 const match = await inspectDomain(source, target, config);
-assert.deepEqual(checked, [['salesChannel', [id]], ['tax', [id]]]);
-assert.deepEqual(match.missing, [{ kind: 'tax', id }]);
+assert.deepEqual(checked, [['salesChannel', [id]], ['tax', [id]], ['manufacturer', [id]], ['deliveryTime', [id]], ['unit', [id]]]);
+assert.deepEqual(match.missing, [{ kind: 'tax', id }, { kind: 'unit', id }]);
 assert.equal(match.targetProof, match.sourceProof);
 const copied = await inspectDomain(source, {
     ...target, domainProof: async () => null, missingReferences: () => assert.fail('unverified installation was inspected'),
