@@ -67,8 +67,27 @@ async function plenty(base, token, path, body) {
         redirect: 'error',
         signal: AbortSignal.timeout(20000),
     });
-    if (!r.ok) throw new Error('plenty_http_' + r.status);
+    if (!r.ok) {
+        if (targeted && r.status === 409 && path.endsWith('/renew')) {
+            const result = await r.json().catch(() => null);
+            if (['retry_update_in_progress', 'retry_connection_changed', 'retry_lease_lost'].includes(result?.error)) {
+                throw new Error(result.error);
+            }
+        }
+        throw new Error('plenty_http_' + r.status);
+    }
     return r.json();
+}
+
+async function retryCatalogueRequest(request, path, body) {
+    for (let attempt = 0; ; attempt++) {
+        try {
+            return await request(path, body);
+        } catch (error) {
+            if (attempt === 2 || !/^(?:plenty_http_50[234]|retry_update_in_progress)$/.test(error.message)) throw error;
+            await new Promise(resolve => setTimeout(resolve, 750 * (attempt + 1)));
+        }
+    }
 }
 
 let imageJournal;
@@ -77,7 +96,8 @@ try {
     const runKey = record ? randomUUID().replaceAll('-', '') : diagnosticRun;
     const plentyBase = origin('PLENTY_CONNECTOR_URL');
     const plentyAccess = required('PLENTY_CONNECTOR_TOKEN');
-    const request = (path, body) => plenty(plentyBase, plentyAccess, path, body);
+    const rawRequest = (path, body) => plenty(plentyBase, plentyAccess, path, body);
+    const request = targeted ? (path, body) => retryCatalogueRequest(rawRequest, path, body) : rawRequest;
     const api = 'webwikinger-shopware/v1/';
     let diagnostics = false;
     if (runKey) {
