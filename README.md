@@ -178,6 +178,12 @@ catalogues. Use integer IDs and localized technical text. Product pages
 show the tab only when technical text exists and use Shopware's HTML
 sanitizer to preserve supported markup.
 
+In PlentyONE, the direct catalogue fields are `plentyItemId`,
+`plentyStorefrontVariationId` and `plentyTechnicalData`. Map the item and
+variation IDs and the desired language's technical text in the product
+catalogue. Translation catalogues support `plentyTechnicalData`. The legacy
+catalogue review carries over these field sources when present.
+
 The authenticated Shopware API prefix is `/api/_action/webwikinger-plenty/v1`.
 
 | Method and suffix | Result |

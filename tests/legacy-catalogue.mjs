@@ -20,6 +20,9 @@ const legacyContent = ({ buffered = false, filters = [{ key: 'itemHasIds', value
         { key: 'general_description', sources: [own('fixture description')] },
         { key: 'general_productNumber', sources: [own('FIXTURE-01')] },
         { key: 'seo_canonical_url', sources: [own('sample/canonical-path')] },
+        { key: 'plentymarkets_itemId', sources: [{ type: 'item', key: 'id', fieldId: 'item-id' }] },
+        { key: 'plentymarkets_variationId', sources: [{ type: 'variation', key: 'id', fieldId: 'variation-id' }] },
+        { key: 'plentymarkets_technicalData', sources: [{ type: 'text', key: 'technicalData', fieldId: 'itemText-technicalData', lang: 'de' }] },
         { key: 'prices_gross', sources: [own('4.19')] },
         { key: 'prices_net', sources: [own('3.50')] },
         { key: 'deliverability_stock', sources: [own('3')] },
@@ -50,7 +53,8 @@ function setup({ data = legacyContent(), targetActive = false, existing = false,
     const source = { id: sourceId, name: 'Previous Shopware catalogue', active: true, templateType: 'PlentymarketsShopwareCore',
         template: 'legacy-template-ref', templateName: 'legacy.example.invalid' };
     const newFields = ['variationId', 'parentVariationId', 'plentyTaxId', 'productNumber', 'name',
-        'description', 'seoPath', 'stock', 'priceGross', 'priceNet', 'purchasePriceGross', 'purchasePriceNet'];
+        'description', 'seoPath', 'stock', 'priceGross', 'priceNet', 'purchasePriceGross', 'purchasePriceNet',
+        'plentyItemId', 'plentyStorefrontVariationId', 'plentyTechnicalData'];
     const empty = { mappings: { product: { fields: newFields.map(key => ({ key, sources: [], value: null })) } },
         filters: [], customMappings: [] };
     const configuration = { connectionKey: 'fixture', catalogueId: 'prior-id', jobs: { products: false } };
@@ -118,6 +122,9 @@ const applied = test.state();
 const transferred = key => applied.mappings.product.fields.find(row => row.key === key)?.sources;
 assert.deepEqual(transferred('name'), fallback);
 assert.deepEqual(transferred('seoPath'), [own('sample/canonical-path')]);
+assert.equal(transferred('plentyItemId')[0].fieldId, 'item-id');
+assert.equal(transferred('plentyStorefrontVariationId')[0].fieldId, 'variation-id');
+assert.equal(transferred('plentyTechnicalData')[0].fieldId, 'itemText-technicalData');
 assert.deepEqual(transferred('priceNet'), []);
 assert.equal(transferred('parentVariationId')[0].key, 'mainVariationId');
 assert.equal(transferred('plentyTaxId')[0].key, 'vatId');

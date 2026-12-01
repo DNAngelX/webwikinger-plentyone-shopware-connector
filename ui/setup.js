@@ -122,6 +122,7 @@ const catalogueIssueLabels = {
     main_copy_target_missing: 'Der Hauptartikel oder seine Variantenkopie fehlt in Shopware. Starte zuerst den Produktlauf oder prüfe die Zuordnung.',
     main_copy_target_conflict: 'Artikelnummer oder Elternbeziehung der Variantenkopie stimmt in Shopware nicht mit der Vorschau überein.',
     product_custom_fields_invalid: 'Gib Produktzusatzfelder als JSON-Objekt mit Text, Zahlen, Wahrheitswerten oder Listen dieser Werte an.',
+    product_storefront_fields_invalid: 'Prüfe die Artikel-ID, Varianten-ID und technischen Daten des Katalogeintrags auf abweichende oder ungültige Zuordnungen.',
     product_file_fields_invalid: 'Gib Produktdateien als JSON-Objekt mit Shopware-Feldnamen an. Ein Feld darf nur einmal zugeordnet sein.',
     product_file_source_invalid: 'Gib eine HTTPS-URL oder einen gültigen PlentyONE-Dateipfad an.',
     product_file_origins_required: 'Hinterlege die erlaubten PlentyONE-Dateiursprünge beim Relay.',

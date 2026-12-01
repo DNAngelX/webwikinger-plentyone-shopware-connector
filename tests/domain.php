@@ -76,6 +76,17 @@ same(['fabric' => 'linen', 'count' => 0, 'eco' => false, 'colors' => ['blue', 'b
 same(['product_custom_fields_invalid'], \WebwikingerShopware\Catalogue\ProductDetails::inspect([
     'productCustomFields' => '{"fabric":{"invalid":true}}',
 ], [])['issues'], 'Objects nested within base custom fields are rejected');
+$storefrontSource = ['variationId' => 80, 'plentyItemId' => '79', 'plentyStorefrontVariationId' => '80',
+    'plentyTechnicalData' => '<p>Technical details</p>', 'productCustomFields' => '{"fabric":"linen"}'];
+$storefrontFields = \WebwikingerShopware\Catalogue\ProductDetails::inspect($storefrontSource, []);
+same(['fabric' => 'linen', 'plentymarkets_technicalData' => '<p>Technical details</p>', 'plentymarkets_itemId' => 79,
+    'plentymarkets_variationId' => 80], $storefrontFields['fields']['productCustomFields'], 'Direct catalogue sources use the original Shopware field names');
+foreach ([['plentyStorefrontVariationId' => 81], ['productCustomFields' => '{"plentymarkets_itemId":80}']] as $invalid) {
+    same(['product_storefront_fields_invalid'], \WebwikingerShopware\Catalogue\ProductDetails::inspect(
+        array_replace($storefrontSource, $invalid), [])['issues'], 'Inconsistent product identity or conflicting custom fields are rejected');
+}
+same([], \WebwikingerShopware\Catalogue\ProductDetails::inspect(['plentyTechnicalData' => null], [])['fields'],
+    'An unset direct catalogue field leaves existing Shopware product values alone');
 $productFiles = \WebwikingerShopware\Catalogue\ProductDetails::inspect([
     'productFileFields' => '{"manual":"123/Anleitung.pdf","previous":null}',
 ], []);
@@ -527,6 +538,9 @@ $translationEntries = ProductTranslationPlan::rows([array_replace($variant, ['na
 same($overrideId, $translationEntries[0]['productId'], 'Locate the existing Shopware product through the regular product override');
 same(['name' => 'English name', 'customSearchKeywords' => ['Keyword', 'Second'], 'customFields' => ['foo' => null, 'bar' => [true, 1]]],
     $translationEntries[0]['fields'], 'Normalize locale data without clearing unmapped translated fields');
+$storefrontTranslation = ProductTranslationPlan::rows([array_replace($variant, ['plentyTechnicalData' => '<em>English specification</em>'])], [], '1:demo');
+same(['plentymarkets_technicalData' => '<em>English specification</em>'], $storefrontTranslation[0]['fields']['customFields'],
+    'Send technical data in the language selected for the translation catalogue');
 same(true, ProductTranslationPlan::rows([$child], [90 => null], '1:demo')[0]['skipped'], 'An excluded main product also excludes its translated variant');
 same(['duplicate_translation_product'], ProductTranslationPlan::rows([$variant, $variant], [], '1:demo')[0]['issues'],
     'A page of translations cannot write conflicting rows for the same product');

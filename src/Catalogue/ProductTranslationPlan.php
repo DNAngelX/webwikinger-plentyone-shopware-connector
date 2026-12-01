@@ -105,6 +105,7 @@ final class ProductTranslationPlan
         }
         try {
             $custom = ProductCustomFields::values($row['translationCustomFields'] ?? null);
+            $custom = ProductCustomFields::withStorefrontFields($custom, $row, true);
             if ($custom !== []) {
                 $entry['fields']['customFields'] = $custom;
             }

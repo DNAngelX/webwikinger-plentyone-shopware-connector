@@ -8,6 +8,8 @@ use InvalidArgumentException;
 
 final class ProductCustomFields
 {
+    public const TECHNICAL_DATA = 'plentyTechnicalData';
+
     public static function values($input): array
     {
         if ($input === null || (is_string($input) && trim($input) === '')) {
@@ -19,6 +21,43 @@ final class ProductCustomFields
         }
 
         return (array)$decoded;
+    }
+
+    public static function withStorefrontFields(array $fields, array $row, bool $translation = false): array
+    {
+        $sources = [self::TECHNICAL_DATA => 'plentymarkets_technicalData'];
+        if (!$translation) {
+            $sources += ['plentyItemId' => 'plentymarkets_itemId', 'plentyStorefrontVariationId' => 'plentymarkets_variationId'];
+        }
+        foreach ($sources as $source => $target) {
+            if (!isset($row[$source])) {
+                continue;
+            }
+            $value = $row[$source];
+            if ($source === self::TECHNICAL_DATA) {
+                if (!is_string($value) || strlen($value) > 100000) {
+                    throw new InvalidArgumentException('product_storefront_fields_invalid');
+                }
+            } else {
+                if ($value === '') {
+                    continue;
+                }
+                $value = (is_string($value) || is_int($value))
+                    ? filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 2147483647]]) : false;
+                if ($value === false || ($source === 'plentyStorefrontVariationId' && (string)$value !== (string)($row['variationId'] ?? ''))) {
+                    throw new InvalidArgumentException('product_storefront_fields_invalid');
+                }
+            }
+            if (array_key_exists($target, $fields) && $fields[$target] !== $value) {
+                throw new InvalidArgumentException('product_storefront_fields_invalid');
+            }
+            $fields[$target] = $value;
+        }
+        if (count($fields) > 50) {
+            throw new InvalidArgumentException('product_storefront_fields_invalid');
+        }
+
+        return $fields;
     }
 
     public static function fileSources($input, array $otherFields): array

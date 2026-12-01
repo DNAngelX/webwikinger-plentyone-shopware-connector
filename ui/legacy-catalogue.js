@@ -17,6 +17,7 @@ const reviewedFields = {
     map_width: 'width', map_height: 'height', map_length: 'length', map_weight: 'weightGrams',
     map_sellingUnit: 'purchaseUnit', map_packagingUnit: 'packUnit', map_packagingUnitPlural: 'packUnitPlural', map_basicUnit: 'referenceUnit',
     prices_gross: 'purchasePriceGross', prices_net: 'purchasePriceNet',
+    plentymarkets_itemId: 'plentyItemId', plentymarkets_variationId: 'plentyStorefrontVariationId', plentymarkets_technicalData: 'plentyTechnicalData',
 };
 const supportedFilters = new Set(['itemHasIds', 'variationIsActive', 'variationIsVisibleForAtLeastOneMarket']);
 const requiredMappings = ['variationId', 'productNumber', 'name', 'plentyTaxId', 'priceGross', 'priceNet', 'stock'];
@@ -208,8 +209,7 @@ export function catalogueMigrationPlan(sourceContent, requestedItems = [], templ
         copied.add(from);
     }
     if (buffered) copied.add('deliverability_stock_buffer');
-    const known = new Set([...copied, 'plentymarkets_variationId']);
-    for (const field of [...byKey.keys()].filter(key => typeof key === 'string' && !known.has(key)).sort()) {
+    for (const field of [...byKey.keys()].filter(key => typeof key === 'string' && !copied.has(key)).sort()) {
         manual.push({ field, reason: 'no_equivalent_field' });
     }
     if (Object.keys(sourceContent.customMappings ?? {}).length) manual.push({ field: 'customMappings', reason: 'no_equivalent_field' });

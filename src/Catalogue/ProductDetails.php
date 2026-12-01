@@ -20,6 +20,9 @@ final class ProductDetails
                 'keywords' => 'SEO-Schlagwörter / SEO keywords',
                 'productCustomFields' => 'Produktzusatzfelder (JSON) / Product custom fields (JSON)',
                 'productFileFields' => 'Dateien für Produktzusatzfelder (JSON) / Product custom field files (JSON)',
+                'plentyItemId' => 'PlentyONE-Artikel-ID im Shop / PlentyONE storefront item ID',
+                'plentyStorefrontVariationId' => 'PlentyONE-Varianten-ID im Shop / PlentyONE storefront variation ID',
+                'plentyTechnicalData' => 'Technische Daten im Shop / Storefront technical data',
             ],
         ],
         'delivery' => [
@@ -70,6 +73,7 @@ final class ProductDetails
         $issues = [];
         try {
             $customFields = ProductCustomFields::values($row['productCustomFields'] ?? null);
+            $customFields = ProductCustomFields::withStorefrontFields($customFields, $row);
             if ($customFields !== []) {
                 $fields['productCustomFields'] = $customFields;
             }

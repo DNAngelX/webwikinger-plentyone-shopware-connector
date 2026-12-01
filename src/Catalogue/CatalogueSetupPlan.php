@@ -32,7 +32,7 @@ final class CatalogueSetupPlan
         }
         if ($translations) {
             $allowed = array_intersect_key($allowed, ProductTranslationPlan::TEXT_FIELDS + array_fill_keys([
-                'variationId', 'parentVariationId', 'productNumber', 'customSearchKeywords', 'translationCustomFields', 'seoPath',
+                'variationId', 'parentVariationId', 'productNumber', 'customSearchKeywords', 'translationCustomFields', 'seoPath', 'plentyTechnicalData',
             ], true));
         }
         $overrides = $input['mappings'] ?? [];
