@@ -2684,6 +2684,14 @@
           "purchasePriceCurrencyId": { "type": ["string", "null"], "pattern": "^[a-f0-9]{32}$" },
           "shopwareCategoryRootId": { "type": ["string", "null"], "pattern": "^[a-f0-9]{32}$", "description": "Existing Shopware parent category for catalogue categories when jobs.referenceData is enabled. Explicit category mappings take precedence." },
           "shopwareCategoryCmsPageId": { "type": ["string", "null"], "pattern": "^[a-f0-9]{32}$", "description": "Optional existing Shopware shop page or category layout assigned to managed catalogue categories." },
+          "categoryCustomFields": {
+            "type": "array", "maxItems": 16,
+            "description": "Map a PlentyONE category detail to each named Shopware category custom field. Requires shopwareCategoryRootId and companion 0.1.36.",
+            "items": {"type": "object", "additionalProperties": false, "required": ["field", "source"], "properties": {
+              "field": {"type": "string", "pattern": "^[a-zA-Z_][a-zA-Z0-9_]{0,62}$"},
+              "source": {"enum": ["id", "name", "description", "shortDescription", "metaTitle", "metaDescription", "metaKeywords"]}
+            }}
+          },
           "advancedPrices": {
             "type": "array", "maxItems": 100,
             "description": "Manage Shopware rule prices by PlentyONE price ID. An explicit empty list clears rows owned by this connection.",
@@ -2957,7 +2965,8 @@
           "translations": {"type": "array", "items": {"type": "object", "required": ["language", "name"],
             "properties": {"language": {"type": "string", "pattern": "^[a-z]{2}$"}, "name": {"type": "string"},
               "description": {"type": ["string", "null"]}, "metaTitle": {"type": ["string", "null"]},
-              "metaDescription": {"type": ["string", "null"]}, "keywords": {"type": ["string", "null"]}}}},
+              "metaDescription": {"type": ["string", "null"]}, "keywords": {"type": ["string", "null"]},
+              "customFields": {"type": "object", "maxProperties": 16, "additionalProperties": {"type": ["integer", "string", "null"]}}}}},
           "fields": {"type": "object", "description": "Category entries carry parentId and, if configured, cmsPageId. The parent is an existing configured or mapped category, or another category in this plan."}
         },
         "oneOf": [{"required": ["issue"]}, {"required": ["name", "translations"]}]

@@ -107,6 +107,18 @@ managed categories. An empty layout setting leaves the current layout in
 Shopware.
 The localized content and layout require PlentyONE 0.2.46 and companion 0.1.24.
 
+Under **Zusatzfelder für Kategorien**, choose a PlentyONE category detail and
+enter the technical name of its Shopware custom field. REST and MCP accept
+the same rules in `categoryCustomFields`, for example
+`[{"field":"plenty_category_id","source":"id"}]`. The target must be an active
+custom field assigned to categories. Use an integer field for `id`, and a
+text or HTML field for `name`, `description`, `shortDescription`, `metaTitle`,
+`metaDescription` or `metaKeywords`. The relay uses the corresponding
+translation of each managed category. Blank source text clears only the
+mapped value. Other custom fields keep their values. Removing a rule leaves
+the previous value available in Shopware. This requires PlentyONE 0.2.85 and
+companion 0.1.36.
+
 Enable **Kategoriebilder im Stammdatenlauf übertragen** or set
 `exportCategoryImages` to sync the primary image of each managed category.
 The reference-data job handles images after creating the categories. The

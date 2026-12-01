@@ -147,7 +147,7 @@ final class CatalogueReferenceController
             'manufacturer' => ['description', 'link'],
             'unit' => ['shortCode', 'translations'],
             'deliveryTime' => ['min', 'max', 'unit', 'translations'],
-            'category' => ['parentId', 'cmsPageId', 'translations', ...array_keys(self::CATEGORY_TEXT)],
+            'category' => ['parentId', 'cmsPageId', 'translations', 'customFields', ...array_keys(self::CATEGORY_TEXT)],
             default => [],
         };
         if (array_diff(array_keys($fields), ['name', ...$allowed]) !== []) {
@@ -160,7 +160,7 @@ final class CatalogueReferenceController
         foreach ($translations as $language => $translation) {
             if (!is_string($language) || $language === Defaults::LANGUAGE_SYSTEM || preg_match('/\A' . self::ID . '\z/', $language) !== 1
                 || !is_array($translation) || !self::text($translation['name'] ?? null, 255)
-                || ($kind === 'category' ? !self::categoryText($translation, ['name']) : array_keys($translation) !== ['name'])) {
+                || ($kind === 'category' ? !self::categoryTranslation($translation, ['name']) : array_keys($translation) !== ['name'])) {
                 return false;
             }
         }
@@ -172,15 +172,34 @@ final class CatalogueReferenceController
                 && ($fields['max'] ?? null) === $fields['min'] && ($fields['unit'] ?? null) === 'day',
             'category' => is_string($fields['parentId'] ?? null) && preg_match('/\A' . self::ID . '\z/', $fields['parentId']) === 1
                 && (!array_key_exists('cmsPageId', $fields) || (is_string($fields['cmsPageId']) && preg_match('/\A' . self::ID . '\z/', $fields['cmsPageId']) === 1))
-                && self::categoryText($fields, ['name', 'parentId', 'cmsPageId', 'translations']),
+                && self::categoryTranslation($fields, ['name', 'parentId', 'cmsPageId', 'translations']),
             default => true,
         };
     }
 
-    private static function categoryText(array $fields, array $otherKeys): bool
+    private static function categoryTranslation(array $fields, array $otherKeys): bool
     {
         foreach (array_diff_key($fields, array_fill_keys($otherKeys, true)) as $field => $value) {
+            if ($field === 'customFields' && self::categoryCustomFields($value)) {
+                continue;
+            }
             if (!isset(self::CATEGORY_TEXT[$field]) || ($value !== null && !self::text($value, self::CATEGORY_TEXT[$field], true))) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static function categoryCustomFields($fields): bool
+    {
+        if (!is_array($fields) || $fields === [] || count($fields) > 16) {
+            return false;
+        }
+        foreach ($fields as $name => $value) {
+            if (!is_string($name) || preg_match('/\A[a-zA-Z_][a-zA-Z0-9_]{0,62}\z/', $name) !== 1
+                || ($value !== null && !(is_int($value) && $value > 0 && $value <= 2147483647)
+                    && !self::text($value, 65535, true))) {
                 return false;
             }
         }

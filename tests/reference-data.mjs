@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { referenceCategoryImagesMissing, referenceCategoryOrderMissing, referenceDataPlans, referenceLayoutMissing, referencesForProduct } from '../relay/reference-data.mjs';
+import { referenceCategoryCustomFieldsMissing, referenceCategoryImagesMissing, referenceCategoryOrderMissing, referenceDataPlans, referenceLayoutMissing, referencesForProduct } from '../relay/reference-data.mjs';
 import { syncCategoryImage } from '../relay/category-image.mjs';
 import { CategoryOrderPlans } from '../relay/category-order.mjs';
 import { ShopwareAdmin } from '../relay/shopware.mjs';
@@ -57,6 +57,26 @@ test('category plans carry localized content and only the configured layout', ()
     assert.throws(() => referenceDataPlans(preview([plan]), { ...configuration, shopwareCategoryCmsPageId: root }), /catalogue_reference_plan_invalid/);
     assert.throws(() => referenceDataPlans(preview([{ ...plan, translations: [{ ...plan.translations[0], mediaId: layout }] }]),
         configuration), /catalogue_reference_plan_invalid/);
+});
+
+test('category custom fields accept only configured targets and preserve the source ID type', () => {
+    const root = 'b'.repeat(32);
+    const configuration = { ...config, shopwareCategoryRootId: root,
+        categoryCustomFields: [{ field: 'plenty_category_id', source: 'id' }, { field: 'summary', source: 'shortDescription' }] };
+    const translation = { language: 'de', name: 'Kategorie' };
+    const plan = { kind: 'category', plentyId: 23, shopwareId: 'd'.repeat(32), name: 'Kategorie',
+        fields: { parentId: root }, translations: [translation] };
+    const mapped = customFields => ({ ...plan, translations: [{ ...translation, customFields }] });
+    const fields = { plenty_category_id: 23, summary: null };
+    assert.equal(referenceCategoryCustomFieldsMissing(preview([plan]), configuration), true);
+    assert.equal(referenceCategoryCustomFieldsMissing(preview([mapped(fields)]), configuration), false);
+    assert.deepEqual(referenceDataPlans(preview([mapped(fields)]), configuration).get(plan.shopwareId), mapped(fields));
+    assert.throws(() => referenceDataPlans(preview([mapped({ ...fields, plenty_category_id: 24 })]), configuration),
+        /catalogue_reference_plan_invalid/);
+    assert.throws(() => referenceDataPlans(preview([mapped({ ...fields, unrelated: 'manual' })]), configuration),
+        /catalogue_reference_plan_invalid/);
+    assert.throws(() => referenceDataPlans(preview([mapped(fields)]), { ...configuration, categoryCustomFields: [] }),
+        /catalogue_reference_plan_invalid/);
 });
 
 test('category image plans distinguish missing metadata from an absent image', () => {

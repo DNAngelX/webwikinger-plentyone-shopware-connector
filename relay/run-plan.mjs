@@ -10,7 +10,7 @@ import { automationGuard } from './automation-guard.mjs';
 import { catalogueReadQuery, validCatalogueRead } from './catalogue-read.mjs';
 import { applyCrossSelling, catalogueOwnershipScope } from './cross-selling.mjs';
 import { resolveProductFiles } from './product-files.mjs';
-import { referenceDataPlans, referenceLayoutMissing, referencesForProduct } from './reference-data.mjs';
+import { referenceCategoryCustomFieldsMissing, referenceDataPlans, referenceLayoutMissing, referencesForProduct } from './reference-data.mjs';
 
 const revisionPattern = /^[a-f0-9]{64}$/;
 const shopwareId = /^[a-f0-9]{32}$/;
@@ -241,9 +241,15 @@ try {
         preview = await request(previewPath);
         const missing = expectedSources.find(([field, value]) => preview[field] !== value);
         const layoutMissing = provisionReferences && referenceLayoutMissing(preview, draft.configuration);
+        const categoryFieldsMissing = provisionReferences && referenceCategoryCustomFieldsMissing(preview, draft.configuration);
         const readMissing = prefetch && !validCatalogueRead(preview.catalogueRead, diagnosticRun, readFingerprint);
-        if (!missing && !layoutMissing && !readMissing) break;
-        if (attempt === 2) throw new Error(missing?.[2] ?? (readMissing ? 'catalogue_read_unavailable' : 'catalogue_category_layout_source_unavailable'));
+        if (!missing && !layoutMissing && !categoryFieldsMissing && !readMissing) break;
+        if (attempt === 2) {
+            if (missing) throw new Error(missing[2]);
+            if (readMissing) throw new Error('catalogue_read_unavailable');
+            if (categoryFieldsMissing) throw new Error('catalogue_category_custom_field_source_unavailable');
+            throw new Error('catalogue_category_layout_source_unavailable');
+        }
         await new Promise(resolve => setTimeout(resolve, 750 * (attempt + 1)));
     }
     if (contextual) {

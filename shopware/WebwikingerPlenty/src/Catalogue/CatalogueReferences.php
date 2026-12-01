@@ -5,6 +5,7 @@ declare(strict_types=1);
 
 namespace Webwikinger\Plenty\Catalogue;
 
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
 use RuntimeException;
@@ -20,7 +21,8 @@ final class CatalogueReferences
 {
     private const ENTITIES = ['manufacturer' => 'product_manufacturer', 'unit' => 'unit', 'deliveryTime' => 'delivery_time',
         'tag' => 'tag', 'category' => 'category'];
-    private const CATEGORY_LOCALIZED = ['name' => true, 'description' => true, 'metaTitle' => true, 'metaDescription' => true, 'keywords' => true];
+    private const CATEGORY_LOCALIZED = ['name' => true, 'description' => true, 'metaTitle' => true, 'metaDescription' => true,
+        'keywords' => true, 'customFields' => true];
 
     public function __construct(
         private readonly Connection $database,
@@ -61,7 +63,20 @@ final class CatalogueReferences
                 }
                 $expected['translations'][Defaults::LANGUAGE_SYSTEM] = array_intersect_key($fields, self::CATEGORY_LOCALIZED);
                 $expected = array_diff_key($expected, self::CATEGORY_LOCALIZED);
+                $fieldTypes = $this->categoryFieldTypes($expected['translations']);
                 foreach ($expected['translations'] as $language => $translation) {
+                    if (isset($translation['customFields'])) {
+                        $custom = $this->normalizeCategoryCustomFields($translation['customFields'], $fieldTypes);
+                        if ($custom === null) {
+                            return ['error' => 'catalogue_category_custom_field_invalid'];
+                        }
+                        $translation['customFields'] = $custom;
+                        if ($language === Defaults::LANGUAGE_SYSTEM) {
+                            $fields['customFields'] = $custom;
+                        } else {
+                            $fields['translations'][$language]['customFields'] = $custom;
+                        }
+                    }
                     $expected['translations'][$language] = $this->normalizedCategoryTranslation($translation);
                 }
             }
@@ -87,10 +102,45 @@ final class CatalogueReferences
     private function normalizedCategoryTranslation(array $fields): array
     {
         foreach ($fields as $key => $value) {
+            if ($key === 'customFields') {
+                continue;
+            }
             if ($value !== null) {
                 $value = $key === 'description' ? $this->sanitizer->sanitize($value, [], false, 'category_translation.description') : strip_tags($value);
             }
             $fields[$key] = $value === '' ? null : $value;
+        }
+
+        return $fields;
+    }
+
+    private function categoryFieldTypes(array $translations): array
+    {
+        $names = [];
+        foreach ($translations as $translation) {
+            $names += $translation['customFields'] ?? [];
+        }
+
+        return $names === [] ? [] : $this->database->fetchAllKeyValue(
+            'SELECT f.name, f.type FROM custom_field f
+             INNER JOIN custom_field_set_relation r ON r.set_id = f.set_id
+             WHERE f.active = 1 AND r.entity_name = ? AND f.name IN (?)',
+            ['category', array_keys($names)], [ParameterType::STRING, ArrayParameterType::STRING]
+        );
+    }
+
+    private function normalizeCategoryCustomFields(array $fields, array $types): ?array
+    {
+        foreach ($fields as $name => $value) {
+            $type = $types[$name] ?? null;
+            if (!in_array($type, ['int', 'text', 'html'], true)
+                || ($value !== null && (($type === 'int') !== is_int($value)))) {
+                return null;
+            }
+            if (is_string($value)) {
+                $text = $type === 'html' ? $this->sanitizer->sanitize($value, [], false, 'category_translation.' . $name) : strip_tags($value);
+                $fields[$name] = trim($text) === '' ? null : $text;
+            }
         }
 
         return $fields;
@@ -111,7 +161,8 @@ final class CatalogueReferences
         // Shopware's hydration context can omit translation rows outside its current language chain.
         if ($kind === 'category') {
             $stored = $this->database->fetchAllAssociativeIndexed(
-                'SELECT LOWER(HEX(language_id)), name, description, meta_title AS metaTitle, meta_description AS metaDescription, keywords
+                'SELECT LOWER(HEX(language_id)), name, description, meta_title AS metaTitle, meta_description AS metaDescription, keywords,
+                 custom_fields AS customFields
                  FROM category_translation WHERE category_id = ? AND category_version_id = ?',
                 [$binaryId, Uuid::fromHexToBytes(Defaults::LIVE_VERSION)], [ParameterType::BINARY, ParameterType::BINARY]
             );
@@ -120,6 +171,15 @@ final class CatalogueReferences
                     return false;
                 }
                 foreach ($translation as $field => $expected) {
+                    if ($field === 'customFields') {
+                        $actual = json_decode($stored[$language]['customFields'] ?? '{}', true, 512, JSON_THROW_ON_ERROR);
+                        foreach ($expected as $name => $value) {
+                            if (($actual[$name] ?? null) !== $value) {
+                                return false;
+                            }
+                        }
+                        continue;
+                    }
                     if ($stored[$language][$field] !== $expected) {
                         return false;
                     }

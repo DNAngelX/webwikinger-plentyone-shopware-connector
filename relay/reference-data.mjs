@@ -22,6 +22,13 @@ export function referenceCategoryOrderMissing(preview, configuration) {
         && preview.referenceData.some(row => row?.kind === 'category' && row.issue === undefined && !Object.hasOwn(row, 'position'));
 }
 
+export function referenceCategoryCustomFieldsMissing(preview, configuration) {
+    return Boolean(configuration.categoryCustomFields?.length && Array.isArray(preview.referenceData)
+        && preview.referenceData.some(row => row?.kind === 'category' && row.issue === undefined
+            && (!Array.isArray(row.translations) || row.translations.length === 0
+                || row.translations.some(translation => translation?.customFields === undefined))));
+}
+
 export function referenceDataPlans(preview, configuration) {
     if (preview.referenceDataSource !== 'catalogue' || preview.catalogueId !== configuration.catalogueId
         || !Array.isArray(preview.referenceData)) {
@@ -83,17 +90,30 @@ function validPlan(plan, configuration) {
         return shopwareId.test(fields.parentId ?? '') && keys.every(key => ['parentId', 'cmsPageId'].includes(key))
             && fields.cmsPageId === (configuration.shopwareCategoryCmsPageId ?? undefined)
             && (fields.cmsPageId === undefined || shopwareId.test(fields.cmsPageId))
+            && (!configuration.categoryCustomFields?.length || translations.length > 0)
             && (plan.image === undefined || configuration.exportCategoryImages === true)
             && validCategoryImage(plan.image)
             && (plan.position === undefined || (configuration.exportCategoryOrder === true
                 && (plan.position === null || (Number.isInteger(plan.position) && plan.position >= -2147483648 && plan.position <= 2147483647))))
-            && translations.every(({ language, name, ...content }) => Object.entries(content).every(([key, value]) =>
-                Object.hasOwn(categoryTextLimits, key) && (value === null || (text(value, categoryTextLimits[key]) && !/[\x00\x7f]/.test(value)))));
+            && translations.every(({ language, name, customFields, ...content }) => validCategoryCustomFields(customFields, plan.plentyId, configuration)
+                && Object.entries(content).every(([key, value]) => Object.hasOwn(categoryTextLimits, key)
+                    && (value === null || (text(value, categoryTextLimits[key]) && !/[\x00\x7f]/.test(value)))));
     }
     if (kind === 'deliveryTime') return keys.length === 3 && Number.isInteger(fields.min) && fields.min >= 0
         && fields.max === fields.min && fields.unit === 'day';
     return keys.length === 2 && translations.length === 0 && (fields.description === null || text(fields.description, 16000))
         && (fields.link === null || (text(fields.link, 255) && /^https?:\/\//i.test(fields.link)));
+}
+
+function validCategoryCustomFields(values, plentyId, configuration) {
+    const mappings = configuration.categoryCustomFields ?? [];
+    if (mappings.length === 0) return values === undefined;
+    return values && typeof values === 'object' && !Array.isArray(values) && Object.keys(values).length === mappings.length
+        && mappings.every(({ field, source }) => {
+            if (!Object.hasOwn(values, field)) return false;
+            const value = values[field];
+            return source === 'id' ? value === plentyId : value === null || (text(value, 65535) && !/[\x00\x7f]/.test(value));
+        });
 }
 
 function validCategoryImage(image) {

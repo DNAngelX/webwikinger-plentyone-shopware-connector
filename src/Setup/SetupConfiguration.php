@@ -13,13 +13,14 @@ final class SetupConfiguration
     private const MAP_TYPES = ['payment', 'shipping', 'tax', 'mediaFolder', 'customerGroup', 'price'];
     private const PRODUCT_MAP_TYPES = ['manufacturer', 'deliveryTime', 'unit', 'category', 'propertyOption', 'variantOption', 'tag'];
     private const JOBS = ['products', 'images', 'orders', 'stocks', 'prices', 'referenceData'];
+    private const CATEGORY_CUSTOM_SOURCES = ['id', 'name', 'description', 'shortDescription', 'metaTitle', 'metaDescription', 'metaKeywords'];
 
     public static function normalize(array $input): array
     {
         $allowed = ['connectionKey', 'label', 'shopwareUrl', 'transport', 'plentyClientId', 'catalogueId',
             'channelAssignments', 'mappings', 'jobs', 'productOverrides', 'productMappingSetId', 'orderImport', 'orderStatusExports', 'orderDocumentExports', 'priceCurrencyId',
             'dynamicProperties', 'exportCrossSelling', 'exportProductVisibility', 'exportCategoryImages', 'exportCategoryOrder', 'exportShipments', 'priceContexts', 'advancedPrices',
-            'purchasePriceCurrencyId', 'shopwareCategoryRootId', 'shopwareCategoryCmsPageId', 'variantAttributeGroups', 'incrementalProducts',
+            'purchasePriceCurrencyId', 'shopwareCategoryRootId', 'shopwareCategoryCmsPageId', 'categoryCustomFields', 'variantAttributeGroups', 'incrementalProducts',
             'translationCatalogues', 'activateMainWithActiveVariants', 'exportMainVariationCopies', 'productCopyMappingSetId', 'importOrderAddressChanges',
             'importOrderPaymentMethodChanges', 'exportAmazonPayReference', 'orderCancellationImport'];
         self::assertKeys($input, $allowed);
@@ -111,6 +112,13 @@ final class SetupConfiguration
                 $configuration[$field] = $input[$field];
             }
         }
+        $categoryFields = self::categoryCustomFields(array_key_exists('categoryCustomFields', $input) ? $input['categoryCustomFields'] : []);
+        if ($categoryFields !== []) {
+            if (!isset($configuration['shopwareCategoryRootId'])) {
+                throw new InvalidArgumentException('shopwareCategoryRootId');
+            }
+            $configuration['categoryCustomFields'] = $categoryFields;
+        }
         $contexts = self::priceContexts($input['priceContexts'] ?? [], $configuration['channelAssignments']);
         if ($contexts !== []) {
             $configuration['priceContexts'] = $contexts;
@@ -120,6 +128,27 @@ final class SetupConfiguration
         }
 
         return $configuration;
+    }
+
+    private static function categoryCustomFields($input): array
+    {
+        if (!is_array($input) || count($input) > 16 || array_values($input) !== $input) {
+            throw new InvalidArgumentException('categoryCustomFields');
+        }
+        $mappings = [];
+        foreach ($input as $row) {
+            $name = $row['field'] ?? null;
+            $source = $row['source'] ?? null;
+            if (!is_array($row) || count($row) !== 2 || !is_string($name)
+                || preg_match('/\A[a-zA-Z_][a-zA-Z0-9_]{0,62}\z/', $name) !== 1 || isset($mappings[$name])
+                || !in_array($source, self::CATEGORY_CUSTOM_SOURCES, true)) {
+                throw new InvalidArgumentException('categoryCustomFields');
+            }
+            $mappings[$name] = ['field' => $name, 'source' => $source];
+        }
+        ksort($mappings, SORT_STRING);
+
+        return array_values($mappings);
     }
 
     public static function revision(array $configuration): string
@@ -154,6 +183,9 @@ final class SetupConfiguration
         if (($configuration['exportCategoryOrder'] ?? false)
             && (!$configuration['jobs']['referenceData'] || !isset($configuration['shopwareCategoryRootId']))) {
             $warnings[] = 'category_order_setup_required';
+        }
+        if (isset($configuration['categoryCustomFields']) && !$configuration['jobs']['referenceData']) {
+            $warnings[] = 'category_custom_field_job_required';
         }
         if ($configuration['jobs']['images'] && $configuration['mappings']['mediaFolder'] === []) {
             $warnings[] = 'media_folder_mapping_required';

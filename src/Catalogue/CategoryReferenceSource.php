@@ -13,7 +13,8 @@ class CategoryReferenceSource
     {
     }
 
-    public function plan(array $ids, array $manual, string $root, int $clientId, string $sourceKey, ?string $cmsPageId, bool $images, bool $order): array
+    public function plan(array $ids, array $manual, string $root, int $clientId, string $sourceKey, ?string $cmsPageId, bool $images, bool $order,
+        array $customFields = []): array
     {
         $entries = [];
         $references = $manual;
@@ -26,7 +27,7 @@ class CategoryReferenceSource
                     break;
                 }
                 if (!array_key_exists($cursor, $sources)) {
-                    $sources[$cursor] = $this->source($cursor, $clientId);
+                    $sources[$cursor] = $this->source($cursor, $clientId, $customFields);
                 }
                 if ($sources[$cursor] === null) {
                     break;
@@ -58,7 +59,7 @@ class CategoryReferenceSource
         return ['entries' => array_values($entries), 'references' => $references];
     }
 
-    private function source(int $id, int $clientId): ?array
+    private function source(int $id, int $clientId, array $customFields): ?array
     {
         try {
             foreach ($this->categories->search($id, 1, 1, ['details'], ['type' => 'item'])->getResult() as $row) {
@@ -72,7 +73,15 @@ class CategoryReferenceSource
                     $name = trim($detail->name ?? '');
                     if ($detail->plentyId === $clientId && preg_match('/\A[a-z]{2}\z/', $detail->lang ?? '') === 1
                         && $name !== '' && strlen($name) <= 255 && preg_match('/[\x00\x7f]/', $name) === 0) {
-                        $translations[$detail->lang] = ['language' => $detail->lang, 'name' => $name] + self::content($detail);
+                        $content = self::content($detail);
+                        $translations[$detail->lang] = ['language' => $detail->lang, 'name' => $name] + $content;
+                        if ($customFields !== []) {
+                            $mapped = self::customFields($customFields, $id, $name, $content, $detail);
+                            if ($mapped === null) {
+                                return null;
+                            }
+                            $translations[$detail->lang]['customFields'] = $mapped;
+                        }
                         $position = filter_var($detail->position ?? null, FILTER_VALIDATE_INT,
                             ['options' => ['min_range' => -2147483648, 'max_range' => 2147483647]]);
                         if ($position !== false) {
@@ -154,6 +163,32 @@ class CategoryReferenceSource
         }
 
         return $fields;
+    }
+
+    private static function customFields(array $mappings, int $id, string $name, array $content, $detail): ?array
+    {
+        $values = [];
+        $localized = ['description' => 'description', 'metaTitle' => 'metaTitle', 'metaDescription' => 'metaDescription', 'metaKeywords' => 'keywords'];
+        foreach ($mappings as ['field' => $field, 'source' => $source]) {
+            if (isset($localized[$source]) && !array_key_exists($localized[$source], $content)) {
+                return null;
+            }
+            $value = match ($source) {
+                'id' => $id,
+                'name' => $name,
+                'shortDescription' => $detail->shortDescription ?? null,
+                default => $content[$localized[$source]],
+            };
+            if ($value !== null && !is_int($value)) {
+                if (!is_string($value) || strlen($value) > 65535 || preg_match('/[\x00\x7f]/', $value) !== 0) {
+                    return null;
+                }
+                $value = trim($value);
+            }
+            $values[$field] = $value === '' ? null : $value;
+        }
+
+        return $values;
     }
 
     private static function identity(string $sourceKey, int $id): array

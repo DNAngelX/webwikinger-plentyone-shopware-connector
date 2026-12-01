@@ -63,6 +63,10 @@ const configuration = z.strictObject({
     purchasePriceCurrencyId: shopwareId.nullable().optional(),
     shopwareCategoryRootId: shopwareId.nullable().optional(),
     shopwareCategoryCmsPageId: shopwareId.nullable().optional(),
+    categoryCustomFields: z.array(z.strictObject({
+        field: z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_]{0,62}$/),
+        source: z.enum(['id', 'name', 'description', 'shortDescription', 'metaTitle', 'metaDescription', 'metaKeywords']),
+    })).max(16).optional(),
     priceContexts: z.array(z.strictObject({
         shopwareSalesChannelId: shopwareId,
         countryCode: z.string().regex(/^[A-Z]{2}$/),

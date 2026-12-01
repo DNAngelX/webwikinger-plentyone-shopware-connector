@@ -7,7 +7,7 @@ import { syncCategoryImage } from './category-image.mjs';
 import { CategoryOrderPlans } from './category-order.mjs';
 import { catalogueOwnershipScope } from './cross-selling.mjs';
 import { plentyAccessToken } from './plenty-session.mjs';
-import { referenceCategoryImagesMissing, referenceCategoryOrderMissing, referenceDataPlans, referenceLayoutMissing } from './reference-data.mjs';
+import { referenceCategoryCustomFieldsMissing, referenceCategoryImagesMissing, referenceCategoryOrderMissing, referenceDataPlans, referenceLayoutMissing } from './reference-data.mjs';
 import { ShopwareAdmin, assertShopwareInstallation, shopwareAccessToken, shopwareOrigin } from './shopware.mjs';
 
 const prefix = 'webwikinger-shopware/v1/';
@@ -64,14 +64,16 @@ async function runReferences(request, origin, key, state, config, draftPath) {
                 preview = await request(draftPath + '/reference-data-preview?' + query);
                 const imagesMissing = referenceCategoryImagesMissing(preview, config);
                 const orderMissing = referenceCategoryOrderMissing(preview, config);
+                const categoryFieldsMissing = referenceCategoryCustomFieldsMissing(preview, config);
                 const mappingMissing = config.productMappingSetId && preview.productMappingSetId !== config.productMappingSetId;
                 const readMissing = paging && !validCatalogueRead(preview.catalogueRead, runKey, readFingerprint);
-                if (!imagesMissing && !orderMissing && !mappingMissing && !readMissing && !referenceLayoutMissing(preview, config)) break;
+                if (!imagesMissing && !orderMissing && !categoryFieldsMissing && !mappingMissing && !readMissing && !referenceLayoutMissing(preview, config)) break;
                 if (attempt === 2) {
                     if (readMissing) throw new Error('catalogue_read_unavailable');
                     if (mappingMissing) throw new Error('catalogue_product_mapping_set_unavailable');
                     if (imagesMissing) throw new Error('category_image_source_unavailable');
                     if (orderMissing) throw new Error('catalogue_category_order_source_unavailable');
+                    if (categoryFieldsMissing) throw new Error('catalogue_category_custom_field_source_unavailable');
                     throw new Error('catalogue_category_layout_source_unavailable');
                 }
                 await new Promise(resolve => setTimeout(resolve, 750 * (attempt + 1)));

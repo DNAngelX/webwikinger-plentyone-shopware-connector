@@ -196,6 +196,15 @@ rejected(fn () => SetupConfiguration::normalize($draft + ['shopwareCategoryRootI
 same($purchaseCurrency, SetupConfiguration::normalize($draft + ['shopwareCategoryCmsPageId' => $purchaseCurrency])['shopwareCategoryCmsPageId'],
     'Accept an optional Shopware category layout');
 rejected(fn () => SetupConfiguration::normalize($draft + ['shopwareCategoryCmsPageId' => '../cms']), 'shopwareCategoryCmsPageId');
+$categoryFields = [['field' => 'ww_summary', 'source' => 'shortDescription'], ['field' => 'ww_plenty_id', 'source' => 'id']];
+$categoryDraft = $draft + ['shopwareCategoryRootId' => $purchaseCurrency];
+same(array_reverse($categoryFields), SetupConfiguration::normalize($categoryDraft + ['categoryCustomFields' => $categoryFields])['categoryCustomFields'],
+    'Category custom field revisions use canonical field order');
+same($normalized, SetupConfiguration::normalize($draft + ['categoryCustomFields' => []]), 'An empty mapping preserves the old revision');
+rejected(fn () => SetupConfiguration::normalize($draft + ['categoryCustomFields' => $categoryFields]), 'shopwareCategoryRootId');
+rejected(fn () => SetupConfiguration::normalize($categoryDraft + ['categoryCustomFields' => [$categoryFields[0], $categoryFields[0]]]), 'categoryCustomFields');
+rejected(fn () => SetupConfiguration::normalize($categoryDraft + ['categoryCustomFields' => [['field' => 'ww_summary', 'source' => 'previewUrl']]]),
+    'categoryCustomFields');
 same($normalized, SetupConfiguration::normalize($draft + ['exportCategoryImages' => false]), 'False preserves the existing setup revision');
 same(true, in_array('category_image_setup_required', SetupConfiguration::warnings(SetupConfiguration::normalize($draft + ['exportCategoryImages' => true])), true),
     'Category image synchronization needs both reference data and a root');

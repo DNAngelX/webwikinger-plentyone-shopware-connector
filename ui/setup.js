@@ -58,6 +58,11 @@ const dynamicPropertyRules = document.getElementById('dynamic-property-rules');
 const addDynamicProperty = document.getElementById('add-dynamic-property');
 const priceContextPanel = document.getElementById('price-contexts');
 const priceContextRows = document.getElementById('price-context-rows');
+const categoryCustomFieldPanel = document.getElementById('category-custom-fields');
+const categoryCustomFieldRows = document.getElementById('category-custom-field-rows');
+const addCategoryCustomField = document.getElementById('add-category-custom-field');
+const categoryCustomSources = { id: 'Kategorie-ID', name: 'Name', description: 'Beschreibung', shortDescription: 'Kurzbeschreibung',
+    metaTitle: 'SEO-Titel', metaDescription: 'Meta-Beschreibung', metaKeywords: 'Meta-Schlüsselwörter' };
 const addPriceContext = document.getElementById('add-price-context');
 const advancedPricePanel = document.getElementById('advanced-prices');
 const advancedPriceEditor = document.getElementById('advanced-price-editor');
@@ -121,6 +126,7 @@ const warningLabels = {
     price_currency_required: 'Für den Preisabgleich fehlt die Shopware-Währungs-ID.',
     category_image_setup_required: 'Aktiviere Stammdaten und hinterlege eine Shopware-Oberkategorie für Kategoriebilder.',
     category_order_setup_required: 'Aktiviere Stammdaten und hinterlege eine Shopware-Oberkategorie für die Kategoriesortierung.',
+    category_custom_field_job_required: 'Aktiviere Stammdaten, um Kategorie-Zusatzfelder nach Shopware zu übertragen.',
 };
 const catalogueIssueLabels = {
     variation_id_required: 'Varianten-ID fehlt in der Katalogzuordnung.',
@@ -339,6 +345,7 @@ const mappings = Object.fromEntries([...mappingKind.options].map(option => [opti
 let priceContexts = [];
 let advancedPrices = [];
 let variantAttributeGroups = [];
+let categoryCustomFields = [];
 const mappingTitles = {
     channel: ['PlentyONE-Auftragsherkunft', 'Shopware-Verkaufskanal'],
     payment: ['PlentyONE-Zahlungsart', 'Shopware-Zahlungsart'],
@@ -490,6 +497,10 @@ async function api(path, body) {
         if (data.field === 'variantAttributeGroups') {
             variantAttributePanel.open = true;
             throw new Error('Prüfe die Attribut-IDs, Sprachcodes und Shopware-Gruppen. Jede ID darf einmal vorkommen.');
+        }
+        if (data.field === 'categoryCustomFields') {
+            categoryCustomFieldPanel.open = true;
+            throw new Error('Prüfe die technischen Namen. Jedes Shopware-Zusatzfeld darf einmal zugeordnet werden.');
         }
         const field = typeof data.field === 'string' && /^[a-zA-Z_]{1,60}$/.test(data.field)
             ? ' · ' + data.field : '';
@@ -1040,6 +1051,48 @@ function dynamicButton(text, action) {
     return button;
 }
 
+function showCategoryCustomFields() {
+    categoryCustomFieldRows.replaceChildren();
+    for (const [index, rule] of categoryCustomFields.entries()) {
+        const row = document.createElement('div');
+        row.className = 'fields';
+        const label = document.createElement('label');
+        label.textContent = 'PlentyONE-Kategoriefeld';
+        const select = document.createElement('select');
+        for (const [value, text] of Object.entries(categoryCustomSources)) select.add(new Option(text, value));
+        select.value = rule.source;
+        select.addEventListener('change', () => { rule.source = select.value; });
+        label.append(select);
+        row.append(label, dynamicInput('field', 'Technischer Name in Shopware', 63, rule), dynamicButton('Zuordnung entfernen', () => {
+            categoryCustomFields.splice(index, 1);
+            showCategoryCustomFields();
+            addCategoryCustomField.focus();
+        }));
+        categoryCustomFieldRows.append(row);
+    }
+    addCategoryCustomField.disabled = categoryCustomFields.length >= 16;
+}
+
+addCategoryCustomField.addEventListener('click', () => {
+    categoryCustomFields.push({ field: '', source: 'id' });
+    showCategoryCustomFields();
+    categoryCustomFieldRows.lastElementChild.querySelector('input').focus();
+});
+
+function normalizedCategoryCustomFields() {
+    const seen = new Set();
+    return categoryCustomFields.map(({ field, source }, index) => {
+        const name = field.trim();
+        if (!/^[a-zA-Z_][a-zA-Z0-9_]{0,62}$/.test(name) || seen.has(name)) {
+            categoryCustomFieldPanel.open = true;
+            categoryCustomFieldRows.children[index].querySelector('input').focus();
+            throw new Error('Gib jedem Shopware-Zusatzfeld einen eindeutigen technischen Namen.');
+        }
+        seen.add(name);
+        return { field: name, source };
+    });
+}
+
 function showPriceContexts() {
     priceContextRows.replaceChildren();
     for (const [index, rule] of priceContexts.entries()) {
@@ -1408,6 +1461,7 @@ function configuration() {
         ...(fields.get('purchasePriceCurrencyId') ? { purchasePriceCurrencyId: fields.get('purchasePriceCurrencyId') } : {}),
         ...(fields.get('shopwareCategoryRootId') ? { shopwareCategoryRootId: fields.get('shopwareCategoryRootId') } : {}),
         ...(fields.get('shopwareCategoryCmsPageId') ? { shopwareCategoryCmsPageId: fields.get('shopwareCategoryCmsPageId') } : {}),
+        ...(categoryCustomFields.length ? { categoryCustomFields: normalizedCategoryCustomFields() } : {}),
         ...(priceContexts.length ? { priceContexts: normalizedPriceContexts(channel) } : {}),
         ...(fields.has('manageAdvancedPrices') ? { advancedPrices: normalizedAdvancedPrices() } : {}),
         ...(fields.has('exportCrossSelling') ? { exportCrossSelling: true } : {}),
@@ -1520,11 +1574,13 @@ function refreshMaintenanceConnection(key, status) {
     advancedPrices = [];
     dynamicProperties = [];
     variantAttributeGroups = [];
+    categoryCustomFields = [];
     translationCatalogues = [];
     showPriceContexts();
     showAdvancedPrices();
     showDynamicProperties();
     showVariantAttributeGroups();
+    showCategoryCustomFields();
     showTranslationCatalogues();
     showMappings();
     showTransportOptions();
@@ -1628,6 +1684,8 @@ async function openDraft(revision) {
         showDynamicProperties();
         variantAttributeGroups = structuredClone(config.variantAttributeGroups ?? []);
         showVariantAttributeGroups();
+        categoryCustomFields = structuredClone(config.categoryCustomFields ?? []);
+        showCategoryCustomFields();
         translationCatalogues = structuredClone(config.translationCatalogues ?? []);
         showTranslationCatalogues();
         showReport(report, 'Entwurf geladen', true);
@@ -1899,6 +1957,8 @@ function referenceFailureMessage(code) {
     if (code.endsWith(':catalogue_category_parent_invalid')) return 'Prüfe, ob die übergeordnete Kategorie in Shopware existiert und außerhalb dieses Teilbaums liegt.';
     if (code.endsWith(':catalogue_category_layout_invalid')) return 'Wähle eine vorhandene Shopseite oder Kategorieseite als Erlebniswelt.';
     if (code.endsWith(':catalogue_category_layout_forbidden')) return 'Der Shopware-Zugang benötigt Leserechte für Erlebniswelten.';
+    if (code.endsWith(':catalogue_category_custom_field_invalid')) return 'Prüfe in Shopware den technischen Namen, den Feldtyp und die Zuordnung zu Kategorien.';
+    if (code === 'catalogue_category_custom_field_source_unavailable') return 'Die PlentyONE-Version stellt die Kategorie-Zusatzfelder noch nicht bereit.';
     if (code === 'category_image_source_missing' || code === 'category_image_source_invalid') return 'Prüfe den Bildpfad der Kategorie in PlentyONE.';
     if (code === 'category_image_origins_required' || code.startsWith('category_image_origin_')) return 'Prüfe die freigegebene PlentyONE-Bildadresse im Relay.';
     if (code.startsWith('plenty_image_http_')) return 'Das Kategoriebild konnte von PlentyONE nicht geladen werden.';

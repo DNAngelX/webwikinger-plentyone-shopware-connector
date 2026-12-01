@@ -34,7 +34,8 @@ class ProductReferenceSource
         if ($root !== null && $used['category'] !== []) {
             $categories = $this->categories->plan($used['category'], $references['category'] ?? [],
                 $root, $configuration['plentyClientId'], $sourceKey, $configuration['shopwareCategoryCmsPageId'] ?? null,
-                $configuration['exportCategoryImages'] ?? false, $configuration['exportCategoryOrder'] ?? false);
+                $configuration['exportCategoryImages'] ?? false, $configuration['exportCategoryOrder'] ?? false,
+                $configuration['categoryCustomFields'] ?? []);
             $entries = $categories['entries'];
             $references['category'] = $categories['references'];
         }
