@@ -5,6 +5,7 @@ import { planOrder, shopwareOrderId } from './order-plan.mjs';
 import { writeOrder } from './order-write.mjs';
 import { syncLateOrderPayment, syncOrderCaptures } from './order-payment.mjs';
 import { prepareOrderRefunds } from './order-refund.mjs';
+import { applyOrderShipment, shipmentPage } from './order-shipment.mjs';
 import { plentyAccessToken } from './plenty-session.mjs';
 import { ShopwareAdmin, shopwareOrigin, shopwareAccessToken, assertShopwareInstallation } from './shopware.mjs';
 import { automationGuard } from './automation-guard.mjs';
@@ -185,6 +186,34 @@ try {
                     } while (payments.enabled && paymentCursor !== null);
                 }
             }
+        }
+        if (config.exportShipments === true) {
+            let shipmentCursor = null;
+            let shipments;
+            do {
+                shipments = await shipmentPage(request, config.connectionKey, channel, shipmentCursor);
+                for (const entry of shipments.entries) {
+                    let status = apply ? 'confirmed' : 'ready';
+                    let issue = null;
+                    try {
+                        await applyOrderShipment(entry, assignment, config, { apply, beforeWrite, request, shop });
+                        if (apply) {
+                            await beforeWrite();
+                            const path = prefix + 'connections/' + encodeURIComponent(config.connectionKey) + '/shipments/' + entry.id + '/confirm';
+                            const confirmed = await request(path, { revision });
+                            if (confirmed?.id !== entry.id || !confirmed.confirmedAt) throw new Error('shipment_confirmation_mismatch');
+                        }
+                    } catch (error) {
+                        status = 'blocked';
+                        issue = safeError(error);
+                    }
+                    const prior = entries.find(row => row.orderId === entry.shopwareOrderId);
+                    if (prior) {
+                        if (status === 'blocked' && prior.status !== 'blocked') Object.assign(prior, { status, issue });
+                    } else entries.push({ orderId: entry.shopwareOrderId, kind: 'shipment', status, ...(issue ? { issue } : {}) });
+                }
+                shipmentCursor = shipments.nextCursor;
+            } while (shipmentCursor !== null);
         }
         console.log(JSON.stringify({ connectionKey: config.connectionKey, revision, channel,
             applied: apply && (queue.enabled || entries.length > 0), entries }));

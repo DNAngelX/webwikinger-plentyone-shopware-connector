@@ -376,6 +376,63 @@
         }
       }
     },
+    "/connections/{connectionKey}/shipments": {
+      "parameters": [{"name": "connectionKey", "in": "path", "required": true, "schema": {"type": "string"}}],
+      "get": {
+        "operationId": "listPendingShipments",
+        "summary": "List pending shipments for a Shopware sales channel",
+        "parameters": [
+          {"name": "salesChannelId", "in": "query", "required": true, "schema": {"type": "string", "pattern": "^[a-f0-9]{32}$"}},
+          {"name": "after", "in": "query", "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}
+        ],
+        "responses": {
+          "200": {"description": "Pending shipments", "content": {"application/json": {"schema": {
+            "type": "object", "required": ["connectionKey", "salesChannelId", "entries", "nextCursor"],
+            "properties": {
+              "connectionKey": {"type": "string"}, "salesChannelId": {"type": "string"},
+              "entries": {"type": "array", "maxItems": 25, "items": {"$ref": "#/components/schemas/ShipmentEntry"}},
+              "nextCursor": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"}
+            }
+          }}}},
+          "403": {"description": "Administrator required"},
+          "422": {"description": "Invalid sales channel or cursor"}
+        }
+      },
+      "post": {
+        "operationId": "enqueueShipment",
+        "summary": "Queue a verified PlentyONE sales or delivery order for processing",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "required": ["sourceOrderId", "requestKey"],
+          "properties": {"sourceOrderId": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+            "requestKey": {"type": "string", "pattern": "^[a-f0-9]{32}$"}}
+        }}}},
+        "responses": {
+          "200": {"description": "Queued shipment", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ShipmentEntry"}}}},
+          "403": {"description": "Administrator required"},
+          "409": {"description": "Source unavailable or connection update in progress"},
+          "422": {"description": "Invalid request or source outside this connection"}
+        }
+      }
+    },
+    "/connections/{connectionKey}/shipments/{shipmentId}/confirm": {
+      "parameters": [
+        {"name": "connectionKey", "in": "path", "required": true, "schema": {"type": "string"}},
+        {"name": "shipmentId", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}
+      ],
+      "post": {
+        "operationId": "confirmShipment",
+        "summary": "Acknowledge a shipment verified by the relay for the current release",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "required": ["revision"], "properties": {"revision": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}
+        }}}},
+        "responses": {
+          "200": {"description": "Confirmed shipment", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ShipmentEntry"}}}},
+          "403": {"description": "Administrator required"},
+          "409": {"description": "Shipment or active release changed"},
+          "422": {"description": "Invalid revision"}
+        }
+      }
+    },
     "/connections/{connectionKey}/automation": {
       "parameters": [
         {
@@ -1677,6 +1734,17 @@
         },
         "required": ["id", "status", "sourceRevision", "stateVersion", "sourceUrl", "targetUrl", "createdAt"]
       },
+      "ShipmentEntry": {
+        "type": "object",
+        "required": ["id", "salesChannelId", "shopwareOrderId", "plentyOrderId", "sourceOrderId", "createdAt", "confirmedAt"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "salesChannelId": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+          "shopwareOrderId": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+          "plentyOrderId": {"type": "integer", "minimum": 1}, "sourceOrderId": {"type": "integer", "minimum": 1},
+          "createdAt": {"type": "integer", "minimum": 1}, "confirmedAt": {"type": "integer", "minimum": 0}
+        }
+      },
       "AutomationStatus": {
         "type": "object",
         "properties": {
@@ -1686,6 +1754,7 @@
           "serverTime": {"type": "integer", "minimum": 1},
           "relayLastSeenAt": {"anyOf": [{"type": "integer", "minimum": 1}, {"type": "null"}]},
           "relayOrderWrites": {"type": "boolean"},
+          "shipmentExportAvailable": {"type": "boolean"},
           "active": {
             "anyOf": [
               {
@@ -2097,6 +2166,7 @@
             "additionalProperties": false
           },
           "exportCrossSelling": {"type": "boolean", "default": false, "description": "Synchronize PlentyONE item recommendations for main variations."},
+          "exportShipments": {"type": "boolean", "default": false, "description": "Transfer verified PlentyONE shipment information in order runs."},
           "variantAttributeGroups": {
             "type": "array",
             "maxItems": 100,

@@ -19,7 +19,8 @@ class ConnectionLifecycle
     public const RUNS = 'connection-runs';
     public const RETRIES = 'catalogue-retries';
     public const AUTOMATION = 'automation';
-    public const MAINTENANCE_LOCKS = [self::STATE, self::DRAFTS, self::ISSUES, self::RUNS, self::RETRIES, self::AUTOMATION];
+    public const SHIPMENTS = 'shipment-exports';
+    public const MAINTENANCE_LOCKS = [self::STATE, self::DRAFTS, self::ISSUES, self::RUNS, self::RETRIES, self::AUTOMATION, self::SHIPMENTS];
 
     private DataBase $database;
     private CachingRepository $cache;

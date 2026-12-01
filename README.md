@@ -126,6 +126,7 @@ The authenticated Shopware API prefix is `/api/_action/webwikinger-plenty/v1`.
 | `PUT /orders/{orderId}/payments/{transactionId}/confirm` | Store the receipt for a verified payment against the existing `plentyOrderId`. The same receipt can be confirmed again. |
 | `PUT /orders/{orderId}/captures/{captureId}/confirm` | Store the receipt for a verified individual capture against the existing `plentyOrderId`. |
 | `PUT /orders/{orderId}/refunds/{refundId}/confirm` | Store the receipt for a verified refund. Supply the original `plentyOrderId` and the matching `plentyCreditNoteId` as strings. |
+| `PUT /orders/{orderId}/shipment` | Merge tracking numbers and apply the native delivery transition for a verified, previously transferred order. Requires companion 0.1.13. |
 | `PUT /products/{productId}/catalogue-associations` | Apply the supplied category, property option or tag groups for a confirmed live product and a connector scope. Requires companion 0.1.6 or later. |
 
 Use the existing Shopware order read and update permissions. Queueing the
@@ -182,6 +183,19 @@ value as `creditNoteExternalId`. The order worker checks the original sale,
 its recorded capture, the credit note's origin and the amount before booking
 a debit on the note. This payment record accounts for a refund the provider
 has already completed. `shopware_pending_order_refunds` lists the pending orders.
+
+For shipping confirmation, enable **Versandstatus und Sendungsnummern an
+Shopware übertragen** (`exportShipments: true`) in the released connection,
+enable the **Bestellungen** job, and install companion 0.1.13 or later. In
+PlentyONE, add the **Versand an Shopware übertragen** action to an event
+procedure for **Warenausgang gebucht** with the corresponding order origins.
+You can also queue a sales or delivery order by its PlentyONE ID in
+**Automatisierung**, with `shipment_enqueue` in MCP, or via the connector REST
+API. The next order run verifies the booked dispatch and the original order
+receipt before changing Shopware. A dispatched child delivery marks the sole
+Shopware delivery partially shipped until the sale has its own completed date.
+Existing tracking numbers are retained. Orders with multiple Shopware deliveries
+require a manual check and appear in the run diagnostics.
 
 Use the relay credentials to run
 `node relay/order-import.mjs <draft-revision> <sales-channel-id>` for a detailed

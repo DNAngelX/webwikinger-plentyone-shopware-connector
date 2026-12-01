@@ -68,6 +68,7 @@ const warningLabels = {
     channel_assignment_required: 'Es fehlt eine Zuordnung von Verkaufskanal und Herkunft.',
     media_folder_mapping_required: 'Für den Bilderjob fehlt die Zuordnung eines Medienordners.',
     order_import_settings_required: 'Für den Bestellimport fehlen Standort, Lager, Startstatus oder Systemwährung.',
+    shipment_order_job_required: 'Aktiviere für Versandmeldungen den Job Bestellungen.',
     price_currency_required: 'Für den Preisabgleich fehlt die Shopware-Währungs-ID.',
 };
 const catalogueIssueLabels = {
@@ -104,6 +105,14 @@ const orderFailureLabels = {
     order_refund_credit_note_balance_conflict: 'Die Gutschrift weist bereits einen abweichenden Zahlungsbetrag auf.',
     order_refund_payment_unverified: 'Die Erstattung ist in der PlentyONE-Gutschrift noch nicht mit dem erwarteten Betrag sichtbar.',
     order_refund_source_changed: 'Die bestätigte Erstattung oder ihr Zahlungseinzug hat sich während des Abgleichs geändert.',
+    shipment_source_unverified: 'Der PlentyONE-Auftrag konnte nicht eindeutig der Shopware-Bestellung zugeordnet werden.',
+    shipment_not_dispatched: 'Der Warenausgang dieses Auftrags ist noch nicht gebucht.',
+    shipment_destination_unverified: 'Der bestätigte Shopware-Auftrag oder Verkaufskanal stimmt nicht überein.',
+    shipment_delivery_not_unique: 'Der Shopware-Auftrag hat keine eindeutige Lieferung. Prüfe seine Lieferungen.',
+    shipment_delivery_state_conflict: 'Der aktuelle Status der Shopware-Lieferung erlaubt keine Versandmeldung.',
+    shipment_tracking_invalid: 'Die Sendungsnummern sind ungültig. Prüfe die Versandpakete.',
+    shipment_packages_unverified: 'Die Versandpakete ließen sich nicht eindeutig dem PlentyONE-Auftrag zuordnen.',
+    shipment_confirmation_mismatch: 'Die Versandmeldung ließ sich in Shopware nach dem Schreiben nicht bestätigen.',
     order_payment_transactions_unsupported: 'Für den Zahlungsimport muss genau eine Shopware-Transaktion vorliegen.',
     order_payment_amount_mismatch: 'Die Shopware-Zahlung deckt den Auftragsbetrag nicht genau ab.',
     order_payment_reference_conflict: 'Die Zahlungsreferenz ist in PlentyONE mehrdeutig oder passt zu einer anderen Zahlung.',
@@ -256,6 +265,9 @@ async function api(path, body) {
     }
     if (!response.ok) {
         const data = await response.json().catch(() => ({}));
+        if (typeof data.error === 'string' && Object.hasOwn(shipmentErrors, data.error)) {
+            throw new Error(shipmentErrors[data.error]);
+        }
         if (typeof data.error === 'string' && Object.hasOwn(catalogueErrors, data.error)) {
             throw new Error(catalogueErrors[data.error]);
         }
@@ -738,6 +750,7 @@ function configuration() {
         ...(priceContexts.length ? { priceContexts: normalizedPriceContexts(channel) } : {}),
         ...(fields.has('manageAdvancedPrices') ? { advancedPrices: normalizedAdvancedPrices() } : {}),
         ...(fields.has('exportCrossSelling') ? { exportCrossSelling: true } : {}),
+        ...(fields.has('exportShipments') ? { exportShipments: true } : {}),
         channelAssignments: channel.map(row => ({ plentyReferrerId: Number(row.plentyId), shopwareSalesChannelId: row.shopwareId })),
         mappings: typedMappings,
         ...(dynamicProperties.length ? { dynamicProperties: normalizedDynamicProperties() } : {}),
@@ -875,6 +888,7 @@ async function openDraft(revision) {
         }
         showTransportOptions();
         form.elements.namedItem('exportCrossSelling').checked = config.exportCrossSelling === true;
+        form.elements.namedItem('exportShipments').checked = config.exportShipments === true;
         for (const checkbox of form.querySelectorAll('input[name=jobs]')) {
             checkbox.checked = config.jobs[checkbox.value] === true;
         }

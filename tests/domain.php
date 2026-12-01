@@ -11,6 +11,7 @@ use WebwikingerShopware\Catalogue\IssueInput;
 use WebwikingerShopware\Catalogue\RetryInput;
 use WebwikingerShopware\Jobs\AutomationInput;
 use WebwikingerShopware\Jobs\AutomationSchedule;
+use WebwikingerShopware\Jobs\ShipmentOrder;
 
 require __DIR__ . '/../src/Setup/SetupConfiguration.php';
 require __DIR__ . '/../src/Setup/DomainChange.php';
@@ -24,6 +25,7 @@ require __DIR__ . '/../src/Catalogue/RetryInput.php';
 require __DIR__ . '/../src/Jobs/AutomationInput.php';
 require __DIR__ . '/../src/Jobs/AutomationSchedule.php';
 require __DIR__ . '/../src/Jobs/RunReport.php';
+require __DIR__ . '/../src/Jobs/ShipmentOrder.php';
 
 function same($expected, $actual, string $test): void
 {
@@ -62,6 +64,22 @@ same(SetupConfiguration::revision($normalized),
     SetupConfiguration::revision(SetupConfiguration::normalize(array_reverse($draft, true))),
     'Canonical revision stable across reordered keys');
 same($normalized, SetupConfiguration::normalize($normalized), 'Round trip');
+$shipmentChannel = str_repeat('b', 32);
+$shipmentShopwareOrder = str_repeat('d', 32);
+$shipmentDraft = SetupConfiguration::normalize(array_replace($draft, [
+    'exportShipments' => true, 'jobs' => ['orders' => true], 'channelAssignments' => [
+        ['shopwareSalesChannelId' => $shipmentChannel, 'plentyReferrerId' => 6.1],
+    ],
+]));
+$shipmentSale = ['id' => 4, 'typeId' => 1, 'plentyId' => 1, 'referrerId' => 6.1,
+    'properties' => [['typeId' => 7, 'value' => 'ww-sw-' . $shipmentShopwareOrder]]];
+$shipmentDelivery = ['id' => 5, 'typeId' => 2, 'plentyId' => 1,
+    'orderReferences' => [['referenceType' => 'parent', 'orderId' => 5, 'originOrderId' => 4]]];
+$shipmentScope = ShipmentOrder::scope($shipmentDelivery, $shipmentSale);
+same($shipmentChannel, ShipmentOrder::channel($shipmentScope, $shipmentDraft), 'Route a shipment to the assigned channel');
+same(null, ShipmentOrder::channel($shipmentScope, $normalized), 'Shipment export is opt-in');
+same($normalized, SetupConfiguration::normalize($draft + ['exportShipments' => false]), 'False preserves existing revision');
+rejected(fn () => ShipmentOrder::scope(array_replace($shipmentDelivery, ['plentyId' => 2]), $shipmentSale), 'shipment_source_unverified');
 $purchaseCurrency = str_repeat('b', 32);
 same($purchaseCurrency, SetupConfiguration::normalize($draft + ['purchasePriceCurrencyId' => $purchaseCurrency])['purchasePriceCurrencyId'],
     'Accept an explicit purchase currency');

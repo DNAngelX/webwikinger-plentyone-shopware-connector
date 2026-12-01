@@ -16,7 +16,7 @@ final class SetupConfiguration
     {
         $allowed = ['connectionKey', 'label', 'shopwareUrl', 'transport', 'plentyClientId', 'catalogueId',
             'channelAssignments', 'mappings', 'jobs', 'productOverrides', 'orderImport', 'priceCurrencyId',
-            'dynamicProperties', 'exportCrossSelling', 'priceContexts', 'advancedPrices', 'purchasePriceCurrencyId', 'variantAttributeGroups'];
+            'dynamicProperties', 'exportCrossSelling', 'exportShipments', 'priceContexts', 'advancedPrices', 'purchasePriceCurrencyId', 'variantAttributeGroups'];
         self::assertKeys($input, $allowed);
         $transport = $input['transport'] ?? 'direct';
         if (!in_array($transport, ['direct', 'lanRelay'], true)) {
@@ -46,12 +46,14 @@ final class SetupConfiguration
         if ($attributeGroups !== []) {
             $configuration['variantAttributeGroups'] = $attributeGroups;
         }
-        $exportCrossSelling = array_key_exists('exportCrossSelling', $input) ? $input['exportCrossSelling'] : false;
-        if (!is_bool($exportCrossSelling)) {
-            throw new InvalidArgumentException('exportCrossSelling');
-        }
-        if ($exportCrossSelling) {
-            $configuration['exportCrossSelling'] = true;
+        foreach (['exportCrossSelling', 'exportShipments'] as $field) {
+            $enabled = array_key_exists($field, $input) ? $input[$field] : false;
+            if (!is_bool($enabled)) {
+                throw new InvalidArgumentException($field);
+            }
+            if ($enabled) {
+                $configuration[$field] = true;
+            }
         }
         if (array_key_exists('orderImport', $input)) {
             $configuration['orderImport'] = self::orderImport($input['orderImport']);
@@ -96,6 +98,9 @@ final class SetupConfiguration
         }
         if ($configuration['jobs']['orders'] && !isset($configuration['orderImport'])) {
             $warnings[] = 'order_import_settings_required';
+        }
+        if (($configuration['exportShipments'] ?? false) && !$configuration['jobs']['orders']) {
+            $warnings[] = 'shipment_order_job_required';
         }
         if ($configuration['jobs']['prices'] && !isset($configuration['priceCurrencyId']) && !isset($configuration['priceContexts'])) {
             $warnings[] = 'price_currency_required';

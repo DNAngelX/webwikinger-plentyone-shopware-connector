@@ -46,5 +46,13 @@
             <argument type="service" id="Webwikinger\Plenty\Orders\OrderOutbox"/>
             <tag name="controller.service_arguments"/>
         </service>
+        <service id="Webwikinger\Plenty\Orders\ShipmentController" public="true">
+            <argument type="service" id="Doctrine\DBAL\Connection"/>
+            <argument type="service" id="order_delivery.repository"/>
+            <argument type="service" id="Shopware\Core\System\StateMachine\StateMachineRegistry"/>
+            <argument type="service" id="Webwikinger\Plenty\Orders\OrderOutbox"/>
+            <argument type="service" id="Shopware\Core\System\SystemConfig\SystemConfigService"/>
+            <tag name="controller.service_arguments"/>
+        </service>
     </services>
 </container>

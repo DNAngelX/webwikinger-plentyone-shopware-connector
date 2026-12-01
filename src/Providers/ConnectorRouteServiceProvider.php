@@ -49,6 +49,12 @@ class ConnectorRouteServiceProvider extends RouteServiceProvider
                     ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}')->where('runId', '[0-9a-f]{64}');
                 $router->get($base . '/connections/{connectionKey}/automation', 'AutomationController@show')
                     ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}');
+                $router->get($base . '/connections/{connectionKey}/shipments', 'ShipmentController@list')
+                    ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}');
+                $router->post($base . '/connections/{connectionKey}/shipments', 'ShipmentController@queue')
+                    ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}');
+                $router->post($base . '/connections/{connectionKey}/shipments/{shipmentId}/confirm', 'ShipmentController@confirm')
+                    ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}')->where('shipmentId', '[0-9a-f]{64}');
                 $router->post($base . '/connections/{connectionKey}/automation/{action}', 'AutomationController@update')
                     ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}')->where('action', 'settings|start|claim|renew|finish');
                 $router->get($base . '/connections/{connectionKey}/state', 'SetupController@connectionState')

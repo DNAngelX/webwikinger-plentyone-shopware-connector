@@ -400,6 +400,39 @@ export class ShopwareAdmin {
         }, true);
     }
 
+    async orderShipmentReference(id) {
+        if (!shopwareId.test(id ?? '')) throw new Error('invalid_shopware_order_id');
+        const path = '/api/_action/webwikinger-plenty/v1/orders/' + id;
+        const result = await this.#request(path, { allowNotFound: true });
+        if (result === null) return null;
+        if (result?.orderId !== id || !shopwareId.test(result.salesChannelId ?? '')
+            || (result.plentyOrderId !== null && !/^[1-9][0-9]{0,30}$/.test(result.plentyOrderId ?? ''))) {
+            throw new Error('shipment_destination_unverified');
+        }
+        return result;
+    }
+
+    async orderShipmentMetadata(id) {
+        return this.#orderSource(id, {
+            associations: { stateMachineState: {}, deliveries: { limit: 2, associations: { stateMachineState: {} } } },
+            includes: {
+                order: ['id', 'salesChannelId', 'stateMachineState', 'deliveries'],
+                order_delivery: ['id', 'stateMachineState', 'trackingCodes'],
+                state_machine_state: ['id', 'technicalName'],
+            },
+        });
+    }
+
+    async applyOrderShipment(id, data) {
+        if (!shopwareId.test(id ?? '')) throw new Error('invalid_shopware_order_id');
+        const path = '/api/_action/webwikinger-plenty/v1/orders/' + id + '/shipment';
+        const result = await this.#request(path, { method: 'PUT', data });
+        if (result?.orderId !== id || !shopwareId.test(result.deliveryId ?? '') || typeof result.changed !== 'boolean') {
+            throw new Error('shipment_confirmation_mismatch');
+        }
+        return result;
+    }
+
     async #orderSource(id, criteria, resolveCaptures) {
         if (!shopwareId.test(id ?? '')) throw new Error('invalid_shopware_order_id');
         const result = await this.#request('/api/search/order', {

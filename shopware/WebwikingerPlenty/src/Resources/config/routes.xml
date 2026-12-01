@@ -3,6 +3,7 @@
         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
         xsi:schemaLocation="http://symfony.com/schema/routing https://symfony.com/schema/routing/routing-1.0.xsd">
     <import resource="../../Orders/OrderOutboxController.php" type="attribute"/>
+    <import resource="../../Orders/ShipmentController.php" type="attribute"/>
     <import resource="../../Connection/InstallationController.php" type="attribute"/>
     <import resource="../../Catalogue/ProductAssociationController.php" type="attribute"/>
     <import resource="../../Catalogue/CrossSellingController.php" type="attribute"/>

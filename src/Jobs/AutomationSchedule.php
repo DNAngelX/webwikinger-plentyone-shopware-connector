@@ -38,6 +38,8 @@ final class AutomationSchedule
         return [
             'connectionStatus' => $connection['status'], 'revision' => $connection['revision'],
             'serverTime' => $now, 'relayLastSeenAt' => $this->data['relayAt'], 'relayOrderWrites' => $this->data['orderWrites'],
+            'shipmentExportAvailable' => in_array($connection['status'], ['active', 'paused'], true)
+                && $available['orders'] && ($available['exportShipments'] ?? false),
             'active' => $active === null ? null : $this->summary($active) + ['leaseExpired' => $active['expiresAt'] <= $now],
             'jobs' => $rows,
         ];

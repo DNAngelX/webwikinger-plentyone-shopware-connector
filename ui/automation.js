@@ -5,6 +5,16 @@ const automationRelay = document.getElementById('automation-relay');
 const automationStatus = document.getElementById('automation-status');
 const automationJobs = document.getElementById('automation-jobs');
 const automationRefresh = document.getElementById('automation-refresh');
+const shipmentQueue = document.getElementById('shipment-queue');
+const shipmentStatus = document.getElementById('shipment-status');
+const shipmentButton = shipmentQueue.querySelector('button');
+const shipmentErrors = {
+    shipment_source_invalid: 'Dieser Auftrag konnte nicht gefunden werden.',
+    shipment_source_unverified: 'Der Auftrag konnte keinem importierten Shopware-Auftrag eindeutig zugeordnet werden.',
+    shipment_connection_scope_mismatch: 'Die Versandübertragung ist für diesen Auftrag und diese Verbindung nicht freigegeben.',
+    shipment_source_unavailable: 'Der Auftrag konnte gerade nicht gelesen werden. Versuche es erneut.',
+    connection_update_in_progress: 'Die Verbindung wird gerade bearbeitet. Versuche es erneut.',
+};
 const automationErrors = {
     automation_settings_changed: 'Die Einstellungen wurden geändert. Lade den Status vor dem Speichern erneut.',
     automation_job_unavailable: 'Gib eine Verbindung mit diesem aktivierten Job frei.',
@@ -33,6 +43,10 @@ function showAutomationConnection(key) {
     automationJobs.replaceChildren();
     automationJobs.inert = false;
     automationRefresh.disabled = false;
+    shipmentQueue.hidden = true;
+    shipmentQueue.reset();
+    shipmentStatus.textContent = '';
+    shipmentButton.disabled = false;
     if (automationView) loadAutomation();
 }
 
@@ -55,6 +69,7 @@ function renderAutomation(view, report) {
     }
 
     automationJobs.replaceChildren(...report.jobs.map(job => automationCard(view, report, job)));
+    shipmentQueue.hidden = !report.shipmentExportAvailable;
 }
 
 function automationCard(view, report, job) {
@@ -199,3 +214,26 @@ async function changeAutomation(view, action, settings, notice) {
 }
 
 automationRefresh.addEventListener('click', loadAutomation);
+
+shipmentQueue.addEventListener('submit', async event => {
+    event.preventDefault();
+    const view = automationView;
+    if (!view || shipmentButton.disabled) return;
+    const sourceOrderId = shipmentQueue.elements.sourceOrderId.valueAsNumber;
+    if (view.shipmentRequest?.sourceOrderId !== sourceOrderId) {
+        view.shipmentRequest = { sourceOrderId, requestKey: crypto.randomUUID().replaceAll('-', '') };
+    }
+    shipmentButton.disabled = true;
+    shipmentStatus.textContent = '';
+    try {
+        await api('/connections/' + encodeURIComponent(view.key) + '/shipments', view.shipmentRequest);
+        if (automationView !== view) return;
+        view.shipmentRequest = null;
+        shipmentQueue.reset();
+        shipmentStatus.textContent = 'Versandmeldung vorgemerkt. Der nächste Bestelllauf prüft den Warenausgang.';
+    } catch (error) {
+        if (automationView === view) shipmentStatus.textContent = error.message;
+    } finally {
+        if (automationView === view) shipmentButton.disabled = false;
+    }
+});

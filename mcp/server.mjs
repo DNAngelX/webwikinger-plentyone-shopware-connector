@@ -63,6 +63,7 @@ const configuration = z.strictObject({
         listPriceId: z.number().int().min(1).max(2147483647).nullable().optional(),
     })).max(100).optional(),
     exportCrossSelling: z.boolean().optional(),
+    exportShipments: z.boolean().optional(),
     channelAssignments: z.array(z.strictObject({
         shopwareSalesChannelId: key,
         plentyReferrerId: z.number().positive(),
@@ -255,6 +256,19 @@ server.registerTool("setup_connection_state", {
     inputSchema: { connectionKey: key },
     annotations: { readOnlyHint: true },
 }, ({ connectionKey }) => call("connections/" + encodeURIComponent(connectionKey) + "/state"));
+
+server.registerTool("shipment_list", {
+    description: "List pending shipments for a connection and Shopware sales channel, with optional pagination.",
+    inputSchema: { connectionKey: key, salesChannelId: shopwareId, after: issueId.optional() },
+    annotations: { readOnlyHint: true },
+}, ({ connectionKey, salesChannelId, after }) => call("connections/" + encodeURIComponent(connectionKey) + "/shipments?"
+    + new URLSearchParams({ salesChannelId, ...(after ? { after } : {}) })));
+
+server.registerTool("shipment_enqueue", {
+    description: "Queue a verified PlentyONE sales or delivery order for shipment processing. Reuse the request key when retrying the same request.",
+    inputSchema: { connectionKey: key, sourceOrderId: z.number().int().min(1).max(2147483647), requestKey: shopwareId },
+    annotations: { destructiveHint: false, idempotentHint: true },
+}, ({ connectionKey, ...shipment }) => call("connections/" + encodeURIComponent(connectionKey) + "/shipments", shipment));
 
 server.registerTool("setup_change_connection_state", {
     description: "Release a saved draft for guarded relay runs or pause a connection. Read its current state version first.",

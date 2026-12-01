@@ -115,6 +115,7 @@ class AutomationRepository
             'price-stock' => ($jobs['prices'] ?? false) || ($jobs['stocks'] ?? false),
             'images' => $jobs['images'] ?? false,
             'orders' => $jobs['orders'] ?? false,
+            'exportShipments' => $draft?->configuration['exportShipments'] ?? false,
         ];
     }
 }
