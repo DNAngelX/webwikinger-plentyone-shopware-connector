@@ -5,6 +5,7 @@ declare(strict_types=1);
 
 namespace Webwikinger\Plenty\Catalogue;
 
+use RuntimeException;
 use Shopware\Core\Defaults;
 use Shopware\Core\Framework\Context;
 use Shopware\Core\Framework\Routing\ApiRouteScope;
@@ -42,7 +43,14 @@ final class CatalogueReferenceController
             return new JsonResponse(['error' => 'catalogue_reference_input_invalid'], 422);
         }
 
-        $result = $this->references->apply($kind, $id, $scope, $fields, $context);
+        try {
+            $result = $this->references->apply($kind, $id, $scope, $fields, $context);
+        } catch (RuntimeException $exception) {
+            if ($exception->getMessage() !== 'catalogue_reference_unconfirmed') {
+                throw $exception;
+            }
+            $result = ['error' => 'catalogue_reference_unconfirmed'];
+        }
 
         return new JsonResponse($result, isset($result['error']) ? 409 : 200);
     }

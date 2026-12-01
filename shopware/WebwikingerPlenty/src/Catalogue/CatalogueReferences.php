@@ -35,18 +35,15 @@ final class CatalogueReferences
             }
             $repository = $this->definitions->getRepository(self::ENTITIES[$kind]);
             $criteria = new Criteria([$id]);
-            if (!empty($fields['translations'])) {
-                $criteria->addAssociation('translations');
-            }
             $current = $repository->search($criteria, $context)->first();
             if ($owner === false && $current !== null) {
                 return ['error' => 'catalogue_reference_manual_conflict'];
             }
-            $changed = $current === null || !self::matches($current, $fields);
+            $changed = $current === null || !$this->matches($kind, $binaryId, $current, $fields);
             if ($changed) {
                 $repository->upsert([['id' => $id] + $fields], $context);
                 $confirmed = $repository->search($criteria, $context)->first();
-                if ($confirmed === null || !self::matches($confirmed, $fields)) {
+                if ($confirmed === null || !$this->matches($kind, $binaryId, $confirmed, $fields)) {
                     throw new RuntimeException('catalogue_reference_unconfirmed');
                 }
             }
@@ -60,7 +57,7 @@ final class CatalogueReferences
         });
     }
 
-    private static function matches(Entity $entity, array $fields): bool
+    private function matches(string $kind, string $binaryId, Entity $entity, array $fields): bool
     {
         $translations = $fields['translations'] ?? [];
         unset($fields['translations']);
@@ -72,13 +69,18 @@ final class CatalogueReferences
         if ($translations === []) {
             return true;
         }
-        foreach ($entity->get('translations') ?? [] as $translation) {
-            $language = $translation->get('languageId');
-            if (($translations[$language]['name'] ?? null) === $translation->get('name')) {
-                unset($translations[$language]);
+        // Shopware's hydration context can omit translation rows outside its current language chain.
+        $table = self::ENTITIES[$kind];
+        $stored = $this->database->fetchAllKeyValue(
+            'SELECT LOWER(HEX(language_id)), name FROM ' . $table . '_translation WHERE ' . $table . '_id = ?',
+            [$binaryId], [ParameterType::BINARY]
+        );
+        foreach ($translations as $language => $translation) {
+            if (($stored[$language] ?? null) !== $translation['name']) {
+                return false;
             }
         }
 
-        return $translations === [];
+        return true;
     }
 }

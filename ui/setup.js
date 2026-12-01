@@ -1229,7 +1229,7 @@ function referenceFailureMessage(code) {
     if (code === 'reference_source_unavailable') return 'Der Datensatz fehlt in PlentyONE oder enthält unvollständige Angaben.';
     if (code.endsWith(':catalogue_reference_manual_conflict')) return 'Die Ziel-ID gehört in Shopware zu einem manuell gepflegten Datensatz.';
     if (code.endsWith(':catalogue_reference_scope_conflict')) return 'Eine andere Verbindung verwaltet die Ziel-ID in Shopware.';
-    if (code.startsWith('catalogue_reference_unconfirmed')) return 'Shopware hat die aktualisierten Stammdaten nicht bestätigt.';
+    if (code.includes('catalogue_reference_unconfirmed')) return 'Shopware hat die aktualisierten Stammdaten nicht bestätigt.';
     return 'Die Stammdaten konnten nicht übertragen werden.';
 }
 
