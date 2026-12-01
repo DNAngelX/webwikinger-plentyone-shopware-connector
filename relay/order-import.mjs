@@ -4,6 +4,7 @@ import { OrderJournal } from './order-journal.mjs';
 import { planOrder, shopwareOrderId } from './order-plan.mjs';
 import { writeOrder } from './order-write.mjs';
 import { syncLateOrderPayment, syncOrderCaptures } from './order-payment.mjs';
+import { prepareOrderRefunds } from './order-refund.mjs';
 import { plentyAccessToken } from './plenty-session.mjs';
 import { ShopwareAdmin, shopwareOrigin, shopwareAccessToken, assertShopwareInstallation } from './shopware.mjs';
 import { automationGuard } from './automation-guard.mjs';
@@ -76,9 +77,11 @@ try {
         }
         const opted = config.mappings.payment.filter(mapping => mapping.importPaid === true);
         const captures = opted.filter(mapping => mapping.importCaptures === true);
+        const refunds = captures.filter(mapping => mapping.importRefunds === true);
         const aggregatePayments = opted.filter(mapping => mapping.importCaptures !== true);
         const capabilities = opted.length ? await shop.orderPaymentCapabilities() : {};
         if (captures.length && !capabilities.captures) throw new Error('shopware_capture_queue_unavailable');
+        if (refunds.length && !capabilities.refunds) throw new Error('shopware_refund_queue_unavailable');
         const entries = [];
         let queue;
         let cursor = null;
@@ -126,7 +129,7 @@ try {
                     transfer: async entry => {
                         const orderId = await syncLateOrderPayment(entry, assignment, config, paymentContext);
                         if (apply) await shop.confirmTransferredPayment(entry.orderId, entry.transactionId, orderId);
-                        return orderId;
+                        return { plentyOrderId: orderId };
                     } },
                 { kind: 'captures', enabled: capabilities.captures, mappings: captures,
                     pending: (...args) => shop.pendingOrderCaptures(...args),
@@ -138,7 +141,23 @@ try {
                                 await shop.confirmTransferredCapture(entry.orderId, captureId, orderId);
                             }
                         }
-                        return orderId;
+                        return { plentyOrderId: orderId };
+                    } },
+                { kind: 'refunds', enabled: capabilities.refunds, mappings: refunds,
+                    pending: (...args) => shop.pendingOrderRefunds(...args),
+                    transfer: async entry => {
+                        const prepared = await prepareOrderRefunds(entry, assignment, config, paymentContext);
+                        const receipts = [];
+                        for (const refund of prepared.refunds) {
+                            try {
+                                const creditNoteId = await prepared.sync(refund);
+                                if (apply) await shop.confirmTransferredRefund(entry.orderId, refund.id, prepared.orderId, creditNoteId);
+                                receipts.push({ refundId: refund.id, creditNoteId, status: apply ? 'confirmed' : 'ready' });
+                            } catch (error) {
+                                receipts.push({ refundId: refund.id, status: 'blocked', issue: safeError(error) });
+                            }
+                        }
+                        return { plentyOrderId: prepared.orderId, refunds: receipts };
                     } },
             ];
             for (const mode of queues.filter(row => row.enabled)) {
@@ -153,8 +172,11 @@ try {
                             if (processed.has(entry.orderId)) continue;
                             processed.add(entry.orderId);
                             try {
-                                const plentyOrderId = await mode.transfer(entry);
-                                entries.push({ orderId: entry.orderId, kind: mode.kind, status: apply ? 'confirmed' : 'ready', plentyOrderId });
+                                const result = await mode.transfer(entry);
+                                const blocked = result.refunds?.find(refund => refund.status === 'blocked');
+                                entries.push({ orderId: entry.orderId, kind: mode.kind, ...result,
+                                    ...(blocked ? { status: 'blocked', issue: blocked.issue === 'order_refund_credit_note_missing'
+                                        ? blocked.issue + ':' + blocked.refundId : blocked.issue } : { status: apply ? 'confirmed' : 'ready' }) });
                             } catch (error) {
                                 entries.push({ orderId: entry.orderId, kind: mode.kind, status: 'blocked', issue: safeError(error) });
                             }

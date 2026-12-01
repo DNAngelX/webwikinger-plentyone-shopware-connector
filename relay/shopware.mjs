@@ -270,7 +270,8 @@ export class ShopwareAdmin {
     async orderPaymentCapabilities() {
         const result = await this.#request('/api/_action/webwikinger-plenty/v1/health');
         return { payments: result?.protocol === 1 && result.orderPayments === true,
-            captures: result?.protocol === 1 && result.orderCaptures === true };
+            captures: result?.protocol === 1 && result.orderCaptures === true,
+            refunds: result?.protocol === 1 && result.orderRefunds === true };
     }
 
     async pendingOrderPayments(salesChannelId, methods, limit = 50, cursor = null) {
@@ -279,6 +280,10 @@ export class ShopwareAdmin {
 
     async pendingOrderCaptures(salesChannelId, methods, limit = 50, cursor = null) {
         return this.#pendingPaymentRecords(salesChannelId, methods, limit, cursor, 'pending-captures');
+    }
+
+    async pendingOrderRefunds(salesChannelId, methods, limit = 50, cursor = null) {
+        return this.#pendingPaymentRecords(salesChannelId, methods, limit, cursor, 'pending-refunds');
     }
 
     async #pendingPaymentRecords(salesChannelId, methods, limit, cursor, endpoint) {
@@ -319,13 +324,21 @@ export class ShopwareAdmin {
         return this.#confirmPaymentRecord(orderId, captureId, plentyOrderId, 'captures', 'captureId');
     }
 
-    async #confirmPaymentRecord(orderId, recordId, plentyOrderId, kind, idKey) {
+    async confirmTransferredRefund(orderId, refundId, plentyOrderId, plentyCreditNoteId) {
+        if (!Number.isSafeInteger(plentyCreditNoteId) || plentyCreditNoteId < 1 || plentyCreditNoteId === plentyOrderId) {
+            throw new Error('invalid_refund_target_id');
+        }
+        return this.#confirmPaymentRecord(orderId, refundId, plentyOrderId, 'refunds', 'refundId', { plentyCreditNoteId: String(plentyCreditNoteId) });
+    }
+
+    async #confirmPaymentRecord(orderId, recordId, plentyOrderId, kind, idKey, extra = {}) {
         if (!shopwareId.test(orderId ?? '') || !shopwareId.test(recordId ?? '')
             || !Number.isSafeInteger(plentyOrderId) || plentyOrderId < 1) throw new Error('invalid_payment_confirmation');
         const path = '/api/_action/webwikinger-plenty/v1/orders/' + orderId + '/' + kind + '/' + recordId + '/confirm';
-        const result = await this.#request(path, { method: 'PUT', data: { plentyOrderId: String(plentyOrderId) } });
+        const result = await this.#request(path, { method: 'PUT', data: { plentyOrderId: String(plentyOrderId), ...extra } });
         if (result?.orderId !== orderId || result[idKey] !== recordId
-            || result.plentyOrderId !== String(plentyOrderId) || typeof result.confirmedAt !== 'string') {
+            || result.plentyOrderId !== String(plentyOrderId) || typeof result.confirmedAt !== 'string'
+            || Object.entries(extra).some(([field, value]) => result[field] !== value)) {
             throw new Error('shopware_payment_confirmation_mismatch');
         }
         return result;

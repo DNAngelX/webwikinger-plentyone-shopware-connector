@@ -10,6 +10,7 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
 use Shopware\Core\Checkout\Order\Aggregate\OrderTransaction\OrderTransactionStates;
 use Shopware\Core\Checkout\Order\Aggregate\OrderTransactionCapture\OrderTransactionCaptureStates;
+use Shopware\Core\Checkout\Order\Aggregate\OrderTransactionCaptureRefund\OrderTransactionCaptureRefundStates;
 use Shopware\Core\Defaults;
 use Shopware\Core\Framework\Uuid\Uuid;
 
@@ -91,10 +92,40 @@ final class OrderOutbox
                     WHERE capture.order_transaction_id = payment.id AND capture.order_transaction_version_id = payment.version_id
                         AND capture.version_id = payment.version_id AND capture_state.technical_name = ? AND receipt.capture_id IS NULL)
              GROUP BY queued.sequence_id, queued.order_id, queued.plenty_order_id ORDER BY queued.sequence_id LIMIT ?',
-            [$live, $live, Uuid::fromHexToBytes($salesChannelId), $after, [OrderTransactionStates::STATE_PARTIALLY_PAID, OrderTransactionStates::STATE_PAID],
+            [$live, $live, Uuid::fromHexToBytes($salesChannelId), $after, [OrderTransactionStates::STATE_PARTIALLY_PAID, OrderTransactionStates::STATE_PAID,
+                OrderTransactionStates::STATE_PARTIALLY_REFUNDED, OrderTransactionStates::STATE_REFUNDED],
                 array_map([Uuid::class, 'fromHexToBytes'], $methods), OrderTransactionCaptureStates::STATE_COMPLETED, $limit + 1],
             [ParameterType::BINARY, ParameterType::BINARY, ParameterType::BINARY, ParameterType::INTEGER, ArrayParameterType::STRING,
                 ArrayParameterType::BINARY, ParameterType::STRING, ParameterType::INTEGER]
+        );
+
+        return $this->paymentPage($rows, $limit);
+    }
+
+    public function pendingRefunds(string $salesChannelId, array $methods, int $limit, int $after): array
+    {
+        $live = Uuid::fromHexToBytes(Defaults::LIVE_VERSION);
+        $rows = $this->database->fetchAllAssociative(
+            'SELECT queued.sequence_id, queued.order_id, queued.plenty_order_id, MIN(payment.id) AS transaction_id
+             FROM webwikinger_plenty_order_outbox AS queued
+             INNER JOIN order_transaction AS payment ON payment.order_id = queued.order_id
+                AND payment.order_version_id = ? AND payment.version_id = ?
+             WHERE queued.sales_channel_id = ? AND queued.plenty_order_id IS NOT NULL AND queued.sequence_id > ?
+                AND payment.payment_method_id IN (?)
+                AND EXISTS (SELECT 1 FROM order_transaction_capture AS capture
+                    INNER JOIN state_machine_state AS capture_state ON capture_state.id = capture.state_id
+                    INNER JOIN order_transaction_capture_refund AS refund ON refund.capture_id = capture.id
+                        AND refund.capture_version_id = capture.version_id AND refund.version_id = capture.version_id
+                    INNER JOIN state_machine_state AS refund_state ON refund_state.id = refund.state_id
+                    LEFT JOIN webwikinger_plenty_order_refund_receipt AS receipt ON receipt.refund_id = refund.id
+                    WHERE capture.order_transaction_id = payment.id AND capture.order_transaction_version_id = payment.version_id
+                        AND capture.version_id = payment.version_id AND capture_state.technical_name = ?
+                        AND refund_state.technical_name = ? AND receipt.refund_id IS NULL)
+             GROUP BY queued.sequence_id, queued.order_id, queued.plenty_order_id ORDER BY queued.sequence_id LIMIT ?',
+            [$live, $live, Uuid::fromHexToBytes($salesChannelId), $after, array_map([Uuid::class, 'fromHexToBytes'], $methods),
+                OrderTransactionCaptureStates::STATE_COMPLETED, OrderTransactionCaptureRefundStates::STATE_COMPLETED, $limit + 1],
+            [ParameterType::BINARY, ParameterType::BINARY, ParameterType::BINARY, ParameterType::INTEGER, ArrayParameterType::BINARY,
+                ParameterType::STRING, ParameterType::STRING, ParameterType::INTEGER]
         );
 
         return $this->paymentPage($rows, $limit);
@@ -176,6 +207,46 @@ final class OrderOutbox
             'confirmedAt' => $row['confirmed_at']];
     }
 
+    public function confirmRefund(string $orderId, string $refundId, string $plentyOrderId, string $plentyCreditNoteId): ?array
+    {
+        $order = Uuid::fromHexToBytes($orderId);
+        $refund = Uuid::fromHexToBytes($refundId);
+        $live = Uuid::fromHexToBytes(Defaults::LIVE_VERSION);
+        $this->database->executeStatement(
+            'INSERT INTO webwikinger_plenty_order_refund_receipt (refund_id, order_id, plenty_order_id, plenty_credit_note_id)
+             SELECT refund.id, queued.order_id, queued.plenty_order_id, ?
+             FROM webwikinger_plenty_order_outbox AS queued
+             INNER JOIN order_transaction AS payment ON payment.order_id = queued.order_id
+                AND payment.order_version_id = ? AND payment.version_id = ?
+             INNER JOIN order_transaction_capture AS capture ON capture.order_transaction_id = payment.id
+                AND capture.order_transaction_version_id = payment.version_id AND capture.version_id = payment.version_id
+             INNER JOIN state_machine_state AS capture_state ON capture_state.id = capture.state_id
+             INNER JOIN order_transaction_capture_refund AS refund ON refund.capture_id = capture.id
+                AND refund.capture_version_id = capture.version_id AND refund.version_id = capture.version_id
+             INNER JOIN state_machine_state AS refund_state ON refund_state.id = refund.state_id
+             WHERE queued.order_id = ? AND queued.plenty_order_id = ? AND refund.id = ?
+                AND capture_state.technical_name = ? AND refund_state.technical_name = ?
+             ON DUPLICATE KEY UPDATE confirmed_at = webwikinger_plenty_order_refund_receipt.confirmed_at',
+            [$plentyCreditNoteId, $live, $live, $order, $plentyOrderId, $refund, OrderTransactionCaptureStates::STATE_COMPLETED,
+                OrderTransactionCaptureRefundStates::STATE_COMPLETED],
+            [ParameterType::STRING, ParameterType::BINARY, ParameterType::BINARY, ParameterType::BINARY, ParameterType::STRING,
+                ParameterType::BINARY, ParameterType::STRING, ParameterType::STRING]
+        );
+
+        $row = $this->database->fetchAssociative(
+            'SELECT plenty_order_id, plenty_credit_note_id, confirmed_at
+             FROM webwikinger_plenty_order_refund_receipt WHERE refund_id = ? AND order_id = ?',
+            [$refund, $order],
+            [ParameterType::BINARY, ParameterType::BINARY]
+        );
+        if ($row === false || $row['plenty_order_id'] !== $plentyOrderId || $row['plenty_credit_note_id'] !== $plentyCreditNoteId) {
+            return null;
+        }
+
+        return ['orderId' => $orderId, 'refundId' => $refundId, 'plentyOrderId' => $plentyOrderId,
+            'plentyCreditNoteId' => $plentyCreditNoteId, 'confirmedAt' => $row['confirmed_at']];
+    }
+
     public function overview(string $salesChannelId, string $status, int $limit, ?int $before): array
     {
         $channel = Uuid::fromHexToBytes($salesChannelId);
@@ -201,7 +272,9 @@ final class OrderOutbox
                     (SELECT MAX(receipt.confirmed_at) FROM webwikinger_plenty_order_payment_receipt AS receipt
                         WHERE receipt.order_id = outbox.order_id) AS payment_confirmed_at,
                     (SELECT MAX(receipt.confirmed_at) FROM webwikinger_plenty_order_capture_receipt AS receipt
-                        WHERE receipt.order_id = outbox.order_id) AS capture_confirmed_at
+                        WHERE receipt.order_id = outbox.order_id) AS capture_confirmed_at,
+                    (SELECT MAX(receipt.confirmed_at) FROM webwikinger_plenty_order_refund_receipt AS receipt
+                        WHERE receipt.order_id = outbox.order_id) AS refund_confirmed_at
              FROM webwikinger_plenty_order_outbox AS outbox
              LEFT JOIN `order` AS shop_order ON shop_order.id = outbox.order_id AND shop_order.version_id = ?
              WHERE ' . implode(' AND ', $conditions) . ' ORDER BY outbox.sequence_id DESC LIMIT ?',
@@ -223,6 +296,7 @@ final class OrderOutbox
                 'queuedAt' => $row['queued_at'],
                 'confirmedAt' => $row['confirmed_at'],
                 'paymentConfirmedAt' => max($row['payment_confirmed_at'], $row['capture_confirmed_at']),
+                'refundConfirmedAt' => $row['refund_confirmed_at'],
             ], array_slice($rows, 0, $limit)),
             'nextCursor' => count($rows) > $limit ? (string) $rows[$limit - 1]['sequence_id'] : null,
             'counts' => [

@@ -89,7 +89,8 @@ const configuration = z.strictObject({
         currency: z.string().regex(/^[A-Z]{3}$/),
     }).optional(),
     mappings: z.strictObject({
-        payment: z.array(mapping.extend({ importPaid: z.boolean().optional(), importCaptures: z.boolean().optional() })).max(250).optional(),
+        payment: z.array(mapping.extend({ importPaid: z.boolean().optional(), importCaptures: z.boolean().optional(),
+            importRefunds: z.boolean().optional() })).max(250).optional(),
         shipping: mappingList, tax: mappingList,
         mediaFolder: mappingList, customerGroup: mappingList, price: mappingList,
         manufacturer: mappingList, deliveryTime: mappingList, unit: mappingList,
@@ -385,6 +386,15 @@ if (process.env.SHOPWARE_CONNECTOR_URL) {
         annotations: { readOnlyHint: true },
     }, ({ salesChannelId, paymentMethodIds, limit, after }) => shopwareCall(shop => shop.pendingOrderCaptures(salesChannelId, paymentMethodIds, limit, after)));
 
+    server.registerTool("shopware_pending_order_refunds", {
+        description: "Read orders with completed Shopware refunds pending transfer. Requires companion 0.1.12 or later.",
+        inputSchema: {
+            salesChannelId: shopwareId, paymentMethodIds: z.array(shopwareId).min(1).max(100),
+            limit: z.number().int().min(1).max(100).optional(), after: z.string().regex(/^[1-9]\d{0,18}$/).optional(),
+        },
+        annotations: { readOnlyHint: true },
+    }, ({ salesChannelId, paymentMethodIds, limit, after }) => shopwareCall(shop => shop.pendingOrderRefunds(salesChannelId, paymentMethodIds, limit, after)));
+
     server.registerTool("shopware_order_payment_evidence", {
         description: "Read captured and refunded amounts in minor currency units from the Shopware order, without customer data.",
         inputSchema: { salesChannelId: shopwareId, orderId: shopwareId },
@@ -392,7 +402,9 @@ if (process.env.SHOPWARE_CONNECTOR_URL) {
     }, ({ salesChannelId, orderId }) => shopwareCall(async shop => {
         const order = await shop.orderPaymentMetadata(orderId);
         if (order.salesChannelId !== salesChannelId) throw new Error('queued_order_channel_mismatch');
-        return { orderId, salesChannelId, ...inspectPaymentCaptures(order) };
+        const evidence = inspectPaymentCaptures(order);
+        return { orderId, salesChannelId, ...evidence, captures: evidence.captures.map(capture => ({ ...capture,
+            refunds: capture.refunds.map(refund => ({ ...refund, creditNoteExternalId: 'ww-sw-refund-' + refund.id })) })) };
     }));
 
     server.registerTool("shopware_queue_order", {

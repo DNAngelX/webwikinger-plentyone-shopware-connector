@@ -26,6 +26,7 @@
         "queuedAt": "Queued at",
         "confirmedAt": "Confirmed at",
         "paymentConfirmedAt": "Payment transfer confirmed at",
+        "refundConfirmedAt": "Refund booking confirmed at",
         "pagination": "Transfer pages",
         "previous": "Previous",
         "next": "Next",

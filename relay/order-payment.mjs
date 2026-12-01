@@ -3,21 +3,22 @@
 import { planLateOrderPayment, planOrderCaptures, restRows } from './order-plan.mjs';
 
 const transactionProperty = 1;
+const paymentReferenceProperty = 2;
 const bookedPayment = 2;
 const captured = 3;
 const positiveInt = value => Number.isSafeInteger(value) && value > 0;
-const exactAmount = (value, minor) => (typeof value === 'number'
-    || (typeof value === 'string' && /^\d{1,9}(?:\.\d{1,4})?$/.test(value)))
+export const exactAmount = (value, minor) => (typeof value === 'number'
+    || (typeof value === 'string' && /^-?\d{1,9}(?:\.\d{1,4})?$/.test(value)))
     && Math.abs(Number(value) * 100 - minor) <= 0.0001;
 
 function matchesPayment(row, plan) {
     return positiveInt(row?.id) && row.mopId === plan.methodId && row.currency === plan.currency
-        && row.type === 'credit' && row.transactionType === bookedPayment && row.status === captured
+        && row.type === (plan.type ?? 'credit') && row.transactionType === bookedPayment && row.status === captured
         && (row.deleted === undefined || row.deleted === 0 || row.deleted === false)
-        && exactAmount(row.amount, plan.gross);
+        && (exactAmount(row.amount, plan.gross) || (plan.type === 'debit' && exactAmount(row.amount, -plan.gross)));
 }
 
-function existingPayments(orderId, request) {
+export function existingPayments(orderId, request) {
     return request('payments/orders/' + orderId + '?itemsPerPage=100').then(restRows);
 }
 
@@ -43,32 +44,30 @@ export async function writeOrderPayment(plan, orderId, scope, journal, request, 
             && matchesPayment(linkedBeforeWrite[0], plan)) return identifiedPayment;
         throw new Error('order_existing_payment_conflict');
     }
+    if (plan.requireExisting) throw new Error('order_refund_credit_note_balance_conflict');
 
     const paymentId = await journal.ensure(scope, 'payment', byReference, async () => {
         if ((await linked()).length > 0) throw new Error('order_existing_payment_conflict');
         const response = await request('payments', {
             mopId: plan.methodId, amount: plan.gross / 100, exchangeRatio: 1, currency: plan.currency,
-            type: 'credit', status: captured, transactionType: bookedPayment,
+            type: plan.type ?? 'credit', status: captured, transactionType: bookedPayment,
         });
         return response?.id;
     }, beforeWrite);
     const payment = await request('payments/' + paymentId);
     if (payment.id !== paymentId || !matchesPayment(payment, plan)) throw new Error('order_payment_confirmation_mismatch');
 
-    const confirmedProperty = async () => {
-        const rows = restRows(await request('payments/' + paymentId + '/properties?itemsPerPage=50'));
-        const references = rows.filter(row => row.typeId === transactionProperty);
-        if (references.length === 0) return null;
-        const [reference] = references;
-        if (references.length !== 1 || reference.paymentId !== paymentId || reference.value !== plan.reference
-            || !positiveInt(reference.id)) throw new Error('order_payment_reference_conflict');
-        return reference.id;
+    const ensureProperty = async (typeId, value, step) => {
+        const confirmedProperty = () => readMatchingPaymentProperty(paymentId, typeId, value, request);
+        await journal.ensure(scope, step, confirmedProperty, async () => {
+            const response = await request('payments/properties', { paymentId, typeId, value });
+            return response?.id;
+        }, beforeWrite);
+        if (await confirmedProperty() === null) throw new Error('order_payment_reference_unverified');
     };
-    await journal.ensure(scope, 'payment_reference', confirmedProperty, async () => {
-        const response = await request('payments/properties', { paymentId, typeId: transactionProperty, value: plan.reference });
-        return response?.id;
-    }, beforeWrite);
-    if (await confirmedProperty() === null || await byReference() !== paymentId) throw new Error('order_payment_reference_unverified');
+    await ensureProperty(transactionProperty, plan.reference, 'payment_reference');
+    if (await byReference() !== paymentId) throw new Error('order_payment_reference_unverified');
+    if (plan.sourceReference) await ensureProperty(paymentReferenceProperty, plan.sourceReference, 'payment_source_reference');
 
     const confirmedLink = async () => {
         const rows = await linked();
@@ -81,18 +80,45 @@ export async function writeOrderPayment(plan, orderId, scope, journal, request, 
     await journal.ensure(scope, 'payment_link', confirmedLink, async () => {
         if (await confirmedLink() !== null) return paymentId;
         // The relay verifies every linked capture and the outstanding balance before using the explicit association route.
-        await request('payment/' + paymentId + '/order/' + orderId + (otherPayments ? '' : '/validation'), {});
+        await request('payment/' + paymentId + '/order/' + orderId + (otherPayments || plan.type === 'debit' ? '' : '/validation'), {});
         return paymentId;
     }, beforeWrite);
     if (await confirmedLink() !== paymentId) throw new Error('order_payment_link_unverified');
     return paymentId;
 }
 
+async function readMatchingPaymentProperty(paymentId, typeId, value, request) {
+    const rows = restRows(await request('payments/' + paymentId + '/properties?itemsPerPage=50'));
+    const references = rows.filter(row => row.typeId === typeId);
+    if (references.length === 0) return null;
+    const [reference] = references;
+    if (references.length !== 1 || reference.paymentId !== paymentId || reference.value !== value
+        || !positiveInt(reference.id)) throw new Error('order_payment_reference_conflict');
+    return reference.id;
+}
+
+export async function verifyRefundSourceReference(paymentId, plan, request) {
+    if (await readMatchingPaymentProperty(paymentId, paymentReferenceProperty, plan.sourceReference, request) === null) {
+        throw new Error('order_payment_reference_unverified');
+    }
+}
+
+export async function inspectRefundCreditNotePayments(orderId, plan, amount, request) {
+    const linked = await existingPayments(orderId, request);
+    if (!linked.length && exactAmount(amount.paidAmount, 0)) return;
+    if (linked.length !== 1 || !matchesPayment(linked[0], plan)) throw new Error('order_refund_credit_note_balance_conflict');
+    const paymentId = linked[0].id;
+    if (await readMatchingPaymentProperty(paymentId, transactionProperty, plan.reference, request) === null) {
+        throw new Error('order_refund_credit_note_balance_conflict');
+    }
+    await verifyRefundSourceReference(paymentId, plan, request);
+}
+
 export function verifyOrderPaidAmount(amount, plan) {
     if (!exactAmount(amount?.paidAmount, plan.gross)) throw new Error('order_paid_amount_unverified');
 }
 
-async function readLatePaymentOrder(plan, entry, assignment, configuration, request) {
+export async function readLatePaymentOrder(plan, entry, assignment, configuration, request) {
     const orderId = Number(entry.plentyOrderId);
     if (!positiveInt(orderId) || String(orderId) !== entry.plentyOrderId) throw new Error('order_payment_target_unverified');
     const query = new URLSearchParams();
@@ -130,7 +156,7 @@ export async function syncLateOrderPayment(entry, assignment, configuration, { i
     return orderId;
 }
 
-async function linkedCaptureEvidence(plan, orderId, amount, request) {
+export async function linkedCaptureEvidence(plan, orderId, amount, request) {
     const entries = await existingPayments(orderId, request);
     if (entries.length > plan.payments.length || new Set(entries.map(row => row.id)).size !== entries.length) {
         throw new Error('order_existing_payment_conflict');

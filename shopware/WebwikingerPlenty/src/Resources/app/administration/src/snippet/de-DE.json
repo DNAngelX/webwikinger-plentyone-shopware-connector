@@ -26,6 +26,7 @@
         "queuedAt": "Vorgemerkt am",
         "confirmedAt": "Bestätigt am",
         "paymentConfirmedAt": "Zahlungsübertragung bestätigt am",
+        "refundConfirmedAt": "Erstattungsbuchung bestätigt am",
         "pagination": "Übertragungsseiten",
         "previous": "Zurück",
         "next": "Weiter",

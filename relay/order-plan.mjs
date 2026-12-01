@@ -9,6 +9,7 @@ export const cents = value => Math.sign(value) * Math.round(Math.abs(value) * 10
 const couponTypes = new Set(['promotion', 'easy-coupon']);
 const paymentStates = new Set(['open', 'paid']);
 const capturedStates = new Set(['paid_partially', 'paid']);
+const refundedStates = new Set(['refunded_partially', 'refunded']);
 
 function mapTarget(rows, target) {
     const matches = rows.filter(row => row.shopwareId === target);
@@ -210,25 +211,32 @@ export function planOrderCaptures(order, expected, assignment, configuration) {
     }
     const ledger = inspectPaymentCaptures(order);
     const transaction = order.transactions[0];
-    if (ledger.transactionId !== expected.transactionId || !capturedStates.has(ledger.state)
-        || !['open', 'in_progress', 'completed'].includes(order.stateMachineState?.technicalName)) throw new Error('order_payment_source_changed');
+    const refunded = ledger.captures.flatMap(capture => capture.refunds).reduce((sum, refund) => sum + refund.amount, 0);
+    const orderState = order.stateMachineState?.technicalName;
+    if (ledger.transactionId !== expected.transactionId || (!capturedStates.has(ledger.state) && !refundedStates.has(ledger.state))
+        || (!['open', 'in_progress', 'completed'].includes(orderState) && !(orderState === 'cancelled' && refunded))) {
+        throw new Error('order_payment_source_changed');
+    }
     if (!configuration.orderImport || ledger.currency !== configuration.orderImport.currency || order.currencyFactor !== 1
         || order.currency?.totalRounding?.decimals !== 2) throw new Error('order_currency_or_tax_mode_unsupported');
     const paymentId = mapTarget(configuration.mappings.payment, transaction.paymentMethodId);
     if (!paymentId) throw new Error('payment_mapping_missing_or_ambiguous');
-    if (!configuration.mappings.payment.some(row => row.importCaptures === true && row.plentyId === paymentId
-        && row.shopwareId === transaction.paymentMethodId)) throw new Error('order_capture_mapping_disabled');
-    if (ledger.captures.some(capture => capture.refunds.length)) throw new Error('order_captured_payment_has_refunds');
+    const mapping = configuration.mappings.payment.find(row => row.plentyId === paymentId && row.shopwareId === transaction.paymentMethodId);
+    if (mapping?.importCaptures !== true) throw new Error('order_capture_mapping_disabled');
+    if ((refunded || refundedStates.has(ledger.state)) && mapping.importRefunds !== true) throw new Error('order_captured_payment_has_refunds');
     const paid = ledger.captures.reduce((sum, capture) => sum + capture.amount, 0);
     if (!paid || paid > ledger.total || exactMinor(transaction.amount?.totalPrice) !== ledger.total
-        || (ledger.state === 'paid' && paid !== ledger.total) || (ledger.state === 'paid_partially' && paid === ledger.total)) {
+        || (ledger.state === 'paid' && paid !== ledger.total) || (ledger.state === 'paid_partially' && paid === ledger.total)
+        || (ledger.state === 'refunded' && refunded !== paid) || (ledger.state === 'refunded_partially' && (!refunded || refunded >= paid))) {
         throw new Error('order_capture_amount_mismatch');
     }
     const scope = [configuration.plentyClientId, assignment.shopwareSalesChannelId, order.id, ledger.transactionId].join(':');
     const reference = value => createHash('sha256').update(value).digest('hex').slice(0, 40);
     const common = { methodId: Number(paymentId), currency: ledger.currency };
     return { ...common, gross: ledger.total, paid, originalReference: 'ww-sw-pay-' + reference(scope),
-        payments: ledger.captures.map(({ id, amount }) => ({ ...common, id, gross: amount, reference: 'ww-sw-cap-' + reference(scope + ':' + id) })) };
+        payments: ledger.captures.map(({ id, amount }) => ({ ...common, id, gross: amount, reference: 'ww-sw-cap-' + reference(scope + ':' + id) })),
+        ...(refunded ? { refunds: ledger.captures.flatMap(capture => capture.refunds.map(refund => ({ ...common, id: refund.id,
+            captureId: capture.id, gross: refund.amount, type: 'debit', reference: 'ww-sw-refund-' + refund.id }))) } : {}) };
 }
 
 export function planLateOrderPayment(order, expected, assignment, configuration) {

@@ -36,24 +36,31 @@ final class OrderOutboxController
         defaults: ['_acl' => ['order:read']], methods: ['GET'])]
     public function health(): JsonResponse
     {
-        return new JsonResponse(['protocol' => 1, 'orderOutbox' => true, 'orderPayments' => true, 'orderCaptures' => true]);
+        return new JsonResponse(['protocol' => 1, 'orderOutbox' => true, 'orderPayments' => true, 'orderCaptures' => true, 'orderRefunds' => true]);
     }
 
     #[Route(path: '/channels/{salesChannelId}/pending-payments', name: 'api.action.webwikinger_plenty.pending_payments',
         defaults: ['_acl' => ['order:read']], requirements: ['salesChannelId' => self::ID_PATTERN], methods: ['GET'])]
     public function pendingPayments(string $salesChannelId, Request $request): JsonResponse
     {
-        return $this->paymentQueue($salesChannelId, $request, false);
+        return $this->paymentQueue($salesChannelId, $request, 'payments');
     }
 
     #[Route(path: '/channels/{salesChannelId}/pending-captures', name: 'api.action.webwikinger_plenty.pending_captures',
         defaults: ['_acl' => ['order:read']], requirements: ['salesChannelId' => self::ID_PATTERN], methods: ['GET'])]
     public function pendingCaptures(string $salesChannelId, Request $request): JsonResponse
     {
-        return $this->paymentQueue($salesChannelId, $request, true);
+        return $this->paymentQueue($salesChannelId, $request, 'captures');
     }
 
-    private function paymentQueue(string $salesChannelId, Request $request, bool $captures): JsonResponse
+    #[Route(path: '/channels/{salesChannelId}/pending-refunds', name: 'api.action.webwikinger_plenty.pending_refunds',
+        defaults: ['_acl' => ['order:read']], requirements: ['salesChannelId' => self::ID_PATTERN], methods: ['GET'])]
+    public function pendingRefunds(string $salesChannelId, Request $request): JsonResponse
+    {
+        return $this->paymentQueue($salesChannelId, $request, 'refunds');
+    }
+
+    private function paymentQueue(string $salesChannelId, Request $request, string $kind): JsonResponse
     {
         $limit = filter_var($request->query->get('limit', '50'), FILTER_VALIDATE_INT, [
             'options' => ['min_range' => 1, 'max_range' => 100],
@@ -69,8 +76,11 @@ final class OrderOutboxController
         $entries = ['entries' => [], 'nextCursor' => null];
         if ($enabled) {
             $methods = array_unique($methods);
-            $entries = $captures ? $this->outbox->pendingCaptures($salesChannelId, $methods, $limit, $after)
-                : $this->outbox->pendingPayments($salesChannelId, $methods, $limit, $after);
+            $entries = match ($kind) {
+                'payments' => $this->outbox->pendingPayments($salesChannelId, $methods, $limit, $after),
+                'captures' => $this->outbox->pendingCaptures($salesChannelId, $methods, $limit, $after),
+                'refunds' => $this->outbox->pendingRefunds($salesChannelId, $methods, $limit, $after),
+            };
         }
 
         return new JsonResponse(['salesChannelId' => $salesChannelId, 'enabled' => $enabled] + $entries);
@@ -213,5 +223,25 @@ final class OrderOutboxController
             : $this->outbox->confirmPayment($orderId, $recordId, $plentyOrderId);
 
         return $receipt === null ? new JsonResponse(['error' => 'payment_confirmation_conflict'], 409) : new JsonResponse($receipt);
+    }
+
+    #[Route(path: '/orders/{orderId}/refunds/{refundId}/confirm', name: 'api.action.webwikinger_plenty.confirm_refund',
+        defaults: ['_acl' => ['order:update']], requirements: ['orderId' => self::ID_PATTERN, 'refundId' => self::ID_PATTERN], methods: ['PUT'])]
+    public function confirmRefund(string $orderId, string $refundId, Request $request): JsonResponse
+    {
+        $body = json_decode($request->getContent(), true);
+        $plentyOrderId = $body['plentyOrderId'] ?? null;
+        $plentyCreditNoteId = $body['plentyCreditNoteId'] ?? null;
+        foreach ([$plentyOrderId, $plentyCreditNoteId] as $id) {
+            if (!is_string($id) || !preg_match('/\A[1-9][0-9]{0,30}\z/', $id)) {
+                return new JsonResponse(['error' => 'invalid_refund_target_id'], 400);
+            }
+        }
+        if ($plentyOrderId === $plentyCreditNoteId) {
+            return new JsonResponse(['error' => 'invalid_refund_target_id'], 400);
+        }
+        $receipt = $this->outbox->confirmRefund($orderId, $refundId, $plentyOrderId, $plentyCreditNoteId);
+
+        return $receipt === null ? new JsonResponse(['error' => 'refund_confirmation_conflict'], 409) : new JsonResponse($receipt);
     }
 }

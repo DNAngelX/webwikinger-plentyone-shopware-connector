@@ -98,6 +98,12 @@ const orderFailureLabels = {
     order_capture_history_incomplete: 'Shopware liefert keine vollständigen Einzugs- und Erstattungsdaten.',
     order_capture_amount_mismatch: 'Die Summe der bestätigten Einzüge passt nicht zum Shopware-Zahlungsstatus oder Auftragsbetrag.',
     order_captured_payment_has_refunds: 'Zu diesem Einzug liegen bereits bestätigte Erstattungen vor. Prüfe Gutschrift und Zahlung gemeinsam.',
+    order_refund_credit_note_missing: 'Zu dieser Erstattung fehlt eine PlentyONE-Gutschrift mit der passenden externen Auftrags-ID.',
+    order_refund_credit_note_unverified: 'Die Gutschrift passt bei Zuordnung, Mandant, Währung oder Betrag nicht zur Shopware-Erstattung.',
+    order_refund_capture_unverified: 'Der ursprüngliche Zahlungseinzug konnte im PlentyONE-Auftrag nicht eindeutig bestätigt werden.',
+    order_refund_credit_note_balance_conflict: 'Die Gutschrift weist bereits einen abweichenden Zahlungsbetrag auf.',
+    order_refund_payment_unverified: 'Die Erstattung ist in der PlentyONE-Gutschrift noch nicht mit dem erwarteten Betrag sichtbar.',
+    order_refund_source_changed: 'Die bestätigte Erstattung oder ihr Zahlungseinzug hat sich während des Abgleichs geändert.',
     order_payment_transactions_unsupported: 'Für den Zahlungsimport muss genau eine Shopware-Transaktion vorliegen.',
     order_payment_amount_mismatch: 'Die Shopware-Zahlung deckt den Auftragsbetrag nicht genau ab.',
     order_payment_reference_conflict: 'Die Zahlungsreferenz ist in PlentyONE mehrdeutig oder passt zu einer anderen Zahlung.',
@@ -354,7 +360,22 @@ function showMappings() {
                 captureSwitch.checked = entry.importCaptures === true;
                 captureSwitch.disabled = !paymentSwitch.checked;
                 captureSwitch.setAttribute('aria-label', 'Einzelne Einzüge und Teilzahlungen übernehmen · Zuordnung ' + (index + 1));
-                captureSwitch.addEventListener('change', () => { entry.importCaptures = captureSwitch.checked; });
+                const refundOption = document.createElement('label');
+                const refundSwitch = document.createElement('input');
+                refundSwitch.type = 'checkbox';
+                refundSwitch.checked = entry.importRefunds === true;
+                refundSwitch.disabled = !captureSwitch.checked;
+                refundSwitch.setAttribute('aria-label', 'Erstattungen zu vorhandenen Gutschriften buchen · Zuordnung ' + (index + 1));
+                refundSwitch.addEventListener('change', () => { entry.importRefunds = refundSwitch.checked; });
+                const updateRefundOption = () => {
+                    entry.importCaptures = captureSwitch.checked;
+                    refundSwitch.disabled = !captureSwitch.checked;
+                    if (!captureSwitch.checked) {
+                        entry.importRefunds = false;
+                        refundSwitch.checked = false;
+                    }
+                };
+                captureSwitch.addEventListener('change', updateRefundOption);
                 paymentSwitch.addEventListener('change', () => {
                     entry.importPaid = paymentSwitch.checked;
                     captureSwitch.disabled = !paymentSwitch.checked;
@@ -362,10 +383,12 @@ function showMappings() {
                         entry.importCaptures = false;
                         captureSwitch.checked = false;
                     }
+                    updateRefundOption();
                 });
                 paymentOption.append(paymentSwitch, ' Bezahlte Transaktionen übernehmen');
                 captureOption.append(captureSwitch, ' Einzelne Einzüge und Teilzahlungen übernehmen');
-                cell.append(paymentOption, captureOption);
+                refundOption.append(refundSwitch, ' Erstattungen zu vorhandenen Gutschriften buchen');
+                cell.append(paymentOption, captureOption, refundOption);
             }
         }
     }
@@ -680,10 +703,11 @@ function configuration() {
     const hasOrderSettings = Object.values(orderFields).some(Boolean);
     const normalized = {};
     for (const [kind, entries] of Object.entries(mappings)) {
-        const values = entries.map(({ plentyId, shopwareId, excluded, importPaid, importCaptures }) => ({
+        const values = entries.map(({ plentyId, shopwareId, excluded, importPaid, importCaptures, importRefunds }) => ({
             plentyId: plentyId.trim(), shopwareId: excluded ? null : shopwareId.trim(),
             ...(kind === 'payment' && importPaid ? { importPaid: true } : {}),
             ...(kind === 'payment' && importPaid && importCaptures ? { importCaptures: true } : {}),
+            ...(kind === 'payment' && importPaid && importCaptures && importRefunds ? { importRefunds: true } : {}),
         }));
         const incomplete = values.findIndex(({ plentyId, shopwareId, importPaid }) => !plentyId || shopwareId === ''
             || (importPaid && (!/^[1-9][0-9]*$/.test(plentyId) || Number(plentyId) > 2147483647 || !/^[a-f0-9]{32}$/.test(shopwareId)))
@@ -1029,8 +1053,12 @@ async function loadRunHistory(runId = null) {
                     const item = document.createElement('li');
                     const reference = document.createElement('code');
                     reference.textContent = orderId + ' · ' + code;
-                    item.textContent = Object.hasOwn(orderFailureLabels, code)
-                        ? orderFailureLabels[code] : 'Die Bestellung konnte nicht übertragen werden.';
+                    const [reason, refundId] = code.split(':');
+                    item.textContent = Object.hasOwn(orderFailureLabels, reason)
+                        ? orderFailureLabels[reason] : 'Die Bestellung konnte nicht übertragen werden.';
+                    if (reason === 'order_refund_credit_note_missing' && /^[a-f0-9]{32}$/.test(refundId ?? '')) {
+                        item.textContent += ' Externe Auftrags-ID ww-sw-refund-' + refundId;
+                    }
                     item.append(document.createElement('br'), reference);
                     failures.append(item);
                 }

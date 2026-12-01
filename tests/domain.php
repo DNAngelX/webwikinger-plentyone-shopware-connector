@@ -132,6 +132,13 @@ same($paidConfiguration, SetupConfiguration::normalize($paidConfiguration), 'The
 $paymentDraft['mappings']['payment'][0]['importCaptures'] = true;
 same(true, SetupConfiguration::normalize($paymentDraft)['mappings']['payment'][0]['importCaptures'],
     'An opted-in payment mapping can transfer individual captures');
+$paymentDraft['mappings']['payment'][0]['importRefunds'] = true;
+same(true, SetupConfiguration::normalize($paymentDraft)['mappings']['payment'][0]['importRefunds'],
+    'A capture-enabled mapping can book refunds');
+$paymentDraft['mappings']['payment'][0]['importCaptures'] = false;
+rejected(fn () => SetupConfiguration::normalize($paymentDraft), 'payment_import_mapping_invalid');
+unset($paymentDraft['mappings']['payment'][0]['importRefunds']);
+$paymentDraft['mappings']['payment'][0]['importCaptures'] = true;
 $paymentDraft['mappings']['payment'][0]['importPaid'] = false;
 rejected(fn () => SetupConfiguration::normalize($paymentDraft), 'payment_import_mapping_invalid');
 unset($paymentDraft['mappings']['payment'][0]['importCaptures']);
