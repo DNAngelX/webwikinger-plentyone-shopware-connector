@@ -24,6 +24,40 @@ function required(key) {
     return value;
 }
 
+function buildDiagnostics(page) {
+    let latest = null;
+    let previousStart;
+    page.on('request', request => {
+        if (request.method() === 'POST' && new URL(request.url()).pathname === '/rest/plugin_sets/' + setId + '/plugins/build') {
+            previousStart = latest?.startTime ?? null;
+        }
+    });
+    page.on('response', async response => {
+        if (new URL(response.url()).pathname !== '/plugin-build/status' || !response.ok()) return;
+        const status = await response.json().catch(() => null);
+        if (typeof status?.startTime === 'string' && (latest === null || status.startTime >= latest.startTime)) latest = status;
+    });
+    return () => {
+        if (previousStart === undefined || !latest || latest.startTime === previousStart) return;
+        const stages = Object.entries(latest?.stepsStatus ?? {}).filter(([name, value]) =>
+            value === 'failed' && /^[a-zA-Z0-9]+$/.test(name)).map(([name]) => name);
+        if (stages.length) console.error('Failed test build stages:', stages.join(', '));
+        try {
+            const report = JSON.parse(latest?.buildErrors?.allowedCalls ?? '[]');
+            const errors = Array.isArray(report) ? report.filter(row => row?.plugin === manifest.name)
+                .flatMap(row => Array.isArray(row.code_errors) ? row.code_errors : []) : [];
+            for (const { file, line, msg } of errors.slice(0, 10)) {
+                if (/^[A-Za-z0-9_.-]+\.php$/.test(file ?? '') && Number.isInteger(line) && /^[A-Za-z0-9 _.-]{1,140}$/.test(msg ?? '')
+                    && !/password|secret|token|credential/i.test(msg)) {
+                    console.error(file + ':' + line, msg);
+                }
+            }
+        } catch {
+            // Some build failures report only a stage name.
+        }
+    };
+}
+
 async function api(page, path, method = 'GET', body) {
     return page.evaluate(async ({ path, method, body }) => {
         const headers = { Accept: 'application/json' };
@@ -204,8 +238,10 @@ async function build(page, source) {
 const browser = await chromium.launch({
     ...(process.env.PLENTY_CHROME_PATH ? { executablePath: process.env.PLENTY_CHROME_PATH } : {}),
 });
+let reportBuildDiagnostics;
 try {
     const page = await browser.newPage({ locale: 'de-DE', viewport: { width: 1536, height: 960 } });
+    reportBuildDiagnostics = buildDiagnostics(page);
     await login(page);
     await page.goto(origin + gitPath, { waitUntil: 'domcontentloaded' });
     await page.getByText('Webhook-Token', { exact: true }).first().waitFor();
@@ -214,6 +250,7 @@ try {
     await preparePlugin(page, source);
     await build(page, source);
 } catch (error) {
+    reportBuildDiagnostics?.();
     const message = error.constructor === Error && /^[ A-Za-z0-9.-]{1,160}$/.test(error.message)
         ? error.message : error.name;
     process.stderr.write('Test deployment stopped: ' + message + '\n');
