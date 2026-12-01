@@ -1,0 +1,243 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+import { createHash } from 'node:crypto';
+import { ShopwareAdmin, shopwareOrigin, shopwareAccessToken } from './shopware.mjs';
+
+const wizardPath = 'wizards/psc-configuration-assistant/data';
+const connector = 'webwikinger-shopware/v1/';
+const uuid = /^[a-f0-9]{32}$/;
+const hash = /^[a-f0-9]{64}$/;
+const integer = value => /^[0-9]+$/.test(String(value ?? '')) && Number.isSafeInteger(Number(value));
+const positiveInt = value => integer(value) && Number(value) > 0;
+const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const mappings = {
+    payment: ['match_pm', 'paymentMethodId', 'swPaymentMethodId'],
+    shipping: ['match_sm', 'shippingMethodId', 'swShippingMethodId'],
+    tax: ['match_tax', 'taxId', 'swTaxId'],
+    mediaFolder: ['match_media', null, 'swMediaId'],
+    customerGroup: ['match_class', 'classId', 'swClassId'],
+};
+const controls = { products: 'catalog_controls', images: 'images_controls', stocks: 'stock_controls', prices: 'price_controls' };
+const bidirectional = new Set(['payment', 'shipping', 'channel']);
+
+export function legacySettingsApi(origin, token) {
+    const url = new URL(origin);
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash
+        || url.pathname !== '/' || typeof token !== 'string' || token === '') {
+        throw new Error('invalid_plenty_configuration');
+    }
+    return async (path, body) => {
+        const headers = { Accept: 'application/json', Authorization: 'Bearer ' + token };
+        const options = { headers, redirect: 'error', signal: AbortSignal.timeout(20000) };
+        if (body !== undefined) {
+            headers['Content-Type'] = 'application/json';
+            options.method = 'POST';
+            options.body = JSON.stringify(body);
+        }
+        const reply = await fetch(new URL('/rest/' + path, url), options);
+        if (!reply.ok) throw new Error('plenty_http_' + reply.status);
+        return reply.json();
+    };
+}
+
+function entries(data) {
+    if (data?.wizardKey !== 'psc-configuration-assistant' || !data.data || typeof data.data !== 'object') {
+        throw new Error('legacy_settings_unavailable');
+    }
+    return Object.values(data.data).filter(row => row && positiveInt(row.configuration_id));
+}
+
+export async function listLegacySettings(read) {
+    const records = entries(await read(wizardPath));
+    const counts = new Map();
+    for (const row of records) {
+        const id = Number(row.configuration_id);
+        counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+    return [...counts].sort(([left], [right]) => left - right)
+        .map(([legacyConnectionId, count]) => ({ legacyConnectionId, status: count === 1 ? 'available' : 'ambiguous' }));
+}
+
+function flag(value) {
+    if ([true, 1, '1', 'true'].includes(value)) return true;
+    if ([false, 0, '0', 'false'].includes(value)) return false;
+    return null;
+}
+
+function originId(value) {
+    const text = String(value ?? '');
+    const id = Number(text);
+    return /^\d{1,12}(?:\.\d{1,6})?$/.test(text) && Number.isFinite(id) && id > 0 ? String(id) : null;
+}
+
+function legacyRows(source) {
+    const rows = new Map();
+    const add = row => rows.set(fingerprint(row), row);
+    for (const [kind, [field, plentyKey, targetKey]] of Object.entries(mappings)) {
+        for (const row of Array.isArray(source[field]) ? source[field] : []) {
+            if (kind === 'mediaFolder' && row?.mediaType !== 'product') continue;
+            const value = row?.[plentyKey];
+            const plentyId = kind === 'mediaFolder' ? 'default' : (integer(value) ? String(Number(value)) : null);
+            const shopwareId = uuid.test(row?.[targetKey] ?? '') ? row[targetKey] : null;
+            let reason = null;
+            if (plentyId === null || shopwareId === null || (['payment', 'shipping'].includes(kind) && !positiveInt(plentyId))
+                || (kind === 'tax' && Number(plentyId) > 5)) {
+                reason = 'invalid_legacy_mapping';
+            } else if (kind === 'payment' && flag(row.paymentAllow) !== true) {
+                reason = 'legacy_payment_not_enabled';
+            } else if (kind === 'payment' && (!Array.isArray(row.payment_filter) || !row.payment_filter.includes('open'))) {
+                reason = 'legacy_payment_state_requires_review';
+            }
+            add({ kind, plentyId, shopwareId, ...(reason ? { reason } : {}) });
+        }
+    }
+    for (const row of Array.isArray(source.channels) ? source.channels : []) {
+        const plentyId = originId(row?.referrerValue);
+        const shopwareId = uuid.test(row?.channelValue ?? '') ? row.channelValue : null;
+        const plentyClientId = positiveInt(row?.webstoreValue) ? Number(row.webstoreValue) : null;
+        const reason = !shopwareId || !plentyClientId ? 'invalid_legacy_mapping' : !plentyId ? 'legacy_referrer_requires_review' : null;
+        add({ kind: 'channel', plentyId, shopwareId, plentyClientId, ...(reason ? { reason } : {}) });
+    }
+    for (const [kind, key] of Object.entries(controls)) {
+        const enabled = flag(source[key]?.toggle);
+        if (enabled !== null) add({ kind: 'job', job: kind, enabled });
+    }
+    const crossSelling = flag(source.item_cross_selling);
+    if (crossSelling !== null) add({ kind: 'option', option: 'exportCrossSelling', enabled: crossSelling });
+    return [...rows].sort(([left], [right]) => left.localeCompare(right));
+}
+
+async function referenceIds(read, kind) {
+    const ids = new Set();
+    for (let page = 1; page <= 100; page++) {
+        const result = await read(connector + 'reference/' + kind + '?page=' + page);
+        if (result?.kind !== kind || result.page !== page || !Array.isArray(result.entries)
+            || typeof result.hasNextPage !== 'boolean') throw new Error('legacy_plenty_reference_unavailable');
+        for (const { id } of result.entries) {
+            const canonical = kind === 'referrer' ? originId(id) : integer(id) ? String(Number(id)) : null;
+            if (canonical !== null) ids.add(canonical);
+        }
+        if (!result.hasNextPage) return ids;
+    }
+    throw new Error('legacy_plenty_reference_incomplete');
+}
+
+function mergeStatus(current, row) {
+    const { kind, plentyId, shopwareId } = row;
+    if (kind === 'job') return current.jobs[row.job] === row.enabled ? 'already_assigned' : 'matched';
+    if (kind === 'option') return (current[row.option] ?? false) === row.enabled ? 'already_assigned' : 'matched';
+    const existing = kind === 'channel'
+        ? current.channelAssignments.map(x => ({ plentyId: String(x.plentyReferrerId), shopwareId: x.shopwareSalesChannelId }))
+        : current.mappings[kind] ?? [];
+    if (existing.some(x => x.plentyId === plentyId && x.shopwareId === shopwareId)) return 'already_assigned';
+    if (existing.some(x => x.plentyId === plentyId || (bidirectional.has(kind) && x.shopwareId === shopwareId))) {
+        return 'existing_mapping_conflict';
+    }
+    return 'matched';
+}
+
+export async function inspectLegacySettings(draft, legacyConnectionId, targetOrigin, read, shopware) {
+    const sourceId = Number(legacyConnectionId);
+    if (!positiveInt(sourceId) || !hash.test(draft?.revision ?? '') || !draft.configuration) throw new Error('invalid_legacy_settings_selection');
+    const sources = entries(await read(wizardPath)).filter(row => Number(row.configuration_id) === sourceId);
+    if (sources.length !== 1) throw new Error(sources.length ? 'legacy_settings_source_ambiguous' : 'legacy_settings_source_missing');
+    const [source] = sources;
+    const current = draft.configuration;
+    const rows = legacyRows(source);
+    const scoped = rows.filter(([, row]) => !row.reason && row.shopwareId
+        && (row.kind !== 'channel' || row.plentyClientId === current.plentyClientId));
+    const targetTypes = new Map();
+    const plentyTypes = new Set();
+    for (const [, { kind, shopwareId }] of scoped) {
+        const target = kind === 'channel' ? 'salesChannel' : kind;
+        if (!targetTypes.has(target)) targetTypes.set(target, new Set());
+        targetTypes.get(target).add(shopwareId);
+        if (!['mediaFolder', 'tax'].includes(kind)) plentyTypes.add(kind === 'channel' ? 'referrer' : kind);
+    }
+    const [installationId, missingEntries, plentyEntries] = await Promise.all([
+        shopware.installationId(),
+        Promise.all([...targetTypes].map(async ([kind, ids]) => [kind, new Set(await shopware.missingReferences(kind, [...ids]))])),
+        Promise.all([...plentyTypes].map(async kind => [kind, await referenceIds(read, kind)])),
+    ]);
+    const missing = new Map(missingEntries);
+    const plentyIds = new Map(plentyEntries);
+    const proposed = scoped.map(([, row]) => row);
+    const records = rows.map(([id, row]) => {
+        const { kind, reason, ...data } = row;
+        let status = reason;
+        if (!status && row.shopwareId) {
+            const target = kind === 'channel' ? 'salesChannel' : kind;
+            const sourceKind = kind === 'channel' ? 'referrer' : kind;
+            const ambiguous = proposed.some(other => other !== row && other.kind === kind
+                && (other.plentyId === row.plentyId || (bidirectional.has(kind) && other.shopwareId === row.shopwareId)));
+            if (kind === 'channel' && row.plentyClientId !== current.plentyClientId) status = 'legacy_plenty_client_mismatch';
+            else if (ambiguous) status = 'legacy_mapping_ambiguous';
+            else if (plentyIds.has(sourceKind) && !plentyIds.get(sourceKind).has(row.plentyId)) status = 'plenty_reference_missing';
+            else if (missing.get(target)?.has(row.shopwareId)) status = 'shopware_reference_missing';
+        }
+        return { id, kind, ...data, status: status ?? mergeStatus(current, row) };
+    });
+    records.sort((a, b) => a.kind.localeCompare(b.kind) || String(a.plentyId ?? a.job ?? a.option ?? '').localeCompare(
+        String(b.plentyId ?? b.job ?? b.option ?? '')) || a.id.localeCompare(b.id));
+    const manualReview = ['catalogue', 'order_import_rules', 'job_schedules'];
+    if (Array.isArray(source.match_rules) && source.match_rules.length) manualReview.push('advanced_prices');
+    if (Array.isArray(source.match_media) && source.match_media.some(row => row?.mediaType !== 'product')) {
+        manualReview.push('non_product_media');
+    }
+    const report = { legacyConnectionId: sourceId, connectionKey: current.connectionKey, baseRevision: draft.revision,
+        installationId, records, manualReview };
+    return { ...report, reviewId: fingerprint([targetOrigin, report]) };
+}
+
+export function withReviewedLegacySettings(draft, report, review) {
+    if (report.reviewId !== review?.reviewId || report.baseRevision !== draft.revision) {
+        throw new Error('legacy_settings_review_stale');
+    }
+    const { ids } = review;
+    if (!Array.isArray(ids) || ids.length === 0 || ids.length > 250 || ids.some(id => !hash.test(id ?? ''))
+        || new Set(ids).size !== ids.length) {
+        throw new Error('invalid_legacy_settings_review_selection');
+    }
+    const allowed = new Map(report.records.filter(row => row.status === 'matched').map(row => [row.id, row]));
+    if (ids.some(id => !allowed.has(id))) throw new Error('legacy_settings_selection_unverified');
+    const config = structuredClone(draft.configuration);
+    for (const id of [...ids].sort()) {
+        const row = allowed.get(id);
+        if (row.kind === 'job') config.jobs[row.job] = row.enabled;
+        else if (row.kind === 'option') config[row.option] = row.enabled;
+        else if (row.kind === 'channel') config.channelAssignments.push({
+            shopwareSalesChannelId: row.shopwareId, plentyReferrerId: Number(row.plentyId),
+        });
+        else (config.mappings[row.kind] ??= []).push({ plentyId: row.plentyId, shopwareId: row.shopwareId });
+    }
+    return config;
+}
+
+export async function reviewLegacySettings(revision, legacyConnectionId, read, environment, review) {
+    if (!hash.test(revision ?? '') || !positiveInt(legacyConnectionId)) throw new Error('invalid_legacy_settings_selection');
+    const drafts = connector + 'setup/drafts';
+    const draft = await read(drafts + '/' + revision);
+    const config = draft.configuration;
+    if (draft.revision !== revision || !config) throw new Error('unexpected_connector_revision');
+    const options = { allowPrivateHttp: config.transport === 'lanRelay' };
+    const origin = shopwareOrigin(environment.SHOPWARE_CONNECTOR_URL, options);
+    if (config.shopwareUrl === null
+        ? environment.SHOPWARE_CONNECTOR_CONNECTION_KEY !== config.connectionKey
+        : origin !== config.shopwareUrl) throw new Error('unexpected_shopware_target');
+    const shopware = new ShopwareAdmin(origin, await shopwareAccessToken(origin, environment, options), options);
+    const state = await read(connector + 'connections/' + encodeURIComponent(config.connectionKey) + '/state');
+    const report = await inspectLegacySettings(draft, legacyConnectionId, origin, read, shopware);
+    if (state.targetIdentity && report.installationId !== state.targetIdentity) throw new Error('unexpected_shopware_installation');
+    if (!review) return report;
+    const candidate = withReviewedLegacySettings(draft, report, review);
+    const expected = await read(connector + 'setup/preview', candidate);
+    if (!hash.test(expected.revision ?? '') || expected.state !== 'draft'
+        || expected.configuration?.connectionKey !== config.connectionKey) throw new Error('legacy_settings_draft_not_confirmed');
+    const saved = await read(drafts, expected.configuration);
+    if (saved.revision !== expected.revision || saved.state !== 'draft'
+        || JSON.stringify(saved.configuration) !== JSON.stringify(expected.configuration)) {
+        throw new Error('legacy_settings_draft_not_confirmed');
+    }
+    return { connectionKey: config.connectionKey, legacyConnectionId: Number(legacyConnectionId), baseRevision: revision,
+        draftRevision: saved.revision, reviewId: review.reviewId, warnings: saved.warnings, released: false };
+}

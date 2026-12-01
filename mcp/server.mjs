@@ -5,6 +5,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { referenceKinds, ShopwareAdmin, shopwareAccessToken, shopwareOrigin } from "../relay/shopware.mjs";
 import { verifyDomain } from "../relay/domain-probe.mjs";
+import { legacySettingsApi, listLegacySettings, reviewLegacySettings } from "../relay/legacy-settings.mjs";
 
 const endpoint = new URL(process.env.PLENTY_CONNECTOR_URL ?? "");
 const token = process.env.PLENTY_CONNECTOR_TOKEN;
@@ -347,6 +348,37 @@ if (process.env.SHOPWARE_CONNECTOR_URL) {
         inputSchema: { salesChannelId: shopwareId, orderId: shopwareId },
         annotations: { destructiveHint: false, idempotentHint: true },
     }, ({ orderId, salesChannelId }) => shopwareCall(shop => shop.queueOrder(orderId, salesChannelId)));
+}
+
+const readLegacy = legacySettingsApi(endpoint, token);
+const legacyTool = async operation => {
+    try {
+        const result = await operation();
+        return { structuredContent: result, content: [{ type: "text", text: JSON.stringify(result) }] };
+    } catch (error) {
+        const safe = error instanceof Error && /^[a-zA-Z0-9_:.]{1,140}$/.test(error.message);
+        return { isError: true, content: [{ type: "text", text: safe ? error.message : "legacy_settings_review_failed" }] };
+    }
+};
+server.registerTool("legacy_settings_sources", {
+    description: "List configuration IDs with saved legacy Shopware assistant settings in this PlentyONE system.",
+    annotations: { readOnlyHint: true },
+}, () => legacyTool(async () => ({ sources: await listLegacySettings(readLegacy) })));
+
+if (process.env.SHOPWARE_CONNECTOR_URL) {
+    const selection = { revision: issueId, legacyConnectionId: z.number().int().positive() };
+    server.registerTool("legacy_settings_preview", {
+        description: "Read a legacy assistant configuration and check its matching IDs against PlentyONE and the configured Shopware installation.",
+        inputSchema: selection,
+        annotations: { readOnlyHint: true },
+    }, ({ revision, legacyConnectionId }) => legacyTool(() =>
+        reviewLegacySettings(revision, legacyConnectionId, readLegacy, process.env)));
+    server.registerTool("legacy_settings_save_review", {
+        description: "Recheck the reviewed legacy proposals and store only the selected matches in an inactive connector draft.",
+        inputSchema: { ...selection, reviewId: issueId, ids: z.array(issueId).min(1).max(250) },
+        annotations: { destructiveHint: false, idempotentHint: true },
+    }, ({ revision, legacyConnectionId, ...review }) => legacyTool(() =>
+        reviewLegacySettings(revision, legacyConnectionId, readLegacy, process.env, review)));
 }
 
 await server.connect(new StdioServerTransport());

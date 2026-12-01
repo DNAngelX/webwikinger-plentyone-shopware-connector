@@ -481,6 +481,34 @@ for one connection. Stock and prices are still read via the native catalogue
 selection and its existing pagination. Price tiers, currency conversions and
 watermarks for changed items are separate work.
 
+## Migrate saved settings from the previous connector
+
+Save a base draft for the destination connection in PlentyONE. Configure the
+relay for that PlentyONE system and the destination Shopware installation with
+the current companion installed. The old assistant remains available as a
+read-only source through the PlentyONE API.
+
+Run `node relay/legacy-settings-review.mjs --list` to find configuration IDs
+with saved assistant data. Run
+`node relay/legacy-settings-review.mjs <draft-revision> <legacy-configuration-id>`
+to check one configuration. The report shows proposed sales-channel assignments,
+payment and shipping methods, VAT groups, the product media folder, customer
+classes and compatible job settings. Existing settings, missing IDs, ambiguous
+matches and channel assignments for a different client are shown in the report.
+The PlentyONE VAT group codes match the legacy assistant's A–F choices. The
+Payment proposal requires the legacy method to have allowed the supported
+open transaction state.
+
+To save a reviewed subset, use `--apply-review review.json`. The JSON contains
+the report's `reviewId` and an `ids` array with the selected records whose
+status is `matched`. The relay rechecks the source and both systems before
+saving. MCP exposes the same workflow through `legacy_settings_sources`,
+`legacy_settings_preview` and `legacy_settings_save_review`. Open the resulting
+draft in the PlentyONE **Shopware** setup to review the saved settings. The
+source and Shopware only receive read operations. Applying the review saves
+an inactive draft with the selected changes. Review the catalogue, order
+rules, price rules and schedules separately before releasing.
+
 ## Legacy product mapping preview
 
 `node relay/legacy-product-preflight.mjs <draft-revision> <selection.json>`

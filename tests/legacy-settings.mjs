@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+import assert from 'node:assert/strict';
+import { inspectLegacySettings, listLegacySettings, withReviewedLegacySettings } from '../relay/legacy-settings.mjs';
+
+const uid = n => n.toString(16).padStart(32, '0');
+const revision = 'a'.repeat(64);
+const target = 'https://shop.example.invalid';
+const tax = { plentyId: '0', shopwareId: uid(20) };
+const draft = { revision, configuration: {
+    connectionKey: 'fixture', plentyClientId: 99, catalogueId: 'new-native-catalogue',
+    channelAssignments: [], jobs: { products: false, stocks: true, orders: false },
+    mappings: { tax: [tax], customerGroup: [{ plentyId: '7', shopwareId: uid(60) }] },
+    productOverrides: [{ variationId: 11, shopwareId: null }],
+} };
+const source = {
+    configuration_id: '13',
+    channels: [
+        { channelValue: uid(1), referrerValue: '8.02', webstoreValue: 99 },
+        { channelValue: uid(3), referrerValue: '8.03', webstoreValue: 120 },
+        { channelValue: uid(4), referrerValue: '-1', webstoreValue: 99 },
+    ],
+    match_tax: [{ taxId: 0, swTaxId: tax.shopwareId }],
+    match_pm: [
+        { paymentMethodId: 4, swPaymentMethodId: uid(7), paymentAllow: true, payment_filter: ['open'] },
+        { paymentMethodId: 5, swPaymentMethodId: uid(8), paymentAllow: true, payment_filter: ['paid'] },
+        { paymentMethodId: 6, swPaymentMethodId: uid(9), paymentAllow: false, payment_filter: ['open'] },
+    ],
+    match_sm: [
+        { shippingMethodId: 8, swShippingMethodId: uid(10) },
+        { shippingMethodId: 9, swShippingMethodId: uid(10) },
+        { shippingMethodId: 10, swShippingMethodId: uid(11) },
+    ],
+    match_media: [{ mediaType: 'product', swMediaId: uid(21) }, { mediaType: 'category', swMediaId: uid(22) }],
+    match_class: [{ classId: 7, swClassId: uid(70) }, { classId: 8, swClassId: uid(80) }],
+    match_rules: [{ independentlyReviewed: true }],
+    catalog_controls: { toggle: true },
+    stock_controls: { toggle: true },
+    order_controls: { toggle: true },
+    item_cross_selling: 'true',
+    client_secret: 'fixture-not-to-be-exported',
+};
+const refs = { referrer: ['8.0200'], payment: ['4'], shipping: ['8', '9'], customerGroup: ['7', '8'] };
+const read = async path => {
+    if (path === 'wizards/psc-configuration-assistant/data') {
+        return { wizardKey: 'psc-configuration-assistant', data: { 'https://legacy.example.invalid': source } };
+    }
+    const url = new URL(path, 'https://plenty.example.invalid');
+    const kind = url.pathname.split('/').at(-1);
+    if (!refs[kind]) throw new Error('unexpected_test_request');
+    const page = Number(url.searchParams.get('page'));
+    if (kind === 'referrer' && page === 1) return { kind, page, entries: [{ id: '8.03' }], hasNextPage: true };
+    return { kind, page, entries: refs[kind].map(id => ({ id, label: 'Ignored name' })), hasNextPage: false };
+};
+let missing = new Set([uid(80)]);
+const shop = { installationId: async () => uid(300), missingReferences: async (_kind, ids) => ids.filter(id => missing.has(id)) };
+
+assert.deepEqual(await listLegacySettings(read), [{ legacyConnectionId: 13, status: 'available' }]);
+const preview = await inspectLegacySettings(draft, 13, target, read, shop);
+assert.ok(!JSON.stringify(preview).includes('fixture-not-to-be-exported'));
+assert.ok(!JSON.stringify(preview).includes('legacy.example.invalid'));
+assert.deepEqual(preview.manualReview, ['catalogue', 'order_import_rules', 'job_schedules', 'advanced_prices', 'non_product_media']);
+const status = (kind, id) => preview.records.find(row => row.kind === kind && (row.plentyId ?? row.job ?? row.option) === id)?.status;
+const id = (kind, key) => preview.records.find(row => row.kind === kind && (row.plentyId ?? row.job ?? row.option) === key).id;
+assert.equal(status('channel', '8.02'), 'matched');
+assert.equal(status('channel', '8.03'), 'legacy_plenty_client_mismatch');
+assert.ok(preview.records.some(row => row.status === 'legacy_referrer_requires_review'));
+assert.equal(status('tax', '0'), 'already_assigned');
+assert.equal(status('payment', '4'), 'matched');
+assert.equal(status('payment', '5'), 'legacy_payment_state_requires_review');
+assert.equal(status('payment', '6'), 'legacy_payment_not_enabled');
+assert.equal(status('shipping', '8'), 'legacy_mapping_ambiguous');
+assert.equal(status('shipping', '9'), 'legacy_mapping_ambiguous');
+assert.equal(status('shipping', '10'), 'plenty_reference_missing');
+assert.equal(status('customerGroup', '7'), 'existing_mapping_conflict');
+assert.equal(status('customerGroup', '8'), 'shopware_reference_missing');
+assert.equal(status('option', 'exportCrossSelling'), 'matched');
+assert.ok(!preview.records.some(row => row.job === 'orders'));
+const reviewed = { reviewId: preview.reviewId, ids: [id('job', 'products'), id('channel', '8.02'), id('mediaFolder', 'default')] };
+const candidate = withReviewedLegacySettings(draft, preview, reviewed);
+assert.deepEqual(candidate.channelAssignments, [{ shopwareSalesChannelId: uid(1), plentyReferrerId: 8.02 }]);
+assert.deepEqual(candidate.mappings.mediaFolder, [{ plentyId: 'default', shopwareId: uid(21) }]);
+assert.deepEqual(candidate.productOverrides, draft.configuration.productOverrides);
+assert.deepEqual(candidate.mappings.customerGroup, draft.configuration.mappings.customerGroup);
+assert.equal(candidate.catalogueId, draft.configuration.catalogueId);
+assert.equal(candidate.jobs.orders, false);
+assert.equal(candidate.jobs.products, true);
+assert.equal(draft.configuration.jobs.products, false);
+assert.throws(() => withReviewedLegacySettings(draft, preview, { ...reviewed, ids: [id('shipping', '8')] }), /unverified/);
+missing = new Set([uid(1)]);
+const changed = await inspectLegacySettings(draft, 13, target, read, shop);
+assert.throws(() => withReviewedLegacySettings(draft, changed, reviewed), /stale/);
+await assert.rejects(inspectLegacySettings(draft, 14, target, read, shop), /source_missing/);
+console.log('Legacy assistant settings verify both sites, preserve the current draft and reject stale or unverified proposals.');
