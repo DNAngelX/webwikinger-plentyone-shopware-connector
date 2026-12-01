@@ -31,6 +31,12 @@ const configuration = z.strictObject({
         variationId: z.number().int().positive(),
         shopwareId: z.string().regex(/^[a-f0-9]{32}$/).nullable(),
     })).max(250).optional(),
+    orderImport: z.strictObject({
+        locationId: z.number().int().positive(),
+        warehouseId: z.number().int().positive(),
+        statusId: z.number().positive(),
+        currency: z.string().regex(/^[A-Z]{3}$/),
+    }).optional(),
     mappings: z.strictObject({
         payment: mappingList, shipping: mappingList, tax: mappingList,
         mediaFolder: mappingList, customerGroup: mappingList, price: mappingList,

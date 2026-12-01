@@ -38,6 +38,15 @@
             </div>
           </fieldset>
           <details>
+            <summary>Bestellimport in PlentyONE</summary>
+            <div class="fields">
+              <label>Buchhaltungsstandort-ID<input name="orderLocationId" type="number" min="1" step="1"></label>
+              <label>Lager-ID<input name="orderWarehouseId" type="number" min="1" step="1"></label>
+              <label>Startstatus-ID<input name="orderStatusId" type="number" min="0.01" step="any"></label>
+              <label>Systemwährung<input name="orderCurrency" placeholder="EUR" maxlength="3"></label>
+            </div>
+          </details>
+          <details>
             <summary>Verkaufskanäle und Zuordnungen</summary>
             <label>Anzeigen<select id="mapping-kind">
               <option value="channel">Verkaufskanäle und Auftragsherkünfte</option>

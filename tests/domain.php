@@ -73,6 +73,15 @@ rejected(fn () => SetupConfiguration::normalize(array_replace($draft, ['shopware
 rejected(fn () => SetupConfiguration::normalize(array_replace($draft, ['jobs' => ['images' => 'false']])), 'jobs');
 rejected(fn () => SetupConfiguration::normalize(array_replace($draft, ['plentyClientId' => 0])), 'plentyClientId');
 same($normalized, SetupConfiguration::normalize($draft + ['productOverrides' => []]), 'An empty override list preserves old revisions');
+$orderDraft = $draft;
+$orderDraft['jobs']['orders'] = true;
+$orderWithoutSettings = SetupConfiguration::normalize($orderDraft);
+same(true, in_array('order_import_settings_required', SetupConfiguration::warnings($orderWithoutSettings), true),
+    'An order job needs explicit destination settings before release');
+$orderDraft['orderImport'] = ['locationId' => 4, 'warehouseId' => 3, 'statusId' => 3, 'currency' => 'EUR'];
+$orderConfigured = SetupConfiguration::normalize($orderDraft);
+same(3.0, $orderConfigured['orderImport']['statusId'], 'Canonical order status');
+same($orderConfigured, SetupConfiguration::normalize($orderConfigured), 'Order destination settings round trip');
 $overrideId = str_repeat('5', 32);
 $overrides = SetupConfiguration::normalize($draft + ['productOverrides' => [
     ['variationId' => 91, 'shopwareId' => null], ['variationId' => 90, 'shopwareId' => $overrideId],

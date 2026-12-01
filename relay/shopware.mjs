@@ -90,8 +90,25 @@ export class ShopwareAdmin {
         return result;
     }
 
-    async orderTransferMetadata(id) {
+    async orderTransferMetadata(id, includeDetails = false) {
         if (!shopwareId.test(id ?? '')) throw new Error('invalid_shopware_order_id');
+        const orderFields = ['id', 'salesChannelId', 'currencyId', 'languageId', 'billingAddressId',
+            'primaryOrderTransactionId', 'primaryOrderDeliveryId', 'transactions', 'deliveries', 'lineItems'];
+        const lineFields = ['id', 'productId', 'type', 'quantity', 'parentId'];
+        const details = includeDetails ? {
+            associations: { billingAddress: { associations: { country: {} } }, orderCustomer: {}, currency: {}, stateMachineState: {} },
+            orderFields: ['orderNumber', 'orderDateTime', 'currency', 'currencyFactor', 'billingAddress', 'orderCustomer',
+                'shippingCosts', 'taxStatus', 'amountTotal', 'stateMachineState'],
+            lineFields: ['label', 'position', 'price', 'payload'],
+            includes: {
+                order_address: ['id', 'firstName', 'lastName', 'company', 'street', 'zipcode', 'city', 'country',
+                    'additionalAddressLine1', 'additionalAddressLine2', 'phoneNumber'],
+                country: ['id', 'iso'],
+                currency: ['id', 'isoCode', 'itemRounding', 'totalRounding'],
+                order_customer: ['id', 'customerId', 'email', 'firstName', 'lastName', 'company', 'vatIds'],
+                state_machine_state: ['id', 'technicalName'],
+            },
+        } : { associations: {}, orderFields: [], lineFields: [], includes: {} };
         const result = await this.#request('/api/search/order', {
             method: 'POST',
             data: {
@@ -99,15 +116,19 @@ export class ShopwareAdmin {
                 filter: [{ type: 'equals', field: 'id', value: id }],
                 associations: {
                     lineItems: { limit: 251, sort: [{ field: 'id', order: 'ASC' }] },
-                    transactions: { limit: 2, sort: [{ field: 'createdAt', order: 'DESC' }] },
-                    deliveries: { limit: 2, sort: [{ field: 'createdAt', order: 'DESC' }] },
+                    transactions: { limit: 2, sort: [{ field: 'createdAt', order: 'DESC' }],
+                        ...(includeDetails ? { associations: { stateMachineState: {} } } : {}) },
+                    deliveries: { limit: 2, sort: [{ field: 'createdAt', order: 'DESC' }],
+                        ...(includeDetails ? { associations: { shippingOrderAddress: { associations: { country: {} } } } } : {}) },
+                    ...details.associations,
                 },
                 includes: {
-                    order: ['id', 'salesChannelId', 'currencyId', 'languageId', 'billingAddressId',
-                        'primaryOrderTransactionId', 'primaryOrderDeliveryId', 'transactions', 'deliveries', 'lineItems'],
-                    order_line_item: ['id', 'productId', 'type', 'quantity', 'parentId'],
-                    order_transaction: ['id', 'paymentMethodId'],
-                    order_delivery: ['id', 'shippingMethodId', 'shippingOrderAddressId'],
+                    order: [...orderFields, ...details.orderFields],
+                    order_line_item: [...lineFields, ...details.lineFields],
+                    order_transaction: ['id', 'paymentMethodId', ...(includeDetails ? ['stateMachineState'] : [])],
+                    order_delivery: ['id', 'shippingMethodId', 'shippingOrderAddressId',
+                        ...(includeDetails ? ['shippingOrderAddress'] : [])],
+                    ...details.includes,
                 },
             },
         });
@@ -126,6 +147,18 @@ export class ShopwareAdmin {
             throw new Error('unexpected_shopware_product');
         }
         return product.productNumber;
+    }
+
+    async confirmTransferredOrder(id, plentyOrderId) {
+        if (!shopwareId.test(id ?? '') || !Number.isSafeInteger(plentyOrderId) || plentyOrderId < 1) {
+            throw new Error('invalid_order_confirmation');
+        }
+        const reference = await this.#request('/api/_action/webwikinger-plenty/v1/orders/' + id + '/confirm', {
+            method: 'PUT', data: { plentyOrderId: String(plentyOrderId) },
+        });
+        if (reference?.orderId !== id || reference.plentyOrderId !== String(plentyOrderId) || !reference.confirmedAt) {
+            throw new Error('shopware_order_confirmation_mismatch');
+        }
     }
 
     async upsertProduct(payload, { existingOnly = false, changeParentOptions = true } = {}) {

@@ -14,7 +14,7 @@ final class SetupConfiguration
     public static function normalize(array $input): array
     {
         $allowed = ['connectionKey', 'label', 'shopwareUrl', 'transport', 'plentyClientId', 'catalogueId',
-            'channelAssignments', 'mappings', 'jobs', 'productOverrides'];
+            'channelAssignments', 'mappings', 'jobs', 'productOverrides', 'orderImport'];
         self::assertKeys($input, $allowed);
         $transport = $input['transport'] ?? 'direct';
         if (!in_array($transport, ['direct', 'lanRelay'], true)) {
@@ -36,6 +36,9 @@ final class SetupConfiguration
         if ($overrides !== []) {
             $configuration['productOverrides'] = $overrides;
         }
+        if (array_key_exists('orderImport', $input)) {
+            $configuration['orderImport'] = self::orderImport($input['orderImport']);
+        }
 
         return $configuration;
     }
@@ -56,6 +59,9 @@ final class SetupConfiguration
         }
         if ($configuration['jobs']['images'] && $configuration['mappings']['mediaFolder'] === []) {
             $warnings[] = 'media_folder_mapping_required';
+        }
+        if ($configuration['jobs']['orders'] && !isset($configuration['orderImport'])) {
+            $warnings[] = 'order_import_settings_required';
         }
 
         return $warnings;
@@ -183,6 +189,25 @@ final class SetupConfiguration
         ksort($rows, SORT_NUMERIC);
 
         return array_values($rows);
+    }
+
+    private static function orderImport($value): array
+    {
+        $settings = self::arrayValue($value, 'orderImport');
+        self::assertKeys($settings, ['locationId', 'warehouseId', 'statusId', 'currency']);
+        $status = $settings['statusId'] ?? null;
+        $currency = $settings['currency'] ?? null;
+        if ((!is_int($status) && !is_float($status)) || !($status > 0 && $status <= PHP_FLOAT_MAX)
+            || !is_string($currency) || preg_match('/\A[A-Z]{3}\z/', $currency) !== 1) {
+            throw new InvalidArgumentException('orderImport');
+        }
+
+        return [
+            'locationId' => self::positiveInteger($settings['locationId'] ?? null, 'orderImport'),
+            'warehouseId' => self::positiveInteger($settings['warehouseId'] ?? null, 'orderImport'),
+            'statusId' => (float) $status,
+            'currency' => $currency,
+        ];
     }
 
     private static function assertKeys(array $input, array $allowed): void

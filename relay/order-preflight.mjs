@@ -2,46 +2,11 @@
 
 import { ShopwareAdmin, shopwareOrigin, shopwareAccessToken } from './shopware.mjs';
 
-const idPattern = /^[a-f0-9]{32}$/;
-const plentyIdPattern = /^[1-9][0-9]{0,15}$/;
-
-function mapTarget(rows, target) {
-    const matches = rows.filter(row => row.shopwareId === target);
-    return matches.length === 1 && plentyIdPattern.test(matches[0].plentyId) ? matches[0].plentyId : null;
-}
-
-function resolveAssociation(rows, primary) {
-    if (!Array.isArray(rows) || rows.length === 0) return null;
-    if (primary) return rows.find(row => row.id === primary) ?? null;
-    return rows.length === 1 ? rows[0] : null;
-}
-
-function inspectOrder(order, assignment, configuration) {
-    const issues = [];
-    if (order.salesChannelId !== assignment.shopwareSalesChannelId) throw new Error('queued_order_channel_mismatch');
-    const transaction = resolveAssociation(order.transactions, order.primaryOrderTransactionId);
-    const delivery = resolveAssociation(order.deliveries, order.primaryOrderDeliveryId);
-    const paymentId = mapTarget(configuration.mappings.payment, transaction?.paymentMethodId);
-    const shippingId = mapTarget(configuration.mappings.shipping, delivery?.shippingMethodId);
-    if (!paymentId) issues.push('payment_mapping_missing_or_ambiguous');
-    if (!shippingId) issues.push('shipping_mapping_missing_or_ambiguous');
-    if (!idPattern.test(order.billingAddressId ?? '')) issues.push('billing_address_missing');
-    if (!idPattern.test(delivery?.shippingOrderAddressId ?? '')) issues.push('shipping_address_missing');
-    if (!idPattern.test(order.currencyId ?? '')) issues.push('currency_missing');
-    const lines = Array.isArray(order.lineItems) ? order.lineItems : [];
-    if (!lines.length) issues.push('order_items_missing');
-    if (lines.length > 250) issues.push('order_items_limit_exceeded');
-    if (lines.some(line => line.type !== 'product' || line.parentId != null)) issues.push('order_has_special_line_items');
-    if (lines.some(line => line.type === 'product'
-        && (!idPattern.test(line.productId ?? '') || !Number.isSafeInteger(line.quantity) || line.quantity < 1))) {
-        issues.push('product_line_invalid');
-    }
-    return { paymentId, shippingId, itemCount: lines.length, issues };
-}
+import { inspectOrder, shopwareOrderId } from './order-plan.mjs';
 
 try {
     const [revision, channel, ...extra] = process.argv.slice(2);
-    if (!/^[a-f0-9]{64}$/.test(revision ?? '') || !idPattern.test(channel ?? '') || extra.length > 0) {
+    if (!/^[a-f0-9]{64}$/.test(revision ?? '') || !shopwareOrderId.test(channel ?? '') || extra.length > 0) {
         throw new Error('usage_order_preflight_requires_revision_and_channel');
     }
     const plenty = new URL(process.env.PLENTY_CONNECTOR_URL ?? '');

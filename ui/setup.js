@@ -51,6 +51,7 @@ const warningLabels = {
     catalogue_required: 'Für den Produktjob fehlt ein Katalog.',
     channel_assignment_required: 'Es fehlt eine Zuordnung von Verkaufskanal und Herkunft.',
     media_folder_mapping_required: 'Für den Bilderjob fehlt die Zuordnung eines Medienordners.',
+    order_import_settings_required: 'Für den Bestellimport fehlen Standort, Lager, Startstatus oder Systemwährung.',
 };
 const catalogueIssueLabels = {
     variation_id_required: 'Varianten-ID fehlt in der Katalogzuordnung.',
@@ -141,6 +142,9 @@ async function api(path, body) {
         if (data.error === 'connection_scope_change_required') {
             throw new Error('Für einen anderen PlentyONE-Mandanten ist eine eigene Verbindung erforderlich.');
         }
+        if (data.field === 'orderImport') {
+            throw new Error('Prüfe Standort-ID, Lager-ID, Startstatus und den dreistelligen Währungscode.');
+        }
         const field = typeof data.field === 'string' && /^[a-zA-Z_]{1,60}$/.test(data.field)
             ? ' · ' + data.field : '';
         throw new Error('Anfrage fehlgeschlagen (' + response.status + ')' + field);
@@ -212,6 +216,13 @@ removeMappings.addEventListener('click', () => {
 
 function configuration() {
     const fields = new FormData(form);
+    const orderFields = {
+        locationId: fields.get('orderLocationId'),
+        warehouseId: fields.get('orderWarehouseId'),
+        statusId: fields.get('orderStatusId'),
+        currency: fields.get('orderCurrency').trim().toUpperCase(),
+    };
+    const hasOrderSettings = Object.values(orderFields).some(Boolean);
     const normalized = {};
     for (const [kind, entries] of Object.entries(mappings)) {
         const values = entries.map(({ plentyId, shopwareId, excluded }) => ({
@@ -241,6 +252,10 @@ function configuration() {
         channelAssignments: channel.map(row => ({ plentyReferrerId: Number(row.plentyId), shopwareSalesChannelId: row.shopwareId })),
         mappings: typedMappings,
         productOverrides: product.map(row => ({ variationId: Number(row.plentyId), shopwareId: row.shopwareId })),
+        ...(hasOrderSettings ? { orderImport: {
+            locationId: Number(orderFields.locationId), warehouseId: Number(orderFields.warehouseId),
+            statusId: Number(orderFields.statusId), currency: orderFields.currency,
+        } } : {}),
         jobs: Object.fromEntries([...fields.getAll('jobs')].map(name => [name, true])),
     };
 }
@@ -325,6 +340,12 @@ async function openDraft(revision) {
         showTransportOptions();
         for (const checkbox of form.querySelectorAll('input[name=jobs]')) {
             checkbox.checked = config.jobs[checkbox.value] === true;
+        }
+        for (const [field, key] of Object.entries({
+            orderLocationId: 'locationId', orderWarehouseId: 'warehouseId',
+            orderStatusId: 'statusId', orderCurrency: 'currency',
+        })) {
+            form.elements.namedItem(field).value = config.orderImport?.[key] ?? '';
         }
         for (const key of Object.keys(mappings)) {
             if (key === 'channel') {

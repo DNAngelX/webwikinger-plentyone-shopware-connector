@@ -1,0 +1,209 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+import { createHash } from 'node:crypto';
+
+export const shopwareOrderId = /^[a-f0-9]{32}$/;
+const positiveInt = value => Number.isSafeInteger(value) && value > 0;
+const money = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1e9;
+const cents = value => Math.round(value * 100);
+
+function mapTarget(rows, target) {
+    const matches = rows.filter(row => row.shopwareId === target);
+    return matches.length === 1 && /^[1-9][0-9]{0,15}$/.test(matches[0].plentyId)
+        && positiveInt(Number(matches[0].plentyId)) ? matches[0].plentyId : null;
+}
+
+function primary(rows, id) {
+    if (!Array.isArray(rows) || rows.length === 0) return null;
+    return id ? rows.find(row => row.id === id) ?? null : rows.length === 1 ? rows[0] : null;
+}
+
+export function inspectOrder(order, assignment, configuration) {
+    if (order.salesChannelId !== assignment.shopwareSalesChannelId) throw new Error('queued_order_channel_mismatch');
+    const issues = [];
+    const transaction = primary(order.transactions, order.primaryOrderTransactionId);
+    const delivery = primary(order.deliveries, order.primaryOrderDeliveryId);
+    const paymentId = mapTarget(configuration.mappings.payment, transaction?.paymentMethodId);
+    const shippingId = mapTarget(configuration.mappings.shipping, delivery?.shippingMethodId);
+    if (!paymentId) issues.push('payment_mapping_missing_or_ambiguous');
+    if (!shippingId) issues.push('shipping_mapping_missing_or_ambiguous');
+    if (!shopwareOrderId.test(order.billingAddressId ?? '')) issues.push('billing_address_missing');
+    if (!shopwareOrderId.test(delivery?.shippingOrderAddressId ?? '')) issues.push('shipping_address_missing');
+    if (!shopwareOrderId.test(order.currencyId ?? '')) issues.push('currency_missing');
+    const lines = Array.isArray(order.lineItems) ? order.lineItems : [];
+    if (!lines.length) issues.push('order_items_missing');
+    if (lines.length > 250) issues.push('order_items_limit_exceeded');
+    if (lines.some(line => line.type !== 'product' || line.parentId != null)) issues.push('order_has_special_line_items');
+    if (lines.some(line => !shopwareOrderId.test(line.productId ?? '') || !positiveInt(line.quantity))) {
+        issues.push('product_line_invalid');
+    }
+
+    return { paymentId, shippingId, itemCount: lines.length, issues };
+}
+
+export function restRows(result) {
+    if (Array.isArray(result)) return result;
+    if (!Array.isArray(result?.entries) || result.isLastPage === false) throw new Error('plenty_lookup_incomplete');
+    return result.entries;
+}
+
+function requiredText(value, length, error) {
+    if (typeof value !== 'string' || value.trim() === '' || value.length > length || /[\u0000-\u001f]/.test(value)) {
+        throw new Error(error);
+    }
+    return value;
+}
+
+function addressPlan(address, id, countries, email, externalId) {
+    if (address?.id !== id) throw new Error('order_address_mismatch');
+    const matching = countries.filter(country => country.isoCode2 === address.country?.iso);
+    if (matching.length !== 1 || !positiveInt(matching[0].id) || Number(matching[0].isCountryStateMandatory) === 1) {
+        throw new Error('order_address_country_unavailable');
+    }
+    const options = [{ typeId: 2, value: externalId }];
+    if (email) options.push({ typeId: 5, value: email });
+    if (address.phoneNumber) options.push({ typeId: 4, value: requiredText(address.phoneNumber, 100, 'order_address_invalid') });
+    return {
+        externalId,
+        payload: {
+            countryId: matching[0].id,
+            name1: address.company ? requiredText(address.company, 128, 'order_address_invalid') : '',
+            name2: requiredText(address.firstName, 128, 'order_address_invalid'),
+            name3: requiredText(address.lastName, 128, 'order_address_invalid'),
+            address1: requiredText(address.street, 128, 'order_address_invalid'),
+            address3: address.additionalAddressLine1 ? requiredText(address.additionalAddressLine1, 128, 'order_address_invalid') : '',
+            address4: address.additionalAddressLine2 ? requiredText(address.additionalAddressLine2, 128, 'order_address_invalid') : '',
+            postalCode: address.zipcode ? requiredText(address.zipcode, 32, 'order_address_invalid') : '',
+            town: requiredText(address.city, 128, 'order_address_invalid'),
+            options,
+        },
+    };
+}
+
+function resolveVat(rows, timestamp) {
+    const applicable = rows.filter(row => positiveInt(row.id) && !row.isRestrictedToDigitalItems
+        && !Number.isNaN(Date.parse(row.startedAt)) && Date.parse(row.startedAt) <= timestamp
+        && (!row.invalidFrom || Date.parse(row.invalidFrom) > timestamp));
+    applicable.sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
+    if (!applicable.length || (applicable[1] && Date.parse(applicable[0].startedAt) === Date.parse(applicable[1].startedAt))) {
+        throw new Error('order_vat_configuration_ambiguous');
+    }
+    return applicable[0];
+}
+
+function pricePlan(price, quantity, settings, vat, vatFieldHint = null) {
+    if (!price || price.quantity !== quantity || !money(price.unitPrice) || !money(price.totalPrice)
+        || cents(price.unitPrice * quantity) !== cents(price.totalPrice)
+        || !Array.isArray(price.calculatedTaxes) || price.calculatedTaxes.length !== 1) {
+        throw new Error('order_price_or_tax_unsupported');
+    }
+    const { taxRate, tax } = price.calculatedTaxes[0];
+    if (!money(tax) || !money(taxRate) || taxRate > 100 || tax > price.totalPrice) {
+        throw new Error('order_price_or_tax_unsupported');
+    }
+    const net = price.unitPrice / (1 + taxRate / 100);
+    if (Math.abs(cents((price.unitPrice - net) * quantity) - cents(tax)) > 1) {
+        throw new Error('order_tax_total_mismatch');
+    }
+    const rates = vat.vatRates?.filter(rate => rate.vatRate != null && Number(rate.vatRate) === taxRate && Number.isSafeInteger(rate.id)
+        && rate.id >= 0 && rate.id <= 5) ?? [];
+    const chosen = rates.length === 1 ? rates[0] : rates.find(rate => rate.id === vatFieldHint);
+    if (!chosen) throw new Error('order_vat_rate_unmapped');
+    return {
+        countryVatId: vat.id,
+        vatField: chosen.id,
+        vatRate: taxRate,
+        amounts: [{ currency: settings.currency, isSystemCurrency: true,
+            exchangeRate: 1, priceOriginalGross: price.unitPrice }],
+    };
+}
+
+async function variationFor(line, configuration, read) {
+    const override = configuration.productOverrides?.find(row => row.shopwareId === line.productId);
+    const number = requiredText(line.payload?.productNumber, 64, 'order_product_number_missing');
+    const filter = override ? { id: String(override.variationId) } : { numberExact: number };
+    const query = new URLSearchParams({ ...filter, plentyId: String(configuration.plentyClientId), itemsPerPage: '2' });
+    const rows = restRows(await read('items/variations?' + query));
+    const matching = rows.filter(row => positiveInt(row.id) && (override ? row.id === override.variationId : row.number === number));
+    if (matching.length !== 1 || configuration.productOverrides?.some(row => row.variationId === matching[0].id
+        && row.shopwareId !== line.productId)) throw new Error('order_variation_missing_or_ambiguous');
+    return matching[0];
+}
+
+export async function planOrder(order, assignment, configuration, read) {
+    const summary = inspectOrder(order, assignment, configuration);
+    if (summary.issues.length) throw new Error(summary.issues[0]);
+    if (!shopwareOrderId.test(order.id ?? '') || order.deliveries.length !== 1) throw new Error('order_split_delivery_unsupported');
+    const transaction = primary(order.transactions, order.primaryOrderTransactionId);
+    if (order.stateMachineState?.technicalName !== 'open' || transaction?.stateMachineState?.technicalName !== 'open') {
+        throw new Error('order_or_payment_state_unsupported');
+    }
+    const settings = configuration.orderImport;
+    if (!settings || !positiveInt(settings.locationId) || !positiveInt(settings.warehouseId)
+        || typeof settings.statusId !== 'number' || !(settings.statusId > 0)) throw new Error('order_import_settings_required');
+    if (order.currency?.isoCode !== settings.currency || order.currencyFactor !== 1 || order.taxStatus !== 'gross'
+        || order.currency?.itemRounding?.decimals !== 2 || order.currency?.totalRounding?.decimals !== 2) {
+        throw new Error('order_currency_or_tax_mode_unsupported');
+    }
+    const orderedAt = Date.parse(order.orderDateTime);
+    if (!Number.isFinite(orderedAt)) throw new Error('order_date_invalid');
+    const customer = order.orderCustomer;
+    const email = requiredText(customer?.email, 254, 'order_customer_invalid');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || customer.vatIds?.length) throw new Error('order_customer_tax_data_unsupported');
+    const [countries, locations] = await Promise.all([
+        read('orders/shipping/countries'), read('accounting/stores/' + configuration.plentyClientId + '/locations'),
+    ]);
+    const location = restRows(locations).find(row => row.id === settings.locationId && row.plentyId === configuration.plentyClientId);
+    if (!location || !positiveInt(location.countryId)) throw new Error('order_location_country_unavailable');
+    const addressLookup = restRows(countries).filter(country => country.id === location.countryId);
+    const delivery = order.deliveries[0];
+    const externalId = 'ww-sw-' + order.id;
+    const billing = addressPlan(order.billingAddress, order.billingAddressId, addressLookup, email, externalId + '-b');
+    const shipping = addressPlan(delivery.shippingOrderAddress, delivery.shippingOrderAddressId, addressLookup, null, externalId + '-s');
+    const vat = resolveVat(restRows(await read('vat/locations/' + settings.locationId + '/countries/' + shipping.payload.countryId)), orderedAt);
+    const orderedLines = [...order.lineItems].sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
+    const items = [];
+    let gross = 0;
+    for (const line of orderedLines) {
+        const variation = await variationFor(line, configuration, read);
+        const price = pricePlan(line.price, line.quantity, settings, vat, variation.vatId);
+        gross += cents(line.price.totalPrice);
+        items.push({
+            typeId: 1, itemVariationId: variation.id, quantity: line.quantity,
+            orderItemName: requiredText(line.label, 255, 'order_item_label_invalid'),
+            referrerId: assignment.plentyReferrerId, warehouseId: settings.warehouseId,
+            shippingProfileId: Number(summary.shippingId), ...price,
+        });
+    }
+    if (!money(order.shippingCosts?.totalPrice) || !money(order.amountTotal)) throw new Error('order_total_invalid');
+    if (order.shippingCosts.totalPrice > 0) {
+        gross += cents(order.shippingCosts.totalPrice);
+        items.push({
+            typeId: 6, quantity: 1, orderItemName: 'Versandkosten',
+            referrerId: assignment.plentyReferrerId, shippingProfileId: Number(summary.shippingId),
+            ...pricePlan(order.shippingCosts, 1, settings, vat),
+        });
+    }
+    if (gross !== cents(order.amountTotal)) throw new Error('order_gross_total_mismatch');
+    const customerKey = requiredText(customer.customerId ?? customer.id, 80, 'order_customer_invalid');
+    const contactId = 'ww-sw-' + createHash('sha256')
+        .update(configuration.plentyClientId + ':' + assignment.shopwareSalesChannelId + ':' + customerKey).digest('hex').slice(0, 32);
+
+    return {
+        externalId, gross, billing, shipping,
+        contact: {
+            typeId: 1, externalId: contactId, plentyId: configuration.plentyClientId, referrerId: assignment.plentyReferrerId,
+            firstName: requiredText(customer.firstName, 128, 'order_customer_invalid'),
+            lastName: requiredText(customer.lastName, 128, 'order_customer_invalid'),
+            options: [{ typeId: 2, subTypeId: 4, value: email, priority: 0 }],
+        },
+        order: {
+            typeId: 1, plentyId: configuration.plentyClientId, referrerId: assignment.plentyReferrerId,
+            statusId: settings.statusId, locationId: settings.locationId,
+            properties: [{ typeId: 7, value: externalId }, { typeId: 3, value: summary.paymentId },
+                { typeId: 2, value: summary.shippingId }],
+            relations: [{ referenceType: 'warehouse', referenceId: settings.warehouseId, relation: 'sender' }],
+            orderItems: items,
+        },
+    };
+}

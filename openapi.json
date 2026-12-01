@@ -650,6 +650,17 @@
             },
             "additionalProperties": false
           },
+          "orderImport": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["locationId", "warehouseId", "statusId", "currency"],
+            "properties": {
+              "locationId": { "type": "integer", "minimum": 1 },
+              "warehouseId": { "type": "integer", "minimum": 1 },
+              "statusId": { "type": "number", "exclusiveMinimum": 0 },
+              "currency": { "type": "string", "pattern": "^[A-Z]{3}$" }
+            }
+          },
           "jobs": {
             "type": "object",
             "properties": {

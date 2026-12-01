@@ -55,9 +55,9 @@ Example setup request body:
 
 Connection drafts contain no credentials. Direct transport uses HTTPS. A
 LAN relay runs in the shop network and can keep the target address locally.
-The catalogue relay can be invoked externally on a schedule. Native PlentyONE
-cron execution, continuous incremental export, order transfer and legacy
-migration are still under development.
+The relays can be invoked externally on a schedule. Native PlentyONE cron
+execution, continuous incremental export and complete legacy migration are
+still under development.
 
 The setup UI lets you edit sales-channel assignments and six types of
 reference mapping. Adding, editing or bulk-removing assignments updates the
@@ -82,8 +82,8 @@ retaining its configuration and queue.
 The extension configuration includes **Queue new orders**, disabled by
 default and configurable per sales channel. When enabled, checkout queues a
 local reference to the order. The admin API can also enqueue an existing
-order. Queue entries contain identifiers and timestamps. Transferring the
-order data to PlentyONE requires a separate worker and is under development.
+order. Queue entries contain identifiers and timestamps. The order relay
+reads the required details directly from Shopware at runtime.
 
 The authenticated Shopware API prefix is `/api/_action/webwikinger-plenty/v1`.
 
@@ -106,6 +106,34 @@ the relay credentials to inspect up to 25 pending references. Enable
 draft. The preflight checks order shape and mappings. It returns IDs and
 diagnostic codes, leaves the queue intact and never creates PlentyONE orders.
 
+### Transfer open Shopware orders
+
+Set `orderImport.locationId`, `warehouseId`, `statusId` and `currency` in the
+PlentyONE configuration. Activate the order job and configure the sales
+channel, order origin, payment method and shipping profile mappings. The
+bookkeeping location must belong to the selected client. Its country must
+match both addresses. The first transfer implementation handles open,
+unpaid orders in the system currency with gross prices, a single delivery,
+standard product lines and shipping costs. Unsupported orders stay queued
+with a diagnostic code.
+
+Use the relay credentials to run
+`node relay/order-import.mjs <draft-revision> <sales-channel-id>` for a detailed
+read-only check. Once the draft is released, use
+`node relay/order-import.mjs --connection=<key> <sales-channel-id> --apply`
+to target its current active revision. With `--apply`, set
+`PLENTY_ORDER_JOURNAL` to an absolute path on durable storage. Use the same
+file for all invocations of the importer on that relay. The journal stores
+references and step results. An uncertain creation is reconciled via the
+external reference on a later run. Without a verified remote result it
+remains blocked for review. The Shopware queue is confirmed after a successful
+PlentyONE readback of the order, mappings, quantities, addresses and total.
+
+The order relay requires Node.js 24 and its built-in SQLite module. The
+integration tests simulate the PlentyONE write path, including an interrupted
+order response. A live PlentyONE order still needs acceptance in a suitable
+test environment.
+
 ## MCP
 
 `cd mcp && npm ci` installs the MCP adapter. Start it with
@@ -125,6 +153,7 @@ process.
 ## Development
 
 Run `php tests/domain.php` for normalization, revision and image work tests.
+Run `node tests/order-import.mjs` for order planning and write recovery.
 Use `node --check ui/setup.js` and `node --check mcp/server.mjs` to check the
 browser-side code and MCP adapter respectively. PlentyONE's full plugin build
 is required to validate the platform integrations.

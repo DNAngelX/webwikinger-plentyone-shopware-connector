@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+import { OrderJournal } from './order-journal.mjs';
+import { planOrder, shopwareOrderId } from './order-plan.mjs';
+import { writeOrder } from './order-write.mjs';
+import { plentyAccessToken } from './plenty-session.mjs';
+import { ShopwareAdmin, shopwareOrigin, shopwareAccessToken } from './shopware.mjs';
+
+const revisionPattern = /^[a-f0-9]{64}$/;
+const connectionPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
+const prefix = 'webwikinger-shopware/v1/';
+
+function safeError(error) {
+    return error instanceof Error && /^[a-zA-Z0-9_:.]{1,140}$/.test(error.message)
+        ? error.message : 'order_import_failed';
+}
+
+let journal;
+try {
+    const [selection, channel, option, ...extra] = process.argv.slice(2);
+    const byConnection = selection?.startsWith('--connection=');
+    const key = byConnection ? selection.slice('--connection='.length) : null;
+    const apply = option === '--apply';
+    if (!(byConnection ? connectionPattern.test(key) : revisionPattern.test(selection ?? ''))
+        || !shopwareOrderId.test(channel ?? '') || (option !== undefined && !apply) || extra.length > 0) {
+        throw new Error('usage_order_import_requires_revision_or_connection_and_channel');
+    }
+
+    const origin = new URL(process.env.PLENTY_CONNECTOR_URL ?? '');
+    if (origin.protocol !== 'https:' || origin.username || origin.password || origin.hash || origin.search
+        || origin.pathname !== '/') throw new Error('invalid_plenty_configuration');
+    const token = await plentyAccessToken(origin);
+    const request = async (path, body) => {
+        const headers = { Accept: 'application/json', Authorization: 'Bearer ' + token };
+        if (body !== undefined) headers['Content-Type'] = 'application/json';
+        const response = await fetch(new URL('/rest/' + path, origin), {
+            headers, redirect: 'error', signal: AbortSignal.timeout(20000),
+            ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }),
+        });
+        if (!response.ok) throw new Error('plenty_http_' + response.status);
+        return response.json();
+    };
+
+    const state = connection => request(prefix + 'connections/' + encodeURIComponent(connection) + '/state');
+    const current = byConnection ? await state(key) : null;
+    if (current !== null && current.status !== 'active') {
+        console.log(JSON.stringify({ connectionKey: key, channel, state: current.status, applied: false }));
+    } else {
+        const revision = byConnection ? current.revision : selection;
+        if (!revisionPattern.test(revision)) throw new Error('order_revision_invalid');
+        const draft = await request(prefix + 'setup/drafts/' + revision);
+        const config = draft.configuration;
+        const assignment = config?.channelAssignments?.find(row => row.shopwareSalesChannelId === channel);
+        if (draft.revision !== revision || (byConnection && config?.connectionKey !== key)
+            || config?.jobs?.orders !== true || !assignment) throw new Error('order_channel_not_configured');
+        const beforeWrite = async () => {
+            const active = await state(config.connectionKey);
+            if (active.status !== 'active' || active.revision !== revision) throw new Error('order_revision_not_active');
+        };
+        if (apply) {
+            await beforeWrite();
+            journal = new OrderJournal(process.env.PLENTY_ORDER_JOURNAL);
+        }
+
+        const options = { allowPrivateHttp: config.transport === 'lanRelay' };
+        const target = shopwareOrigin(process.env.SHOPWARE_CONNECTOR_URL, options);
+        if (config.shopwareUrl === null
+            ? process.env.SHOPWARE_CONNECTOR_CONNECTION_KEY !== config.connectionKey
+            : config.shopwareUrl !== target) throw new Error('unexpected_shopware_target');
+        const shop = new ShopwareAdmin(target, await shopwareAccessToken(target, process.env, options), options);
+        const queue = await shop.pendingOrders(channel, 25);
+        const entries = [];
+        for (const { orderId } of queue.entries) {
+            try {
+                if (apply) await beforeWrite();
+                const source = await shop.orderTransferMetadata(orderId, true);
+                const plan = await planOrder(source, assignment, config, request);
+                if (!apply) {
+                    entries.push({ orderId, status: 'ready', itemCount: plan.order.orderItems.length });
+                    continue;
+                }
+
+                const plentyOrderId = await writeOrder(plan, origin.origin, journal, request, beforeWrite);
+                await shop.confirmTransferredOrder(orderId, plentyOrderId);
+                entries.push({ orderId, status: 'confirmed', plentyOrderId });
+            } catch (error) {
+                entries.push({ orderId, status: 'blocked', issue: safeError(error) });
+            }
+        }
+        console.log(JSON.stringify({ connectionKey: config.connectionKey, revision, channel,
+            applied: apply && queue.enabled, entries }));
+        if (entries.some(row => row.status === 'blocked')) process.exitCode = 1;
+    }
+} catch (error) {
+    process.stderr.write(safeError(error) + '\n');
+    process.exitCode = 1;
+} finally {
+    journal?.close();
+}
