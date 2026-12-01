@@ -15,7 +15,7 @@ final class SetupConfiguration
     public static function normalize(array $input): array
     {
         $allowed = ['connectionKey', 'label', 'shopwareUrl', 'transport', 'plentyClientId', 'catalogueId',
-            'channelAssignments', 'mappings', 'jobs', 'productOverrides', 'orderImport', 'priceCurrencyId', 'dynamicProperties', 'exportCrossSelling'];
+            'channelAssignments', 'mappings', 'jobs', 'productOverrides', 'orderImport', 'priceCurrencyId', 'dynamicProperties', 'exportCrossSelling', 'priceContexts'];
         self::assertKeys($input, $allowed);
         $transport = $input['transport'] ?? 'direct';
         if (!in_array($transport, ['direct', 'lanRelay'], true)) {
@@ -53,10 +53,14 @@ final class SetupConfiguration
         }
         if (isset($input['priceCurrencyId'])) {
             $currency = $input['priceCurrencyId'];
-            if (!is_string($currency) || preg_match('/\A[a-f0-9]{32}\z/', $currency) !== 1) {
+            if (!self::isShopwareId($currency)) {
                 throw new InvalidArgumentException('priceCurrencyId');
             }
             $configuration['priceCurrencyId'] = $currency;
+        }
+        $contexts = self::priceContexts($input['priceContexts'] ?? [], $configuration['channelAssignments']);
+        if ($contexts !== []) {
+            $configuration['priceContexts'] = $contexts;
         }
 
         return $configuration;
@@ -84,7 +88,7 @@ final class SetupConfiguration
         if ($configuration['jobs']['orders'] && !isset($configuration['orderImport'])) {
             $warnings[] = 'order_import_settings_required';
         }
-        if ($configuration['jobs']['prices'] && !isset($configuration['priceCurrencyId'])) {
+        if ($configuration['jobs']['prices'] && !isset($configuration['priceCurrencyId']) && !isset($configuration['priceContexts'])) {
             $warnings[] = 'price_currency_required';
         }
 
@@ -147,6 +151,50 @@ final class SetupConfiguration
         ksort($assignments, SORT_STRING);
 
         return array_values($assignments);
+    }
+
+    private static function priceContexts($value, array $assignments): array
+    {
+        $rows = self::arrayValue($value, 'priceContexts');
+        if (count($rows) > 25) {
+            throw new InvalidArgumentException('priceContexts');
+        }
+        $channels = array_column($assignments, 'plentyReferrerId', 'shopwareSalesChannelId');
+        $currencyIds = [];
+        $currencyCodes = [];
+        $seen = [];
+        $contexts = [];
+        foreach ($rows as $row) {
+            $row = self::arrayValue($row, 'priceContexts');
+            self::assertKeys($row, ['shopwareSalesChannelId', 'countryCode', 'currencyCode', 'shopwareCurrencyId']);
+            $channel = $row['shopwareSalesChannelId'] ?? null;
+            $country = $row['countryCode'] ?? null;
+            $currency = $row['currencyCode'] ?? null;
+            $target = $row['shopwareCurrencyId'] ?? null;
+            if (!self::isShopwareId($channel) || !isset($channels[$channel]) || !self::isShopwareId($target)
+                || !is_string($country) || preg_match('/\A[A-Z]{2}\z/', $country) !== 1
+                || !is_string($currency) || preg_match('/\A[A-Z]{3}\z/', $currency) !== 1
+                || (isset($currencyIds[$currency]) && $currencyIds[$currency] !== $target)
+                || (isset($currencyCodes[$target]) && $currencyCodes[$target] !== $currency)) {
+                throw new InvalidArgumentException('priceContexts');
+            }
+            $key = $channel . ':' . $country . ':' . $currency;
+            if (isset($seen[$key])) {
+                throw new InvalidArgumentException('priceContexts');
+            }
+            $seen[$key] = true;
+            $currencyIds[$currency] = $target;
+            $currencyCodes[$target] = $currency;
+            $contexts[] = ['shopwareSalesChannelId' => $channel, 'countryCode' => $country,
+                'currencyCode' => $currency, 'shopwareCurrencyId' => $target];
+        }
+
+        return $contexts;
+    }
+
+    private static function isShopwareId($value): bool
+    {
+        return is_string($value) && preg_match('/\A[a-f0-9]{32}\z/', $value) === 1;
     }
 
     private static function mappings($value): array

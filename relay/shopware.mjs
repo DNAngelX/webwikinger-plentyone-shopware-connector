@@ -66,28 +66,40 @@ function priceAmounts(row) {
     return { net, gross, linked };
 }
 
-function priceRow(row) {
+function priceRow(row, preserveReset = false) {
     if (!shopwareId.test(row?.currencyId ?? '')) throw new Error('invalid_product_price_currency');
     return {
         currencyId: row.currencyId, ...priceAmounts(row),
-        ...(row.listPrice ? { listPrice: priceAmounts(row.listPrice) } : {}),
+        ...(row.listPrice ? { listPrice: priceAmounts(row.listPrice) }
+            : preserveReset && row.listPrice === null ? { listPrice: null } : {}),
         ...(row.regulationPrice ? { regulationPrice: priceAmounts(row.regulationPrice) } : {}),
     };
 }
 
-function mergePrice(current, desired) {
-    const row = priceRow(desired);
-    const existing = current.map(priceRow);
-    const existingRow = existing.find(price => price.currencyId === row.currencyId);
-    if (existingRow) {
-        return existing.map(price => price.currencyId === row.currencyId ? { ...price, ...row } : price);
+function desiredPrices(rows) {
+    if (!Array.isArray(rows) || rows.length === 0) throw new Error('invalid_product_price');
+    const prices = rows.map(row => priceRow(row, true));
+    if (new Set(prices.map(price => price.currencyId)).size !== prices.length) {
+        throw new Error('invalid_product_price_currency');
     }
-    return [...existing, row];
+    return prices;
+}
+
+function mergePrices(current, desired) {
+    const prices = new Map(current.map(row => [row.currencyId, priceRow(row)]));
+    for (const row of desired) {
+        prices.set(row.currencyId, { ...prices.get(row.currencyId), ...row });
+    }
+    return [...prices.values()];
 }
 
 function pricesMatch(current, desired) {
-    return Array.isArray(current) && current.some(price => price.currencyId === desired.currencyId
-        && price.gross === desired.gross && price.net === desired.net && price.linked === desired.linked);
+    return Array.isArray(current) && desired.every(row => {
+        const price = current.find(entry => entry.currencyId === row.currencyId);
+        if (!price || price.gross !== row.gross || price.net !== row.net || price.linked !== row.linked) return false;
+        return ['listPrice', 'regulationPrice'].every(field => !Object.hasOwn(row, field)
+            || JSON.stringify(price[field] ? priceAmounts(price[field]) : null) === JSON.stringify(row[field]));
+    });
 }
 
 function priceListsMatch(current, expected) {
@@ -148,6 +160,26 @@ export class ShopwareAdmin {
             missing.push(...batch.filter(id => !found.has(id)));
         }
         return missing;
+    }
+
+    async verifyPriceContexts(contexts) {
+        const currencies = new Map(contexts.map(context => [context.shopwareCurrencyId, context.currencyCode]));
+        const channels = [...new Set(contexts.map(context => context.shopwareSalesChannelId))];
+        const result = await this.#request('/api/search/currency', {
+            method: 'POST',
+            data: {
+                limit: currencies.size,
+                filter: [{ type: 'equalsAny', field: 'id', value: [...currencies.keys()] }],
+                includes: { currency: ['id', 'isoCode'] },
+            },
+        });
+        const found = new Map((result?.data ?? []).map(row => [row.id, (row.attributes ?? row).isoCode]));
+        if ([...currencies].some(([id, code]) => found.get(id) !== code)) {
+            throw new Error('price_context_shopware_currency_mismatch');
+        }
+        if ((await this.missingReferences('salesChannel', channels)).length) {
+            throw new Error('price_context_shopware_channel_missing');
+        }
     }
 
     async listReferences(kind, page = 1, search = '') {
@@ -294,7 +326,7 @@ export class ShopwareAdmin {
         }
     }
 
-    async upsertProduct(payload, { existingOnly = false, changeParentOptions = true } = {}) {
+    async upsertProduct(payload, { existingOnly = false, changeParentOptions = true, contextualPrices = false } = {}) {
         this.#validateProduct(payload);
         const matches = await this.#request('/api/search/product', {
             method: 'POST',
@@ -313,8 +345,8 @@ export class ShopwareAdmin {
         }
         const existing = found.find(product => product.id === payload.id);
         const currentPrices = (existing?.attributes ?? existing)?.price;
-        if (Array.isArray(currentPrices) && payload.price?.length === 1) {
-            payload = { ...payload, price: mergePrice(currentPrices, payload.price[0]) };
+        if (contextualPrices || (Array.isArray(currentPrices) && payload.price?.length === 1)) {
+            payload = { ...payload, price: mergePrices(currentPrices ?? [], desiredPrices(payload.price)) };
         }
 
         if (payload.parentId) {
@@ -330,6 +362,9 @@ export class ShopwareAdmin {
         const product = entityFields(saved);
         if (saved?.data?.id !== payload.id || product?.productNumber !== payload.productNumber) {
             throw new Error('product_write_not_confirmed');
+        }
+        if (contextualPrices && !priceListsMatch(product.price, payload.price)) {
+            throw new Error('product_price_write_mismatch');
         }
         for (const field of productDetailFields) {
             if (Object.hasOwn(payload, field) && !detailMatches(field, product[field], payload[field])) {
@@ -413,14 +448,15 @@ export class ShopwareAdmin {
         return id;
     }
 
-    async updatePriceStock({ id, productNumber, stock, price }) {
+    async updatePriceStock({ id, productNumber, stock, price, prices }) {
         if (!shopwareId.test(id ?? '') || typeof productNumber !== 'string'
             || productNumber.length < 1 || productNumber.length > 64
-            || (stock === undefined && price === undefined)
+            || (stock === undefined && price === undefined && prices === undefined)
+            || (price !== undefined && prices !== undefined)
             || (stock !== undefined && (!Number.isSafeInteger(stock) || stock < 0 || stock > 2147483647))) {
             throw new Error('invalid_price_stock_payload');
         }
-        const desiredPrice = price === undefined ? null : priceRow(price);
+        const desired = prices !== undefined ? desiredPrices(prices) : price === undefined ? [] : [priceRow(price)];
         const path = '/api/product/' + id;
         const read = async () => {
             const result = await this.#request(path, { allowNotFound: true });
@@ -434,16 +470,16 @@ export class ShopwareAdmin {
         const current = await read();
         const patch = {};
         if (stock !== undefined && current.stock !== stock) patch.stock = stock;
-        if (desiredPrice !== null) {
+        if (desired.length) {
             if (!Array.isArray(current.price) || current.price.length === 0) throw new Error('price_stock_price_inherited');
-            if (!pricesMatch(current.price, desiredPrice)) patch.price = mergePrice(current.price, desiredPrice);
+            if (!pricesMatch(current.price, desired)) patch.price = mergePrices(current.price, desired);
         }
         if (Object.keys(patch).length === 0) return { id, productNumber, changed: false };
 
         await this.#request(path, { method: 'PATCH', data: patch });
         const saved = await read();
         if ((stock !== undefined && saved.stock !== stock)
-            || (desiredPrice !== null && !pricesMatch(saved.price, desiredPrice))
+            || (desired.length && !pricesMatch(saved.price, desired))
             || (patch.price !== undefined && !priceListsMatch(saved.price, patch.price))) {
             throw new Error('price_stock_write_not_confirmed');
         }

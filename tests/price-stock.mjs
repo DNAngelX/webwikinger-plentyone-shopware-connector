@@ -54,4 +54,22 @@ product.price = [euroPrice, foreignPrice];
 await shop.upsertProduct({ id, productNumber, name: 'Updated fixture', price: [{ ...euroPrice, gross: 12.5 }] });
 assert.deepEqual(product.price, [{ ...euroPrice, gross: 12.5 }, foreignPrice]);
 
+const franc = 'e'.repeat(32);
+const regulationPrice = { net: 8, gross: 9, linked: false };
+product.price[0].listPrice = { net: 19, gross: 21, linked: false };
+product.price[0].regulationPrice = regulationPrice;
+const managed = [
+    { ...euroPrice, listPrice: null },
+    { currencyId: franc, net: 10, gross: 11, linked: false, listPrice: { net: 14, gross: 15, linked: false } },
+];
+assert.equal((await shop.updatePriceStock({ id, productNumber, prices: managed })).changed, true);
+assert.deepEqual(product.price, [{ ...managed[0], regulationPrice }, foreignPrice, managed[1]]);
+assert.equal((await shop.updatePriceStock({ id, productNumber, prices: managed })).changed, false);
+await assert.rejects(() => shop.updatePriceStock({ id, productNumber, prices: [managed[0], managed[0]] }),
+    /invalid_product_price_currency/);
+await assert.rejects(() => shop.updatePriceStock({ id, productNumber, prices: managed, price: euroPrice }),
+    /invalid_price_stock_payload/);
+await shop.upsertProduct({ id, productNumber, name: 'Updated fixture', price: managed }, { contextualPrices: true });
+assert.deepEqual(product.price.find(price => price.currencyId === zloty), foreignPrice);
+
 console.log('Stock and price update only the selected fields, preserve other prices, and skip unchanged writes.');

@@ -20,7 +20,7 @@ export async function inspectDomain(source, target, configuration) {
                 [kind, (configuration.mappings[kind] ?? []).map(row => row.shopwareId)]),
             ['propertyOption', [...(configuration.mappings.propertyOption ?? []), ...dynamicProperties.flatMap(rule => rule.values)].map(row => row.shopwareId)],
             ['propertyGroup', dynamicProperties.map(rule => rule.shopwareGroupId).filter(Boolean)],
-            ['currency', configuration.priceCurrencyId ? [configuration.priceCurrencyId] : []],
+            ['currency', [configuration.priceCurrencyId, ...(configuration.priceContexts ?? []).map(row => row.shopwareCurrencyId)].filter(Boolean)],
             ['product', (configuration.productOverrides ?? []).map(row => row.shopwareId).filter(Boolean)],
         ];
         for (const [kind, ids] of groups) {

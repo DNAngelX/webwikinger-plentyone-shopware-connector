@@ -465,8 +465,9 @@ secret configuration so each invocation can obtain a fresh session.
 ### Refresh prices and stock independently
 
 Enable `jobs.stocks`, `jobs.prices` or both on the connection. For prices,
-set `priceCurrencyId` to the Shopware currency represented by the mapped gross
-and net catalogue fields. The stock job uses the mapped catalogue stock,
+use the contextual sale-price lookup below or set `priceCurrencyId` to the
+Shopware currency represented by the mapped gross and net catalogue fields.
+The stock job uses the mapped catalogue stock,
 replacing negative net quantities with zero.
 
 Preview with `node relay/run-plan.mjs <draft-revision> --price-stock`. After
@@ -478,8 +479,31 @@ a write. The run log distinguishes this job from a full catalogue run.
 
 Use the same scheduler lock for the full catalogue and price/stock invocations
 for one connection. Stock and prices are still read via the native catalogue
-selection and its existing pagination. Price tiers, currency conversions and
-watermarks for changed items are separate work.
+selection and its existing pagination.
+
+### Resolve PlentyONE sale prices by country and order origin
+
+In the setup UI under **Verkaufspreise aus PlentyONE**, add an ordered rule
+for every currency to manage. The equivalent REST and MCP configuration
+uses the `priceContexts` array with `shopwareSalesChannelId`, `countryCode`,
+`currencyCode`, and `shopwareCurrencyId`. Set up the sales channel's
+PlentyONE order origin in `channelAssignments` first. The lookup also uses
+the configured PlentyONE client and a quantity of one.
+
+For each destination currency, the first rule with an applicable base price
+wins. Its higher recommended retail price becomes the Shopware list price.
+When the matching rule has no higher recommendation, the previous list price
+for that currency is cleared. Other currencies and their prices are retained.
+A missing or invalid PlentyONE base price is reported for that currency and
+blocks the product row before any change in Shopware. The relay checks the
+destination currency IDs against Shopware's ISO currency codes.
+
+The full product run and the price-only run use these rules when present.
+The rules replace the mapped gross and net price fields for those runs and
+remove the need for `SHOPWARE_CURRENCY_ID` in the full product run. Use the
+Shopware system currency when creating a product that requires a base price.
+This feature writes the base prices per currency. Quantity tiers and
+Shopware rule-based pricing have their own data model.
 
 ## Migrate saved settings from the previous connector
 

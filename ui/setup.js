@@ -17,6 +17,9 @@ const removeMappings = document.getElementById('remove-mappings');
 const dynamicPropertyPanel = document.getElementById('dynamic-properties');
 const dynamicPropertyRules = document.getElementById('dynamic-property-rules');
 const addDynamicProperty = document.getElementById('add-dynamic-property');
+const priceContextPanel = document.getElementById('price-contexts');
+const priceContextRows = document.getElementById('price-context-rows');
+const addPriceContext = document.getElementById('add-price-context');
 const draftList = document.getElementById('drafts');
 const draftState = document.getElementById('drafts-state');
 const paging = document.querySelector('.pagination');
@@ -91,6 +94,10 @@ function productDetailIssue(code) {
     }
     if (code === 'product_dynamic_property_limit') return 'Die Kombination aus festen und freien Eigenschaftswerten enthält mehr als 100 Shopware-Optionen.';
     const [reason, field] = code.split(':');
+    if (reason === 'sales_price_missing') return 'PlentyONE hat für ' + field + ' keinen passenden Verkaufspreis.';
+    if (reason === 'sales_price_lookup_failed') return 'Der Verkaufspreis für ' + field + ' konnte in PlentyONE nicht ermittelt werden.';
+    if (code.endsWith(':price_context_shopware_currency_mismatch')) return 'Die Shopware-Währungs-ID gehört nicht zum gewählten Währungscode.';
+    if (code.endsWith(':price_context_shopware_channel_missing')) return 'Der Verkaufskanal fehlt in Shopware.';
     if (reason === 'product_dynamic_property_unmapped') return 'Für die PlentyONE-Eigenschaft ' + field + ' fehlt eine Wertzuordnung.';
     if (reason === 'product_dynamic_property_value_invalid') return 'Für die PlentyONE-Eigenschaft ' + field + ' fehlt ein gültiger Wert in der gewählten Sprache.';
     if (reason === 'product_field_invalid' && Object.hasOwn(productDetailLabels, field)) {
@@ -120,6 +127,8 @@ const catalogueErrors = {
     catalogue_required: 'Der gespeicherte Entwurf hat keinen Katalog.',
     wrong_catalogue_template: 'Der Katalog verwendet eine andere Vorlage als „shopware-products“.',
     catalogue_preview_failed: 'PlentyONE konnte den Katalog nicht auslesen. Prüfe die Filter und Feldzuordnungen im Katalog.',
+    sales_price_context_unknown: 'PlentyONE kennt ein Land oder eine Währung der Preisregeln nicht.',
+    price_context_currency_override: 'Die Währungen für diesen Lauf sind im Entwurf festgelegt.',
 };
 const runLabels = {
     completed: 'Abgeschlossen', no_work: 'Keine Katalogtreffer',
@@ -127,6 +136,7 @@ const runLabels = {
 };
 const runDate = new Intl.DateTimeFormat('de-DE', { dateStyle: 'short', timeStyle: 'short' });
 const mappings = Object.fromEntries([...mappingKind.options].map(option => [option.value, []]));
+let priceContexts = [];
 const mappingTitles = {
     channel: ['PlentyONE-Auftragsherkunft', 'Shopware-Verkaufskanal'],
     payment: ['PlentyONE-Zahlungsart', 'Shopware-Zahlungsart'],
@@ -215,6 +225,10 @@ async function api(path, body) {
         }
         if (data.field === 'orderImport') {
             throw new Error('Prüfe Standort-ID, Lager-ID, Startstatus und den dreistelligen Währungscode.');
+        }
+        if (data.field === 'priceContexts') {
+            priceContextPanel.open = true;
+            throw new Error('Verwende jede Kombination aus Verkaufskanal, Land und Währung nur einmal. Pro Währungscode ist eine Shopware-Währungs-ID möglich.');
         }
         const field = typeof data.field === 'string' && /^[a-zA-Z_]{1,60}$/.test(data.field)
             ? ' · ' + data.field : '';
@@ -305,6 +319,72 @@ function dynamicButton(text, action) {
     button.textContent = text;
     button.addEventListener('click', action);
     return button;
+}
+
+function showPriceContexts() {
+    priceContextRows.replaceChildren();
+    for (const [index, rule] of priceContexts.entries()) {
+        const group = document.createElement('fieldset');
+        const legend = document.createElement('legend');
+        legend.textContent = 'Preisregel ' + (index + 1);
+        const fields = document.createElement('div');
+        fields.className = 'fields';
+        fields.append(dynamicInput('shopwareSalesChannelId', 'Zugeordnete Shopware-Verkaufskanal-ID', 32, rule),
+            dynamicInput('countryCode', 'PlentyONE-Ländercode, z. B. DE', 2, rule),
+            dynamicInput('currencyCode', 'Währungscode, z. B. EUR', 3, rule),
+            dynamicInput('shopwareCurrencyId', 'Shopware-Währungs-ID', 32, rule));
+        const actions = document.createElement('div');
+        actions.className = 'actions reference-actions';
+        for (const [delta, title] of [[-1, 'Nach oben'], [1, 'Nach unten']]) {
+            const destination = index + delta;
+            const move = dynamicButton(title, () => {
+                [priceContexts[index], priceContexts[destination]] = [priceContexts[destination], rule];
+                showPriceContexts();
+                priceContextRows.children[destination].querySelector('input').focus();
+            });
+            move.disabled = destination < 0 || destination >= priceContexts.length;
+            actions.append(move);
+        }
+        actions.append(dynamicButton('Preisregel entfernen', () => {
+            priceContexts.splice(index, 1);
+            showPriceContexts();
+            addPriceContext.focus();
+        }));
+        group.append(legend, fields, actions);
+        priceContextRows.append(group);
+    }
+    addPriceContext.disabled = priceContexts.length >= 25;
+}
+
+addPriceContext.addEventListener('click', () => {
+    priceContexts.push({ shopwareSalesChannelId: '', countryCode: '', currencyCode: '', shopwareCurrencyId: '' });
+    showPriceContexts();
+    priceContextRows.lastElementChild.querySelector('input').focus();
+});
+
+function normalizedPriceContexts(channels) {
+    const mappedChannels = new Set(channels.map(row => row.shopwareId));
+    const shopwareId = /^[a-f0-9]{32}$/;
+    return priceContexts.map((row, index) => {
+        const shopwareSalesChannelId = row.shopwareSalesChannelId.trim();
+        const shopwareCurrencyId = row.shopwareCurrencyId.trim();
+        const countryCode = row.countryCode.trim().toUpperCase();
+        const currencyCode = row.currencyCode.trim().toUpperCase();
+        const fields = {
+            shopwareSalesChannelId: shopwareId.test(shopwareSalesChannelId) && mappedChannels.has(shopwareSalesChannelId),
+            shopwareCurrencyId: shopwareId.test(shopwareCurrencyId),
+            countryCode: /^[A-Z]{2}$/.test(countryCode),
+            currencyCode: /^[A-Z]{3}$/.test(currencyCode),
+        };
+        const invalid = Object.keys(fields).find(field => !fields[field]);
+        if (invalid) {
+            priceContextPanel.open = true;
+            priceContextRows.children[index].querySelector('[data-field=' + invalid + ']').focus();
+            throw new Error(invalid === 'shopwareSalesChannelId' ? 'Wähle für die Preisregel einen bereits zugeordneten Verkaufskanal.'
+                : 'Prüfe die markierte Angabe in der Preisregel.');
+        }
+        return { shopwareSalesChannelId, countryCode, currencyCode, shopwareCurrencyId };
+    });
 }
 
 function showDynamicProperties() {
@@ -427,6 +507,7 @@ function configuration() {
         plentyClientId: Number(fields.get('plentyClientId')),
         catalogueId: fields.get('catalogueId') || null,
         priceCurrencyId: fields.get('priceCurrencyId') || null,
+        ...(priceContexts.length ? { priceContexts: normalizedPriceContexts(channel) } : {}),
         ...(fields.has('exportCrossSelling') ? { exportCrossSelling: true } : {}),
         channelAssignments: channel.map(row => ({ plentyReferrerId: Number(row.plentyId), shopwareSalesChannelId: row.shopwareId })),
         mappings: typedMappings,
@@ -509,6 +590,10 @@ function refreshMaintenanceConnection(key, status) {
     showIssuesConnection(null);
     form.reset();
     for (const kind of Object.keys(mappings)) mappings[kind] = [];
+    priceContexts = [];
+    dynamicProperties = [];
+    showPriceContexts();
+    showDynamicProperties();
     showMappings();
     showTransportOptions();
 }
@@ -579,6 +664,8 @@ async function openDraft(revision) {
             }
         }
         showMappings();
+        priceContexts = structuredClone(config.priceContexts ?? []);
+        showPriceContexts();
         dynamicProperties = structuredClone(config.dynamicProperties ?? []);
         showDynamicProperties();
         showReport(report, 'Entwurf geladen', true);

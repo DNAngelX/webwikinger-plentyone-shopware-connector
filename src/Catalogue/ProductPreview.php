@@ -44,9 +44,13 @@ final class ProductPreview
         if ($priceStock === null && ($tax === null || !isset($taxMappings[$tax]) || !self::isShopwareId($taxMappings[$tax]))) {
             $issues[] = 'tax_mapping_required';
         }
-        if (($priceStock === null || $priceStock['prices']) && (!self::nonNegativeNumber($row['priceGross'] ?? null)
-            || !self::nonNegativeNumber($row['priceNet'] ?? null))) {
-            $issues[] = 'valid_price_required';
+        if ($priceStock === null || $priceStock['prices']) {
+            if (isset($row['_contextualPrices'])) {
+                $issues = array_merge($issues, $row['_contextualPrices']['issues']);
+            } elseif (!self::nonNegativeNumber($row['priceGross'] ?? null)
+                || !self::nonNegativeNumber($row['priceNet'] ?? null)) {
+                $issues[] = 'valid_price_required';
+            }
         }
         $stock = $row['stock'] ?? null;
         if (($priceStock === null || $priceStock['stocks']) && self::stockValue($stock, $priceStock !== null) === null) {
@@ -85,11 +89,12 @@ final class ProductPreview
         array $diagnostic,
         array $details,
         array $taxMappings,
-        string $currencyId,
+        ?string $currencyId,
         string $sourceKey,
         array $overrides
     ): array {
-        if (!self::isShopwareId($currencyId)) {
+        $contextPrices = $row['_contextualPrices']['prices'] ?? null;
+        if ($contextPrices === null && !self::isShopwareId($currencyId)) {
             throw new InvalidArgumentException('currency_id_invalid');
         }
 
@@ -101,7 +106,7 @@ final class ProductPreview
             'stock' => (int)($row['stock'] ?? 0),
             'active' => filter_var($row['active'] ?? false, FILTER_VALIDATE_BOOLEAN),
             'taxId' => $taxMappings[(int)$row['plentyTaxId']],
-            'price' => [self::price($row, $currencyId)],
+            'price' => $contextPrices ?? [self::price($row, $currencyId)],
             'parentId' => $diagnostic['parentVariationId'] !== null
                 ? ($overrides[$diagnostic['parentVariationId']] ?? self::shopwareId($sourceKey, $diagnostic['parentVariationId'])) : null,
         ];
@@ -180,22 +185,26 @@ final class ProductPreview
                 continue;
             }
             ++$valid;
-            if ($sourceKey === null || ($currencyId === null && ($priceStock === null || $priceStock['prices']))) {
+            $row = $rows[$index];
+            $contextPrices = $row['_contextualPrices']['prices'] ?? null;
+            if ($sourceKey === null || ($currencyId === null && $contextPrices === null
+                && ($priceStock === null || $priceStock['prices']))) {
                 continue;
             }
             if ($priceStock !== null) {
-                $row = $rows[$index];
                 $product = ['id' => $entry['shopwareProductId'], 'productNumber' => $entry['productNumber']];
                 if ($priceStock['stocks']) {
                     $product['stock'] = self::stockValue($row['stock'], true);
                 }
                 if ($priceStock['prices']) {
-                    $product['price'] = self::price($row, $currencyId);
+                    $product += $contextPrices === null
+                        ? ['price' => self::price($row, $currencyId)]
+                        : ['prices' => $contextPrices];
                 }
                 $products[] = $product;
                 continue;
             }
-            $product = self::prepareValidated($rows[$index], $entry, $details[$index], $taxMappings, $currencyId, $sourceKey, $overrides);
+            $product = self::prepareValidated($row, $entry, $details[$index], $taxMappings, $currencyId, $sourceKey, $overrides);
             if (isset($overrides[$id])) {
                 $needsExisting[] = $product['id'];
             }

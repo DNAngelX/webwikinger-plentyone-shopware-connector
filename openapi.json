@@ -1432,6 +1432,7 @@
                     "page": { "type": "integer", "minimum": 1 },
                     "nextPage": { "type": ["integer", "null"], "minimum": 1 },
                     "targeted": { "type": "array", "items": { "type": "integer", "minimum": 1 } },
+                    "priceSource": { "const": "contextual", "description": "PlentyONE resolved base and list prices using the configured contexts." },
                     "exportCrossSelling": { "const": true, "description": "This plan includes Cross-Selling for main variations." },
                     "job": { "const": "price-stock" },
                     "selected": { "type": "object", "properties": {
@@ -1487,6 +1488,17 @@
                       "items": {
                         "type": "object",
                         "properties": {
+                          "price": {
+                            "description": "Shopware price rows for a full product, or the single mapped price for a price-stock plan.",
+                            "oneOf": [
+                              {"type": "array", "items": {"$ref": "#/components/schemas/ShopwareBasePrice"}},
+                              {"$ref": "#/components/schemas/ShopwareBasePrice"}
+                            ]
+                          },
+                          "prices": {
+                            "description": "Contextual base prices for a price-stock plan.",
+                            "type": "array", "items": {"$ref": "#/components/schemas/ShopwareBasePrice"}
+                          },
                           "crossSelling": {
                             "type": "object", "additionalProperties": false,
                             "properties": {
@@ -1852,6 +1864,30 @@
           }
         ]
       },
+      "ShopwarePriceAmounts": {
+        "type": "object",
+        "required": ["gross", "net", "linked"],
+        "properties": {
+          "gross": {"type": "number", "minimum": 0},
+          "net": {"type": "number", "minimum": 0},
+          "linked": {"type": "boolean"}
+        }
+      },
+      "ShopwareBasePrice": {
+        "allOf": [
+          {"$ref": "#/components/schemas/ShopwarePriceAmounts"},
+          {
+            "type": "object",
+            "required": ["currencyId"],
+            "properties": {
+              "currencyId": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+              "listPrice": {
+                "oneOf": [{"$ref": "#/components/schemas/ShopwarePriceAmounts"}, {"type": "null"}]
+              }
+            }
+          }
+        ]
+      },
       "SetupConfiguration": {
         "type": "object",
         "properties": {
@@ -1890,6 +1926,22 @@
             "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"
           },
           "priceCurrencyId": { "type": ["string", "null"], "pattern": "^[a-f0-9]{32}$" },
+          "priceContexts": {
+            "type": "array",
+            "maxItems": 25,
+            "description": "Optional PlentyONE sale-price lookups. The first matching context per Shopware currency supplies the base and list prices.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["shopwareSalesChannelId", "countryCode", "currencyCode", "shopwareCurrencyId"],
+              "properties": {
+                "shopwareSalesChannelId": { "type": "string", "pattern": "^[a-f0-9]{32}$" },
+                "countryCode": { "type": "string", "pattern": "^[A-Z]{2}$" },
+                "currencyCode": { "type": "string", "pattern": "^[A-Z]{3}$" },
+                "shopwareCurrencyId": { "type": "string", "pattern": "^[a-f0-9]{32}$" }
+              }
+            }
+          },
           "channelAssignments": {
             "type": "array",
             "maxItems": 250,

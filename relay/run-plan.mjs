@@ -162,25 +162,39 @@ try {
         throw new Error('unexpected_shopware_target');
     }
     const query = new URLSearchParams();
-    if (!priceStock && !imagesOnly) {
+    const priceContexts = draft.configuration.priceContexts ?? [];
+    const contextual = priceContexts.length > 0 && !imagesOnly && (!priceStock || jobs.prices);
+    if (!priceStock && !imagesOnly && !contextual) {
         const currency = required('SHOPWARE_CURRENCY_ID');
         if (!shopwareId.test(currency)) throw new Error('invalid_SHOPWARE_CURRENCY_ID');
         query.set('currencyId', currency);
     }
-    if (priceStock && jobs.prices && !shopwareId.test(draft.configuration.priceCurrencyId ?? '')) {
+    if (priceStock && jobs.prices && !contextual && !shopwareId.test(draft.configuration.priceCurrencyId ?? '')) {
         throw new Error('price_currency_required');
     }
     if (priceStock) query.set('job', 'price-stock');
     const exportCrossSelling = draft.configuration.exportCrossSelling === true;
-    if (imagesOnly && (draft.configuration.dynamicProperties?.length || exportCrossSelling)) query.set('job', 'images');
+    if (imagesOnly && (draft.configuration.dynamicProperties?.length || exportCrossSelling || priceContexts.length)) query.set('job', 'images');
     if (targeted) query.set('variationIds', variationIds.join(','));
     if (page !== null) query.set('page', String(page));
     const preview = await request(api + 'setup/drafts/' + revision + '/catalogue-preview?' + query);
     if (!priceStock && !imagesOnly && exportCrossSelling && preview.exportCrossSelling !== true) {
         throw new Error('cross_selling_source_unavailable');
     }
-    if (apply && !priceStock && !imagesOnly && (exportCrossSelling
-        || preview.products.some(product => Object.hasOwn(product, 'catalogueAssociations')))) {
+    if (contextual) {
+        const currencyIds = new Set(priceContexts.map(context => context.shopwareCurrencyId));
+        if (preview.priceSource !== 'contextual' || preview.products.length !== preview.validCount
+            || preview.products.some(product => {
+                const prices = priceStock ? product.prices : product.price;
+                return !Array.isArray(prices) || prices.length !== currencyIds.size
+                    || new Set(prices.map(price => price?.currencyId)).size !== currencyIds.size
+                    || prices.some(price => !currencyIds.has(price?.currencyId) || !Object.hasOwn(price, 'listPrice'));
+            })) {
+            throw new Error('contextual_prices_source_unavailable');
+        }
+    }
+    if (apply && (contextual || (!priceStock && !imagesOnly && (exportCrossSelling
+        || preview.products.some(product => Object.hasOwn(product, 'catalogueAssociations')))))) {
         guard = true;
         await beforeWrite();
     }
@@ -260,6 +274,7 @@ try {
             .then(async token => {
                 const shopware = new ShopwareAdmin(shopwareBase, token, connection);
                 await assertShopwareInstallation(shopware, connectionState?.targetIdentity);
+                if (contextual) await shopware.verifyPriceContexts(priceContexts);
                 return shopware;
             });
         for (const id of targets) {
@@ -275,8 +290,9 @@ try {
                 const shopware = await shopwareClient();
                 await beforeWrite();
                 if (priceStock) {
-                    if (Object.hasOwn(product, 'price') !== jobs.prices || Object.hasOwn(product, 'stock') !== jobs.stocks
-                        || (jobs.prices && product.price?.currencyId !== draft.configuration.priceCurrencyId)) {
+                    if (Object.hasOwn(product, 'price') !== (jobs.prices && !contextual)
+                        || Object.hasOwn(product, 'prices') !== contextual || Object.hasOwn(product, 'stock') !== jobs.stocks
+                        || (jobs.prices && !contextual && product.price?.currencyId !== draft.configuration.priceCurrencyId)) {
                         throw new Error('unexpected_price_stock_fields');
                     }
                     summary.confirmed.push(await shopware.updatePriceStock(product));
@@ -291,6 +307,7 @@ try {
                     }
                     const saved = await shopware.upsertProduct(shopwareProduct, {
                         existingOnly: mappedIds.has(product.id), changeParentOptions: !mappedIds.has(product.parentId),
+                        contextualPrices: contextual,
                     });
                     if (catalogueAssociations !== undefined) {
                         if (dynamicPropertyOptions?.length) {

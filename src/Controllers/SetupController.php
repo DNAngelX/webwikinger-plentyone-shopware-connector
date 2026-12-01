@@ -48,7 +48,7 @@ class SetupController extends Controller
                 'catalogue.template', 'catalogue.preview', 'run.report', 'run.list', 'reference.list',
                 'connection.state', 'connection.change', 'catalogue.issues', 'catalogue.retry', 'automation.schedule',
                 'connection.domain', 'connection.cleanup', 'catalogue.product-details', 'catalogue.product-associations',
-                'catalogue.dynamic-properties', 'catalogue.cross-selling'],
+                'catalogue.dynamic-properties', 'catalogue.cross-selling', 'catalogue.contextual-prices'],
         ]);
     }
 
@@ -183,7 +183,12 @@ class SetupController extends Controller
         if (!in_array($job, ['catalogue', 'price-stock', 'images'], true)) {
             return $response->json(['error' => 'invalid_catalogue_job'], 422);
         }
-        if ($job === 'price-stock' && $draft->configuration['jobs']['prices']) {
+        if (!empty($draft->configuration['priceContexts']) && $job !== 'images'
+            && ($job !== 'price-stock' || $draft->configuration['jobs']['prices'])) {
+            if ($currencyId !== null) {
+                return $response->json(['error' => 'price_context_currency_override'], 422);
+            }
+        } elseif ($job === 'price-stock' && $draft->configuration['jobs']['prices']) {
             $configuredCurrency = $draft->configuration['priceCurrencyId'] ?? null;
             if ($configuredCurrency === null) {
                 return $response->json(['error' => 'price_currency_required'], 422);

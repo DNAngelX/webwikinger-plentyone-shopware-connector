@@ -45,6 +45,12 @@ const configuration = z.strictObject({
     plentyClientId: z.number().int().positive(),
     catalogueId: key.nullable().optional(),
     priceCurrencyId: z.string().regex(/^[a-f0-9]{32}$/).nullable().optional(),
+    priceContexts: z.array(z.strictObject({
+        shopwareSalesChannelId: shopwareId,
+        countryCode: z.string().regex(/^[A-Z]{2}$/),
+        currencyCode: z.string().regex(/^[A-Z]{3}$/),
+        shopwareCurrencyId: shopwareId,
+    })).max(25).optional(),
     exportCrossSelling: z.boolean().optional(),
     channelAssignments: z.array(z.strictObject({
         shopwareSalesChannelId: key,
