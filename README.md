@@ -1070,11 +1070,12 @@ Pass `nextCursor` as `before` to continue and `limit` to request up to 100 rows.
 An empty result indicates a missing legacy receipt table only when
 `sourceAvailable` is false. The endpoint requires the Shopware `order:read` ACL.
 
-In PlentyONE 0.2.100 and later, open the released connection in Terra and
+In PlentyONE 0.2.101 and later, open the released connection in Terra and
 choose **Alte Bestellreferenzen übernehmen**. Import the JSON selection from
 Shopware or paste the order IDs and pick the assigned channel. Queue
 **Bestellreferenzen prüfen**. The configured relay returns one result per
-order. Pause the connection and preview again if the initial review ran
+order. For a first review, pause the connection so the relay can verify and
+pin the Shopware installation using the configured credentials. Pause and preview again if the initial review ran
 while it was active. Select verified rows and choose **Ausgewählte Referenzen
 übernehmen**. The relay rechecks the subset before registering each reference
 and displays per-order results. You can retry failed rows in the same paused

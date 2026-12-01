@@ -417,14 +417,14 @@
     "/connections/{connectionKey}/legacy-order-review/{action}": {
       "parameters": [
         {"name": "connectionKey", "in": "path", "required": true, "schema": {"type": "string"}},
-        {"name": "action", "in": "path", "required": true, "schema": {"enum": ["preview", "apply", "claim", "renew", "finish"]}}
+        {"name": "action", "in": "path", "required": true, "schema": {"enum": ["preview", "apply", "claim", "bind", "renew", "finish"]}}
       ],
       "post": {
         "operationId": "updateLegacyOrderJob",
         "summary": "Queue a review or adopt confirmed references while the connection is paused",
         "requestBody": {"required": true, "content": {"application/json": {"schema": {
           "type": "object",
-          "description": "Preview requires stateVersion from the connection, salesChannelId, orderIds, requestKey and expectedJobId (null for the first job). Apply requires requestKey, expectedJobId and selected orderIds from the confirmed preview on the same paused connection. The relay uses claim with workerKey, or renew and finish with workerKey and jobId. Finish passes entries or error.",
+          "description": "Preview requires stateVersion from the connection, salesChannelId, orderIds, requestKey and expectedJobId (null for the first job). The relay confirms the Shopware installation when a paused connection is reviewed for the first time. Apply requires requestKey, expectedJobId and selected orderIds from the confirmed preview on the same paused connection. The relay uses claim with workerKey, or bind, renew and finish with workerKey and jobId. Bind passes targetIdentity. Finish passes entries or error.",
           "properties": {
             "stateVersion": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
             "salesChannelId": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
@@ -434,6 +434,7 @@
             "expectedJobId": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"},
             "workerKey": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
             "jobId": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+            "targetIdentity": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
             "entries": {"type": "array", "items": {"$ref": "#/components/schemas/LegacyOrderJobEntry"}},
             "error": {"type": "string"}
           }
@@ -3222,7 +3223,8 @@
               "scope": {"type": "object", "required": ["revision", "stateVersion", "targetIdentity", "status"], "properties": {
                 "revision": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
                 "stateVersion": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
-                "targetIdentity": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+                "targetIdentity": {"type": "string", "pattern": "^(?:[a-f0-9]{32})?$"},
+                "requestedStateVersion": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
                 "status": {"enum": ["active", "paused"]}
               }},
               "salesChannelId": {"type": "string", "pattern": "^[a-f0-9]{32}$"},

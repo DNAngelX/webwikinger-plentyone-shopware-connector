@@ -96,6 +96,31 @@ class ConnectionRepository
         return ['connectionKey' => $key, 'change' => $this->currentPlan($current)];
     }
 
+    public function bindInstallation(string $key, string $revision, string $expected, string $identity): array
+    {
+        $owner = $this->lifecycle->beginWrite(ConnectionLifecycle::STATE, $key);
+        try {
+            $current = $this->lifecycle->find($key);
+            if ($current?->status !== 'paused' || $current->revision !== $revision) {
+                return ['error' => 'order_legacy_connection_changed'];
+            }
+            $version = hash('sha256', $key . ':' . $expected . ':' . $revision . ':installation:' . $identity);
+            if ($current->targetIdentity === $identity && $current->stateVersion === $version) {
+                return $this->report($current);
+            }
+            if ($current->stateVersion !== $expected || $current->targetIdentity !== '') {
+                return ['error' => 'order_legacy_connection_changed'];
+            }
+            $current->targetIdentity = $identity;
+            $current->stateVersion = $version;
+            $current->updatedAt = time();
+
+            return $this->report($this->save($current));
+        } finally {
+            $this->lifecycle->release($key, [ConnectionLifecycle::STATE], $owner);
+        }
+    }
+
     public function domainChange(string $key, string $action, array $input): array
     {
         $lock = $this->lockKey($key);

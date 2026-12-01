@@ -1579,6 +1579,12 @@ function showConnectionState(state, draft) {
     connectionStatus.textContent = messages[state.status] || 'Unbekannter Verbindungsstatus.';
 }
 
+window.addEventListener('webwikinger:legacy-order-bound', ({ detail: state }) => {
+    if (stateDraft?.key === state.connectionKey && stateDraft.revision === state.revision) {
+        showConnectionState(state, stateDraft);
+    }
+});
+
 function refreshMaintenanceConnection(key, status) {
     if (status === 'purged') loadDrafts(page);
     if (stateDraft?.key !== key) return;

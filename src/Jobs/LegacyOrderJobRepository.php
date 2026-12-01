@@ -8,6 +8,7 @@ use Plenty\Modules\Plugin\DataBase\Contracts\DataBase;
 use RuntimeException;
 use WebwikingerShopware\Models\LegacyOrderJob;
 use WebwikingerShopware\Setup\ConnectionLifecycle;
+use WebwikingerShopware\Setup\ConnectionRepository;
 use WebwikingerShopware\Setup\DraftRepository;
 
 class LegacyOrderJobRepository
@@ -15,7 +16,12 @@ class LegacyOrderJobRepository
     private const LOCKS = [ConnectionLifecycle::LEGACY_ORDERS];
     private const LEASE_SECONDS = 300;
 
-    public function __construct(private DataBase $database, private DraftRepository $drafts, private ConnectionLifecycle $lifecycle)
+    public function __construct(
+        private DataBase $database,
+        private DraftRepository $drafts,
+        private ConnectionLifecycle $lifecycle,
+        private ConnectionRepository $connections
+    )
     {
     }
 
@@ -37,7 +43,7 @@ class LegacyOrderJobRepository
                 'preview' => $this->preview($key, $job, $input),
                 'apply' => $this->apply($key, $job, $input),
                 'claim' => $this->claim($job, $input),
-                'renew', 'finish' => $this->complete($key, $job, $action, $input),
+                'bind', 'renew', 'finish' => $this->complete($key, $job, $action, $input),
             };
         } finally {
             $this->lifecycle->release($key, self::LOCKS, $owner);
@@ -51,7 +57,7 @@ class LegacyOrderJobRepository
         $channel = LegacyOrderJobInput::hex($input['salesChannelId'] ?? null, 32);
         $ids = LegacyOrderJobInput::ids($input['orderIds'] ?? null);
         if ($job?->jobId === $id) {
-            return $job->action === 'preview' && $job->scope['stateVersion'] === $version
+            return $job->action === 'preview' && ($job->scope['requestedStateVersion'] ?? $job->scope['stateVersion']) === $version
                 && $job->salesChannelId === $channel && $job->orderIds === $ids
                 ? ['job' => $this->entry($job)] : ['error' => 'order_legacy_job_changed'];
         }
@@ -59,8 +65,11 @@ class LegacyOrderJobRepository
             return ['error' => 'order_legacy_job_changed'];
         }
         $state = $this->lifecycle->find($key);
-        if ($state?->stateVersion !== $version || !in_array($state->status, ['active', 'paused'], true) || $state->targetIdentity === '') {
+        if ($state?->stateVersion !== $version || !in_array($state->status, ['active', 'paused'], true)) {
             return ['error' => 'order_legacy_connection_unverified'];
+        }
+        if ($state->targetIdentity === '' && $state->status !== 'paused') {
+            return ['error' => 'order_legacy_pause_required'];
         }
         $draft = $this->drafts->get($state->revision);
         if ($draft?->connectionKey !== $key || !in_array($channel, array_column($draft->configuration['channelAssignments'], 'shopwareSalesChannelId'), true)) {
@@ -68,7 +77,8 @@ class LegacyOrderJobRepository
         }
         $job = $job ?? pluginApp(LegacyOrderJob::class);
         $job->connectionKey = $key;
-        $job->scope = ['revision' => $state->revision, 'stateVersion' => $version, 'targetIdentity' => $state->targetIdentity, 'status' => $state->status];
+        $job->scope = ['revision' => $state->revision, 'stateVersion' => $version, 'requestedStateVersion' => $version,
+            'targetIdentity' => $state->targetIdentity, 'status' => $state->status];
         $job->salesChannelId = $channel;
         $job->orderIds = $ids;
         $job->selectedIds = [];
@@ -146,6 +156,9 @@ class LegacyOrderJobRepository
         if ($job->status !== 'running' || $job->leaseUntil <= $now) {
             return ['error' => 'order_legacy_job_lease_changed'];
         }
+        if ($action === 'bind') {
+            return $this->bind($key, $job, LegacyOrderJobInput::hex($input['targetIdentity'] ?? null, 32));
+        }
         if ($action === 'renew') {
             if ($job->action !== 'apply' || !$this->samePausedState($key, $job)) {
                 return ['error' => 'order_legacy_connection_changed'];
@@ -158,6 +171,9 @@ class LegacyOrderJobRepository
             $job->errorCode = LegacyOrderJobInput::error($input['error']);
             $job->status = 'failed';
         } elseif ($job->action === 'preview') {
+            if ($job->scope['targetIdentity'] === '') {
+                return ['error' => 'order_legacy_connection_unverified'];
+            }
             $job->preview = LegacyOrderJobInput::entries($input['entries'] ?? null, $job->orderIds, 'preview');
             $job->status = 'reviewed';
         } else {
@@ -170,6 +186,25 @@ class LegacyOrderJobRepository
             $job->status = in_array('blocked', array_column($entries, 'status'), true) ? 'partial' : 'applied';
         }
         $job->leaseUntil = 0;
+
+        return $this->save($job);
+    }
+
+    private function bind(string $key, LegacyOrderJob $job, string $identity): array
+    {
+        if ($job->action !== 'preview' || $job->scope['status'] !== 'paused') {
+            return ['error' => 'order_legacy_pause_required'];
+        }
+        if ($job->scope['targetIdentity'] !== '') {
+            return $job->scope['targetIdentity'] === $identity && $this->samePausedState($key, $job)
+                ? ['job' => $this->entry($job)] : ['error' => 'order_legacy_connection_changed'];
+        }
+        $status = $this->connections->bindInstallation($key, $job->scope['revision'], $job->scope['stateVersion'], $identity);
+        if (isset($status['error'])) {
+            return $status;
+        }
+        $job->scope['stateVersion'] = $status['stateVersion'];
+        $job->scope['targetIdentity'] = $identity;
 
         return $this->save($job);
     }

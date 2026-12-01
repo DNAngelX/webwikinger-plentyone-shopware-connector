@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import { randomUUID } from 'node:crypto';
-import { legacyOrderReviewId, reviewLegacyOrders } from './legacy-orders.mjs';
+import { inspectLegacyOrderInstallation, legacyOrderReviewId, reviewLegacyOrders } from './legacy-orders.mjs';
 import { shopwareOrderId } from './order-plan.mjs';
 
 const hash = /^[a-f0-9]{64}$/;
@@ -14,7 +14,8 @@ export async function workLegacyOrders(key, request, read, environment) {
     if (job === null) return null;
     if (job?.connectionKey !== key || job.status !== 'running' || !hash.test(job.id ?? '')
         || !hash.test(job.scope?.revision ?? '') || !hash.test(job.scope.stateVersion ?? '')
-        || !shopwareOrderId.test(job.scope.targetIdentity ?? '') || !shopwareOrderId.test(job.salesChannelId ?? '')
+        || (!shopwareOrderId.test(job.scope.targetIdentity ?? '') && job.scope.targetIdentity !== '')
+        || !shopwareOrderId.test(job.salesChannelId ?? '')
         || !['preview', 'apply'].includes(job.action)) {
         throw new Error('order_legacy_job_invalid');
     }
@@ -27,6 +28,16 @@ export async function workLegacyOrders(key, request, read, environment) {
     const gateway = (target, body) => body === undefined ? read(target) : request(target, body);
     let result;
     try {
+        let scope = job.scope;
+        if (job.action === 'preview' && scope.targetIdentity === '' && scope.status === 'paused') {
+            const targetIdentity = await inspectLegacyOrderInstallation(key, job.salesChannelId, scope.revision, read, environment);
+            const { job: binding } = await request(path + 'bind', { ...lease, targetIdentity });
+            if (binding?.id !== job.id || binding.status !== 'running' || binding.scope?.targetIdentity !== targetIdentity
+                || binding.scope.revision !== scope.revision || !hash.test(binding.scope.stateVersion ?? '')) {
+                throw new Error('order_legacy_job_unconfirmed');
+            }
+            scope = binding.scope;
+        }
         const ids = job.action === 'apply' ? job.selectedIds : job.orderIds;
         let approval;
         if (job.action === 'apply') {
@@ -34,10 +45,10 @@ export async function workLegacyOrders(key, request, read, environment) {
             if (job.scope.status !== 'paused' || ids.some(id => !preview.has(id))) {
                 throw new Error('order_legacy_selection_unverified');
             }
-            approval = legacyOrderReviewId(key, job.scope, job.salesChannelId, ids.map(id => preview.get(id)));
+            approval = legacyOrderReviewId(key, scope, job.salesChannelId, ids.map(id => preview.get(id)));
         }
         const report = await reviewLegacyOrders(key, job.salesChannelId, ids, gateway, environment, approval,
-            { stateVersion: job.scope.stateVersion, beforeWrite: verifyLease });
+            { stateVersion: scope.stateVersion, beforeWrite: verifyLease });
         result = { entries: report.entries };
     } catch (error) {
         result = { error: code.test(error.message ?? '') ? error.message : 'order_legacy_review_failed' };
@@ -46,7 +57,7 @@ export async function workLegacyOrders(key, request, read, environment) {
     try {
         reply = await request(path + 'finish', { ...lease, ...result });
     } catch (error) {
-        if (error.message !== 'order_legacy_job_result_invalid') throw error;
+        if (!['order_legacy_job_result_invalid', 'order_legacy_connection_unverified'].includes(error.message)) throw error;
         reply = await request(path + 'finish', { ...lease, error: error.message });
     }
     const finished = reply.job;

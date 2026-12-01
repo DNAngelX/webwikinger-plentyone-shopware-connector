@@ -79,6 +79,29 @@ export function legacyOrderReviewId(connectionKey, { stateVersion, revision, tar
     return createHash('sha256').update(JSON.stringify([connectionKey, stateVersion, revision, targetIdentity, channel, proposals])).digest('hex');
 }
 
+async function openLegacyOrderShop(connectionKey, configuration, environment) {
+    const transport = { allowPrivateHttp: configuration.transport === 'lanRelay' };
+    const target = shopwareOrigin(environment.SHOPWARE_CONNECTOR_URL, transport);
+    if (configuration.shopwareUrl === null ? environment.SHOPWARE_CONNECTOR_CONNECTION_KEY !== connectionKey
+        : configuration.shopwareUrl !== target) throw new Error('unexpected_shopware_target');
+    return new ShopwareAdmin(target, await shopwareAccessToken(target, environment, transport), transport);
+}
+
+export async function inspectLegacyOrderInstallation(connectionKey, channel, revision, request, environment) {
+    const draft = await request(prefix + 'setup/drafts/' + revision);
+    const configuration = draft.configuration;
+    if (draft.revision !== revision || configuration?.connectionKey !== connectionKey
+        || !nativeId(configuration.plentyClientId)
+        || !configuration.channelAssignments?.some(row => row.shopwareSalesChannelId === channel)) {
+        throw new Error('order_legacy_connection_unverified');
+    }
+    const shop = await openLegacyOrderShop(connectionKey, configuration, environment);
+    const [identity, missing] = await Promise.all([shop.installationId(), shop.missingReferences('salesChannel', [channel])]);
+    if (missing.length) throw new Error('order_legacy_channel_mismatch');
+
+    return identity;
+}
+
 export async function reviewLegacyOrders(connectionKey, channel, ids, request, environment, approval, options = {}) {
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(connectionKey ?? '') || !shopwareOrderId.test(channel ?? '')
         || !Array.isArray(ids) || !ids.length || ids.length > 100 || new Set(ids).size !== ids.length
@@ -98,11 +121,7 @@ export async function reviewLegacyOrders(connectionKey, channel, ids, request, e
     const assignment = configuration?.channelAssignments?.find(row => row.shopwareSalesChannelId === channel);
     if (draft.revision !== state.revision || configuration?.connectionKey !== connectionKey || !assignment
         || !nativeId(configuration.plentyClientId)) throw new Error('order_legacy_connection_unverified');
-    const transport = { allowPrivateHttp: configuration.transport === 'lanRelay' };
-    const target = shopwareOrigin(environment.SHOPWARE_CONNECTOR_URL, transport);
-    if (configuration.shopwareUrl === null ? environment.SHOPWARE_CONNECTOR_CONNECTION_KEY !== connectionKey
-        : configuration.shopwareUrl !== target) throw new Error('unexpected_shopware_target');
-    const shop = new ShopwareAdmin(target, await shopwareAccessToken(target, environment, transport), transport);
+    const shop = await openLegacyOrderShop(connectionKey, configuration, environment);
     await assertShopwareInstallation(shop, state.targetIdentity);
     const entries = [];
     for (const orderId of ids) {

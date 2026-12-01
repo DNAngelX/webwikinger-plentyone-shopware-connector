@@ -41,8 +41,9 @@
     const path = current => '/connections/' + encodeURIComponent(current.key) + '/legacy-order-review';
     const requestKey = () => crypto.randomUUID().replaceAll('-', '');
     const sameScope = current => current.job?.scope.stateVersion === current.state?.stateVersion;
-    const ready = current => current?.state?.revision === current?.revision && Boolean(current?.state?.targetIdentity)
-        && ['active', 'paused'].includes(current.state.status) && current.channels.length > 0;
+    const ready = current => Boolean(current?.state && current.state.revision === current.revision
+        && (current.state.status === 'paused' || (current.state.status === 'active' && current.state.targetIdentity))
+        && current.channels.length > 0);
     const selectable = current => ready(current) && sameScope(current) && current.state.status === 'paused'
         && current.job?.salesChannelId === channel.value && !pending(current.job);
     const validIds = ids => Array.isArray(ids) && ids.length > 0 && ids.length <= 100
@@ -60,7 +61,8 @@
     function render(current, previousId) {
         const job = current.job;
         if (previousId !== job?.id) current.selected.clear();
-        if (!job) status.textContent = current.state.status === 'active' ? 'Pausiere die Verbindung vor der Übernahme.' : '';
+        if (!job) status.textContent = !current.state.targetIdentity ? 'Der Relay bestätigt bei der ersten Prüfung die Shopware-Installation.'
+            : current.state.status === 'active' ? 'Pausiere die Verbindung vor der Übernahme.' : '';
         else if (!sameScope(current) && !pending(job)) status.textContent = 'Der letzte Bericht gehört zu einem anderen Verbindungsstand. Prüfe die Auswahl erneut.';
         else if (job.status === 'failed') status.textContent = errors[job.error] ?? 'Der Relay konnte die Übernahme nicht abschließen (' + job.error + ').';
         else status.textContent = ({
@@ -109,6 +111,15 @@
             if (view !== current) return;
             const previousId = current.job?.id;
             current.job = result.job;
+            if (!current.state.targetIdentity && current.job?.scope.targetIdentity && current.job.scope.revision === current.revision
+                && current.job.scope.requestedStateVersion === current.state.stateVersion) {
+                const state = await api('/connections/' + encodeURIComponent(current.key) + '/state');
+                if (view !== current) return;
+                if (state.revision === current.revision && state.stateVersion === current.job.scope.stateVersion) {
+                    current.state = state;
+                    window.dispatchEvent(new CustomEvent('webwikinger:legacy-order-bound', { detail: state }));
+                }
+            }
             current.loaded = true;
             if (current.job?.salesChannelId && !orders.value) {
                 channel.value = current.job.salesChannelId;
@@ -142,7 +153,7 @@
                 row.shopwareSalesChannelId + ' · Herkunft ' + row.plentyReferrerId, row.shopwareSalesChannelId)));
         }
         status.textContent = view && !ready(view)
-            ? 'Wähle die freigegebene Revision einer geprüften Verbindung mit zugeordnetem Shopware-Verkaufskanal.' : '';
+            ? 'Öffne die freigegebene Revision mit zugeordnetem Shopware-Verkaufskanal. Pausiere die Verbindung für die Erstprüfung.' : '';
         controls(view);
         const current = view;
         if (ready(current)) perform(current, () => api(path(current)));

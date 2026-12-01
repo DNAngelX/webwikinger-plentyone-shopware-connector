@@ -731,7 +731,7 @@ namespace {
     $boundOrderState = $lifecycle->find($ordersKey);
     $boundOrderState->targetIdentity = $receipt['installationId'];
     $database->save($boundOrderState);
-    $orderJobs = new LegacyOrderJobRepository($database, $drafts, $lifecycle);
+    $orderJobs = new LegacyOrderJobRepository($database, $drafts, $lifecycle, $repo);
     $goodOrder = str_repeat('5', 32);
     $blockedOrder = str_repeat('6', 32);
     $secondOrder = str_repeat('7', 32);
@@ -779,5 +779,30 @@ namespace {
     expect(1, $purgeOrder['plan']['counts']['legacyOrderJob'], 'Cleanup includes the old order review');
     $cleanup->execute($ordersKey, 'purge', ['planId' => $purgeOrder['plan']['id'], 'confirmConnectionKey' => $ordersKey]);
     expect(null, $orderJobs->show($ordersKey)['job'], 'Cleanup removes the old order review');
+
+    $newOrderKey = 'legacy-order-bind-test';
+    $unboundDraft = $drafts->save(array_replace($ordersDraft->configuration, ['connectionKey' => $newOrderKey]));
+    $unbound = $repo->change($newOrderKey, 'active', $unboundDraft, null);
+    $unboundPreview = array_replace($orderPreview, ['stateVersion' => $unbound['stateVersion'], 'expectedJobId' => null]);
+    expect('order_legacy_pause_required', $orderJobs->execute($newOrderKey, 'preview', $unboundPreview)['error'],
+        'Initial installation verification requires a pause');
+    $unbound = $repo->change($newOrderKey, 'paused', null, $unbound['stateVersion']);
+    $unboundPreview['stateVersion'] = $unbound['stateVersion'];
+    $bindingJob = $orderJobs->execute($newOrderKey, 'preview', $unboundPreview)['job'];
+    expect('', $bindingJob['scope']['targetIdentity'], 'An initial review starts without installation evidence');
+    $orderJobs->execute($newOrderKey, 'claim', ['workerKey' => $firstWorker]);
+    $bindingLease = ['jobId' => $bindingJob['id'], 'workerKey' => $firstWorker, 'targetIdentity' => $receipt['installationId']];
+    expect('order_legacy_connection_unverified', $orderJobs->execute($newOrderKey, 'finish', $bindingLease + ['entries' => $orderReport])['error'],
+        'The first review cannot complete before matching the installation');
+    $boundJob = $orderJobs->execute($newOrderKey, 'bind', $bindingLease)['job'];
+    $boundStatus = $repo->status($newOrderKey);
+    expect($unboundDraft->revision, $boundStatus['revision'], 'Initial binding does not change the draft');
+    expect($receipt['installationId'], $boundStatus['targetIdentity'], 'The verified installation is bound to the paused state');
+    expect(true, $unbound['stateVersion'] !== $boundStatus['stateVersion'], 'Initial binding advances the connection version');
+    expect($boundStatus['stateVersion'], $boundJob['scope']['stateVersion'], 'The current review follows the bound scope');
+    expect($boundJob, $orderJobs->execute($newOrderKey, 'preview', $unboundPreview)['job'], 'The initial request remains repeatable after binding');
+    expect($boundJob, $orderJobs->execute($newOrderKey, 'bind', $bindingLease)['job'], 'A repeated binding returns the same scope');
+    expect('order_legacy_connection_changed', $orderJobs->execute($newOrderKey, 'bind',
+        array_replace($bindingLease, ['targetIdentity' => str_repeat('f', 32)]))['error'], 'A different installation cannot replace the original binding');
     echo "Connection cleanup preview, isolation and recovery passed.\n";
 }
