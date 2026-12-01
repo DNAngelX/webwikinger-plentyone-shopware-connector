@@ -660,9 +660,10 @@ if (process.env.SHOPWARE_CONNECTOR_URL) {
         ...legacyProductSource,
         includeVariantOptions: z.boolean().optional(),
         includeProductReferences: z.boolean().optional(),
+        includeMainCopies: z.boolean().optional(),
     }) };
     server.registerTool("legacy_products_preview", {
-        description: "Verify legacy product links and optionally recover variant options and product reference mappings.",
+        description: "Verify legacy product links and optionally inspect main-variation copy pairs, variant options and product reference mappings.",
         inputSchema: productSelection,
         annotations: { readOnlyHint: true },
     }, ({ revision, selection }) => legacyTool(() => reviewLegacyProducts(revision, selection, readLegacy, process.env)));

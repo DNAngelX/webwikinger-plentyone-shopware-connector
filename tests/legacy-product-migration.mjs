@@ -40,6 +40,29 @@ const otherTarget = await inspectLegacyProducts(draft, selection, 'https://other
 assert.throws(() => withReviewedOverrides(draft, otherTarget, review), /review_stale/);
 
 const id = value => String(value).padStart(32, '0');
+const copySelection = { ...selection, items: [{ itemId: 10, variationId: 25, productNumber: 'LEGACY-MAIN' }], includeMainCopies: true };
+const copyReads = [];
+const copyRead = async path => {
+    copyReads.push(path);
+    if (path.endsWith('/variation_skus')) return [{ ...sku(25, id(125)), parentSku: id(225) },
+        { ...sku(25, id(325)), parentSku: id(425), accountId: 3 }];
+    return { isLastPage: true, entries: [{ id: 25, base: { isMain: true, itemId: 10 },
+        attributeValues: [{ attributeId: 3, valueId: 5 }] }] };
+};
+const copyShop = { productVariantById: async productId => productId === id(125)
+    ? { parentId: null, productNumber: 'LEGACY-MAIN_COPY', optionIds: [] }
+    : { parentId: id(125), productNumber: 'LEGACY-MAIN', optionIds: [id(6)] } };
+const copyReport = await inspectLegacyProducts(draft, copySelection, origin, copyRead, copyShop);
+assert.deepEqual(copyReads, ['items/10/variations/25/variation_skus', 'pim/variations?itemsPerPage=1&with=base,attributeValues&ids=25']);
+assert.equal(copyReport.entries[0].status, 'legacy_main_copy_requires_review');
+assert.deepEqual(copyReport.proposedOverrides, []);
+assert.deepEqual(copyReport.mainCopies, [{ variationId: 25, status: 'verified_pair', shopwareMainId: id(125), shopwareCopyId: id(225),
+    mainNumber: 'LEGACY-MAIN_COPY', productNumber: 'LEGACY-MAIN', sourceOptions: [{ attributeId: 3, valueId: 5 }], optionIds: [id(6)] }]);
+const brokenCopy = await inspectLegacyProducts(draft, copySelection, origin, copyRead, { productVariantById: async productId => productId === id(225)
+    ? { parentId: id(126), productNumber: 'LEGACY-MAIN', optionIds: [id(6)] } : await copyShop.productVariantById(productId) });
+assert.equal(brokenCopy.mainCopies[0].status, 'legacy_main_copy_variant_unverified');
+assert.throws(() => withReviewedOverrides(draft, copyReport, { reviewId: copyReport.reviewId, variationIds: [25] }), /selection_unverified/);
+
 const products = [
     { itemId: 10, variationId: 21, productNumber: 'MAIN' },
     { itemId: 10, variationId: 22, productNumber: 'RED' },

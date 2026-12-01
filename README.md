@@ -1004,6 +1004,12 @@ The report proposes overrides for uniquely verified targets. It flags
 conflicts with the draft, ambiguous SKUs, missing target products and product
 number differences.
 
+Set `includeMainCopies` to `true` to inspect legacy main-variation copy pairs
+in the CLI or `legacy_products_preview` MCP tool. The report checks both
+Shopware IDs against the PlentyONE market and account, the `_COPY` suffix and
+the parent relation. It lists the source and target option IDs for review.
+Copy pairs stay in `mainCopies` until the pair migration is available.
+
 Set `includeVariantOptions` to `true` to recover attribute value mappings
 from verified variants. Include the main variations in the product selection
 when reusing both parent and variant product IDs. The relay checks the main
