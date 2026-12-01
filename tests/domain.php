@@ -72,6 +72,15 @@ rejected(fn () => SetupConfiguration::normalize(array_replace($draft, ['shopware
 rejected(fn () => SetupConfiguration::normalize(array_replace($draft, ['shopwareUrl' => 'http://localhost', 'transport' => 'lanRelay'])), 'shopwareUrl');
 rejected(fn () => SetupConfiguration::normalize(array_replace($draft, ['jobs' => ['images' => 'false']])), 'jobs');
 rejected(fn () => SetupConfiguration::normalize(array_replace($draft, ['plentyClientId' => 0])), 'plentyClientId');
+same($normalized, SetupConfiguration::normalize($draft + ['productOverrides' => []]), 'An empty override list preserves old revisions');
+$overrideId = str_repeat('5', 32);
+$overrides = SetupConfiguration::normalize($draft + ['productOverrides' => [
+    ['variationId' => 91, 'shopwareId' => null], ['variationId' => 90, 'shopwareId' => $overrideId],
+]])['productOverrides'];
+same(90, $overrides[0]['variationId'], 'Canonical product override order');
+rejected(fn () => SetupConfiguration::normalize($draft + ['productOverrides' => [
+    ['variationId' => 90, 'shopwareId' => $overrideId], ['variationId' => 91, 'shopwareId' => $overrideId],
+]]), 'productOverrides');
 
 $image = ['id' => 4, 'source' => 'https://assets.example.org/1.jpg', 'sourceVersion' => 'r1',
     'position' => 0, 'isCover' => true, 'title' => 'Front view', 'alt' => 'Product from the front'];
@@ -115,6 +124,14 @@ $reorderedPlan = ProductPreview::batch([$child, $variant], $taxes, $currency, '1
 same($firstProduct['id'], $reorderedPlan['products'][0]['id'], 'Prepare the main product before its variants');
 same($childProduct['options'][0]['id'], $reorderedPlan['products'][0]['configuratorSettings'][0]['optionId'],
     'Prepare the main product with its child option');
+$overridePlan = ProductPreview::batch([$child, $variant], $taxes, $currency, '1:demo', [90 => $overrideId]);
+same($overrideId, $overridePlan['products'][0]['id'], 'A manually mapped existing product replaces the generated target');
+same($overrideId, $overridePlan['products'][1]['parentId'], 'Variants reference the manually mapped parent');
+same([$overrideId], $overridePlan['existingProductIds'], 'The relay must confirm the explicitly mapped product already exists');
+$excludedPlan = ProductPreview::batch([$variant, $child], $taxes, $currency, '1:demo', [90 => null]);
+same(1, $excludedPlan['skippedCount'], 'A manually excluded product is counted separately');
+same([], $excludedPlan['products'], 'An excluded parent and its dependent variant are withheld');
+same(['parent_export_excluded'], $excludedPlan['entries'][1]['issues'], 'Explain the missing parent to the operator');
 
 $run = ['runKey' => str_repeat('c', 32), 'startedAt' => 100, 'finishedAt' => 101,
     'counts' => ['scanned' => 2, 'valid' => 1, 'confirmed' => 1, 'failed' => 0,
@@ -130,6 +147,9 @@ rejected(fn () => RunReport::normalize($incomplete), 'run_count_inconsistent');
 $empty = $complete;
 $empty['counts'] = array_fill_keys(array_keys($complete['counts']), 0);
 same('no_work', RunReport::normalize($empty)['status'], 'An empty catalogue is visible in the run history');
+$excludedRun = $empty;
+$excludedRun['counts']['scanned'] = $excludedRun['counts']['skipped'] = 1;
+same('no_work', RunReport::normalize($excludedRun)['status'], 'An intentionally excluded row is not a failure');
 $interrupted = $complete + ['interruption' => 'catalogue_page_repeated'];
 same('interrupted', RunReport::normalize($interrupted)['status'], 'Interrupted multi-page runs retain actual counters');
 

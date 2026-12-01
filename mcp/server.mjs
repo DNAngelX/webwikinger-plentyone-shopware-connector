@@ -27,6 +27,10 @@ const configuration = z.strictObject({
         shopwareSalesChannelId: key,
         plentyReferrerId: z.number().positive(),
     })).max(250).optional(),
+    productOverrides: z.array(z.strictObject({
+        variationId: z.number().int().positive(),
+        shopwareId: z.string().regex(/^[a-f0-9]{32}$/).nullable(),
+    })).max(250).optional(),
     mappings: z.strictObject({
         payment: mappingList, shipping: mappingList, tax: mappingList,
         mediaFolder: mappingList, customerGroup: mappingList, price: mappingList,

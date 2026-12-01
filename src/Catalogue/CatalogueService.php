@@ -68,7 +68,8 @@ class CatalogueService
             }
         }
 
-        $result = ['catalogueId' => $id] + ProductPreview::batch($rows, $taxes, $currencyId, $sourceKey);
+        $overrides = array_column($configuration['productOverrides'] ?? [], 'shopwareId', 'variationId');
+        $result = ['catalogueId' => $id] + ProductPreview::batch($rows, $taxes, $currencyId, $sourceKey, $overrides);
         if ($pageNumber !== null) {
             $result['page'] = $pageNumber;
             $result['nextPage'] = $nextPage;

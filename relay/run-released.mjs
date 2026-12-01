@@ -78,7 +78,7 @@ try {
         const startedAt = Math.floor(Date.now() / 1000);
         const runKey = randomUUID().replaceAll('-', '');
         const seen = new Set();
-        const counts = { scanned: 0, valid: 0, confirmed: 0, failed: 0, imagesWaiting: 0, imagesConfirmed: 0, imagesFailed: 0 };
+        const counts = { scanned: 0, valid: 0, skipped: 0, confirmed: 0, failed: 0, imagesWaiting: 0, imagesConfirmed: 0, imagesFailed: 0 };
         let page = 1;
         let pages = 0;
         let interruption = null;
@@ -90,6 +90,7 @@ try {
                 if (batch.scanned > 0) pages++;
                 counts.scanned += batch.scanned;
                 counts.valid += batch.valid;
+                counts.skipped += batch.skipped ?? 0;
                 counts.confirmed += batch.confirmed.length;
                 counts.failed += batch.failed.length;
                 counts.imagesWaiting += batch.images?.waitingForProduct ?? 0;

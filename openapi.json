@@ -442,6 +442,8 @@
                           "productNumber": {
                             "type": "string"
                           },
+                          "shopwareProductId": { "type": "string", "pattern": "^[a-f0-9]{32}$" },
+                          "excluded": { "type": "boolean" },
                           "issues": {
                             "type": "array",
                             "items": {
@@ -454,6 +456,11 @@
                     "validCount": {
                       "type": "integer",
                       "minimum": 0
+                    },
+                    "skippedCount": { "type": "integer", "minimum": 0 },
+                    "existingProductIds": {
+                      "type": "array",
+                      "items": { "type": "string", "pattern": "^[a-f0-9]{32}$" }
                     },
                     "products": {
                       "type": "array",
@@ -576,6 +583,23 @@
             "maxItems": 250,
             "items": {
               "$ref": "#/components/schemas/ChannelAssignment"
+            }
+          },
+          "productOverrides": {
+            "type": "array",
+            "maxItems": 250,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["variationId", "shopwareId"],
+              "properties": {
+                "variationId": { "type": "integer", "minimum": 1 },
+                "shopwareId": {
+                  "type": ["string", "null"],
+                  "pattern": "^[a-f0-9]{32}$",
+                  "description": "Existing Shopware target with the same product number. Null excludes the variation."
+                }
+              }
             }
           },
           "mappings": {

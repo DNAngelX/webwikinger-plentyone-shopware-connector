@@ -60,6 +60,9 @@ try {
         throw new Error('run_reporting_unavailable');
     }
     const draft = await request(api + 'setup/drafts/' + revision);
+    if (draft.revision !== revision || (apply && draft.configuration?.jobs?.products !== true)) {
+        throw new Error('product_job_not_configured');
+    }
     if (requireActive) {
         const state = await request(api + 'connections/' + encodeURIComponent(draft.configuration.connectionKey) + '/state');
         if (state.status !== 'active' || state.revision !== revision) throw new Error('connection_revision_not_active');
@@ -81,8 +84,18 @@ try {
     if (page !== null && (preview.page !== page || (preview.nextPage !== null && preview.nextPage !== page + 1))) {
         throw new Error('catalogue_pagination_unavailable');
     }
+    const overrides = new Map((draft.configuration.productOverrides ?? []).map(row => [row.variationId, row.shopwareId]));
+    if (overrides.size > 0 && (!Number.isInteger(preview.skippedCount) || !Array.isArray(preview.existingProductIds)
+        || preview.entries.some(entry => {
+            if (!overrides.has(entry.variationId)) return false;
+            const target = overrides.get(entry.variationId);
+            return target === null ? entry.excluded !== true : entry.shopwareProductId !== target;
+        }))) {
+        throw new Error('catalogue_product_override_unavailable');
+    }
 
-    const summary = { scanned: preview.entries.length, valid: preview.validCount, confirmed: [], failed: [] };
+    const summary = { scanned: preview.entries.length, valid: preview.validCount,
+        skipped: preview.skippedCount ?? 0, confirmed: [], failed: [] };
     if (page !== null) {
         summary.page = page;
         summary.nextPage = preview.nextPage;
@@ -105,9 +118,12 @@ try {
         const connection = { allowPrivateHttp };
         const token = await shopwareAccessToken(shopwareBase, process.env, connection);
         const shopware = new ShopwareAdmin(shopwareBase, token, connection);
+        const mappedIds = new Set([...overrides.values()].filter(Boolean));
         for (const product of preview.products) {
             try {
-                summary.confirmed.push(await shopware.upsertProduct(product));
+                summary.confirmed.push(await shopware.upsertProduct(product, {
+                    existingOnly: mappedIds.has(product.id), changeParentOptions: !mappedIds.has(product.parentId),
+                }));
             } catch (error) {
                 const code = error instanceof Error && /^[a-zA-Z0-9_:.]{1,140}$/.test(error.message)
                     ? error.message : 'shopware_request_failed';
@@ -129,7 +145,7 @@ try {
             }
         }
     }
-    if (apply && (summary.valid < summary.scanned || summary.failed.length > 0 || summary.images?.failed.length)) {
+    if (apply && (summary.valid + summary.skipped < summary.scanned || summary.failed.length > 0 || summary.images?.failed.length)) {
         process.exitCode = 1;
     }
     if (record) {
@@ -137,7 +153,7 @@ try {
             const report = await request(api + 'setup/drafts/' + revision + '/runs', {
                 runKey, startedAt, finishedAt: Math.floor(Date.now() / 1000),
                 counts: {
-                    scanned: summary.scanned, valid: summary.valid, confirmed: summary.confirmed.length,
+                    scanned: summary.scanned, valid: summary.valid, skipped: summary.skipped, confirmed: summary.confirmed.length,
                     failed: summary.failed.length, imagesWaiting: summary.images?.waitingForProduct ?? 0,
                     imagesConfirmed: summary.images?.confirmed ?? 0, imagesFailed: summary.images?.failed.length ?? 0,
                 },

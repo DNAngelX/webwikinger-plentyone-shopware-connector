@@ -63,6 +63,14 @@ The setup UI lets you edit sales-channel assignments and six types of
 reference mapping. Adding, editing or bulk-removing assignments updates the
 draft. Save it and release its revision to apply those changes to the relay.
 
+Under **Produkte und Ausschlüsse**, a variation can point to an existing
+Shopware product with the same product number, or be excluded from product
+and image transfer. The catalogue preview shows the planned target IDs.
+The relay checks an explicit target before making any change. An exclusion
+preserves the Shopware product. Restore the automatic target by removing the
+override, then save and release the new revision. For automation, use
+`productOverrides` in the same REST or MCP setup draft.
+
 ## Install the Shopware companion
 
 The companion targets self-hosted Shopware 6.7. Build its ZIP with
@@ -91,6 +99,12 @@ Use the existing Shopware order read and update permissions. Queueing the
 same order twice preserves a single entry. Repeat confirmation with the same
 PlentyONE ID is safe. A different ID returns a conflict. The worker must only
 confirm after it has verified the created PlentyONE order.
+
+Run `node relay/order-preflight.mjs <draft-revision> <sales-channel-id>` with
+the relay credentials to inspect up to 25 pending references. Enable
+`jobs.orders` and configure the channel, origin, payment and shipping in the
+draft. The preflight checks order shape and mappings. It returns IDs and
+diagnostic codes, leaves the queue intact and never creates PlentyONE orders.
 
 ## MCP
 

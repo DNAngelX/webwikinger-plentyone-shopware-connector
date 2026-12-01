@@ -46,7 +46,7 @@ export function planImages(images, configuration) {
 }
 
 export async function collectImagePlans(products, entries, configuration, read) {
-    const validEntries = entries.filter(row => row.issues.length === 0);
+    const validEntries = entries.filter(row => !row.excluded && row.issues.length === 0);
     if (validEntries.length === 0) return new Map();
     const variationIds = validEntries.map(row => row.variationId);
     const items = new Map();

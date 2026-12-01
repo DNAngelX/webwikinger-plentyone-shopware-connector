@@ -59,7 +59,7 @@ final class ProductPreview
         ];
     }
 
-    public static function prepare(array $row, array $taxMappings, string $currencyId, string $sourceKey): array
+    public static function prepare(array $row, array $taxMappings, string $currencyId, string $sourceKey, array $overrides = []): array
     {
         $diagnostic = self::check($row, $taxMappings);
         if ($diagnostic['issues'] !== []) {
@@ -70,7 +70,7 @@ final class ProductPreview
         }
 
         $product = [
-            'id' => self::shopwareId($sourceKey, $diagnostic['variationId']),
+            'id' => $overrides[$diagnostic['variationId']] ?? self::shopwareId($sourceKey, $diagnostic['variationId']),
             'productNumber' => $diagnostic['productNumber'],
             'name' => trim($row['name']),
             'description' => is_string($row['description'] ?? null) ? $row['description'] : null,
@@ -84,7 +84,7 @@ final class ProductPreview
                 'linked' => false,
             ]],
             'parentId' => $diagnostic['parentVariationId'] !== null
-                ? self::shopwareId($sourceKey, $diagnostic['parentVariationId']) : null,
+                ? ($overrides[$diagnostic['parentVariationId']] ?? self::shopwareId($sourceKey, $diagnostic['parentVariationId'])) : null,
         ];
         if (is_string($row['ean'] ?? null) && trim($row['ean']) !== '') {
             $product['ean'] = trim($row['ean']);
@@ -96,17 +96,34 @@ final class ProductPreview
         return $product;
     }
 
-    public static function batch(array $rows, array $taxMappings, ?string $currencyId, ?string $sourceKey): array
+    public static function batch(array $rows, array $taxMappings, ?string $currencyId, ?string $sourceKey, array $overrides = []): array
     {
         $entries = [];
         $identifiers = [];
         $numbers = [];
+        $shopwareIdCounts = [];
+        $needsExisting = [];
         foreach ($rows as $index => $row) {
             $entry = self::check($row, $taxMappings);
             $id = $entry['variationId'];
+            $parentId = $entry['parentVariationId'];
             $number = strtolower($entry['productNumber']);
+            if ($id !== null && array_key_exists($id, $overrides) && $overrides[$id] === null) {
+                $entry['excluded'] = true;
+                $entry['issues'] = [];
+                $entries[$index] = $entry;
+                continue;
+            }
+            if ($parentId !== null && array_key_exists($parentId, $overrides) && $overrides[$parentId] === null) {
+                $entry['issues'][] = 'parent_export_excluded';
+            }
             if ($id !== null) {
                 $identifiers[$id] = ($identifiers[$id] ?? 0) + 1;
+                $target = $overrides[$id] ?? ($sourceKey === null ? null : self::shopwareId($sourceKey, $id));
+                if ($target !== null) {
+                    $entry['shopwareProductId'] = $target;
+                    $shopwareIdCounts[$target] = ($shopwareIdCounts[$target] ?? 0) + 1;
+                }
             }
             if ($number !== '') {
                 $numbers[$number] = ($numbers[$number] ?? 0) + 1;
@@ -115,12 +132,18 @@ final class ProductPreview
         }
 
         $valid = 0;
+        $skipped = 0;
         $parents = [];
         $variants = [];
         foreach ($entries as $index => $entry) {
+            if ($entry['excluded'] ?? false) {
+                ++$skipped;
+                continue;
+            }
             $id = $entry['variationId'];
             $number = strtolower($entry['productNumber']);
-            if (($identifiers[$id] ?? 0) > 1 || ($numbers[$number] ?? 0) > 1) {
+            if (($identifiers[$id] ?? 0) > 1 || ($numbers[$number] ?? 0) > 1
+                || ($shopwareIdCounts[$entry['shopwareProductId'] ?? ''] ?? 0) > 1) {
                 $entries[$index]['issues'][] = 'duplicate_catalogue_entry';
             }
             if ($entries[$index]['issues'] !== []) {
@@ -130,7 +153,10 @@ final class ProductPreview
             if ($currencyId === null || $sourceKey === null) {
                 continue;
             }
-            $product = self::prepare($rows[$index], $taxMappings, $currencyId, $sourceKey);
+            $product = self::prepare($rows[$index], $taxMappings, $currencyId, $sourceKey, $overrides);
+            if (isset($overrides[$id])) {
+                $needsExisting[] = $product['id'];
+            }
             if ($product['parentId'] === null) {
                 $parents[$product['id']] = $product;
             } else {
@@ -160,6 +186,8 @@ final class ProductPreview
         return [
             'entries' => array_values($entries),
             'validCount' => $valid,
+            'skippedCount' => $skipped,
+            'existingProductIds' => $needsExisting,
             'products' => array_merge(array_values($parents), $variants),
         ];
     }

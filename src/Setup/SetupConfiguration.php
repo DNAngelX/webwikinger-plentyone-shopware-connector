@@ -14,14 +14,14 @@ final class SetupConfiguration
     public static function normalize(array $input): array
     {
         $allowed = ['connectionKey', 'label', 'shopwareUrl', 'transport', 'plentyClientId', 'catalogueId',
-            'channelAssignments', 'mappings', 'jobs'];
+            'channelAssignments', 'mappings', 'jobs', 'productOverrides'];
         self::assertKeys($input, $allowed);
         $transport = $input['transport'] ?? 'direct';
         if (!in_array($transport, ['direct', 'lanRelay'], true)) {
             throw new InvalidArgumentException('transport');
         }
 
-        return [
+        $configuration = [
             'connectionKey' => self::key($input['connectionKey'] ?? null, 'connectionKey'),
             'label' => self::text($input['label'] ?? null, 'label', 120),
             'shopwareUrl' => self::url($input['shopwareUrl'] ?? null, $transport),
@@ -32,6 +32,12 @@ final class SetupConfiguration
             'mappings' => self::mappings($input['mappings'] ?? []),
             'jobs' => self::jobs($input['jobs'] ?? []),
         ];
+        $overrides = self::productOverrides($input['productOverrides'] ?? []);
+        if ($overrides !== []) {
+            $configuration['productOverrides'] = $overrides;
+        }
+
+        return $configuration;
     }
 
     public static function revision(array $configuration): string
@@ -153,6 +159,30 @@ final class SetupConfiguration
         }
 
         return $result;
+    }
+
+    private static function productOverrides($value): array
+    {
+        $rows = [];
+        $targets = [];
+        foreach (self::arrayValue($value, 'productOverrides') as $entry) {
+            $entry = self::arrayValue($entry, 'productOverrides');
+            self::assertKeys($entry, ['variationId', 'shopwareId']);
+            $variationId = self::positiveInteger($entry['variationId'] ?? null, 'productOverrides');
+            $shopwareId = $entry['shopwareId'] ?? null;
+            if (isset($rows[$variationId]) || !array_key_exists('shopwareId', $entry)
+                || ($shopwareId !== null && (!is_string($shopwareId)
+                    || preg_match('/\A[0-9a-f]{32}\z/', $shopwareId) !== 1 || isset($targets[$shopwareId])))) {
+                throw new InvalidArgumentException('productOverrides');
+            }
+            if ($shopwareId !== null) {
+                $targets[$shopwareId] = true;
+            }
+            $rows[$variationId] = ['variationId' => $variationId, 'shopwareId' => $shopwareId];
+        }
+        ksort($rows, SORT_NUMERIC);
+
+        return array_values($rows);
     }
 
     private static function assertKeys(array $input, array $allowed): void

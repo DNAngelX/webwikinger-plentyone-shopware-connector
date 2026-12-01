@@ -34,10 +34,15 @@ final class RunReport
             }
             $counts[$key] = $count;
         }
-        if ($counts['valid'] > $counts['scanned'] || $counts['confirmed'] + $counts['failed'] !== $counts['valid']) {
+        $skipped = $inputCounts['skipped'] ?? 0;
+        if (!is_int($skipped) || $skipped < 0 || $counts['valid'] + $skipped > $counts['scanned']
+            || $counts['confirmed'] + $counts['failed'] !== $counts['valid']) {
             throw new InvalidArgumentException('run_count_inconsistent');
         }
-        $failed = $counts['scanned'] - $counts['valid'] + $counts['failed'] + $counts['imagesFailed'];
+        if ($skipped > 0) {
+            $counts['skipped'] = $skipped;
+        }
+        $failed = $counts['scanned'] - $counts['valid'] - $skipped + $counts['failed'] + $counts['imagesFailed'];
         $successful = $counts['confirmed'] + $counts['imagesConfirmed'];
         $interruption = $input['interruption'] ?? null;
         if ($interruption !== null && (!is_string($interruption)
@@ -47,7 +52,7 @@ final class RunReport
         $status = 'completed';
         if ($interruption !== null) {
             $status = 'interrupted';
-        } elseif ($counts['scanned'] === 0) {
+        } elseif ($counts['scanned'] === $skipped) {
             $status = 'no_work';
         } elseif ($failed > 0) {
             $status = $successful > 0 ? 'partial' : 'failed';

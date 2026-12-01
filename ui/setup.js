@@ -62,6 +62,7 @@ const catalogueIssueLabels = {
     stock_invalid: 'Der Bestand muss eine ganze Zahl ab null sein.',
     variant_options_required: 'Für diese Variante fehlen die Shopware-Optionen.',
     duplicate_catalogue_entry: 'Varianten-ID oder Artikelnummer ist mehrfach zugeordnet.',
+    parent_export_excluded: 'Die Hauptvariante wurde vom Export ausgeschlossen.',
 };
 const catalogueErrors = {
     catalogue_required: 'Der gespeicherte Entwurf hat keinen Katalog.',
@@ -82,6 +83,7 @@ const mappingTitles = {
     mediaFolder: ['PlentyONE-Schlüssel', 'Shopware-Medienordner'],
     customerGroup: ['PlentyONE-Kundenklasse', 'Shopware-Kundengruppe'],
     price: ['PlentyONE-Verkaufspreis', 'Shopware-Preisziel'],
+    product: ['PlentyONE-Varianten-ID', 'Shopware-Produkt-ID'],
 };
 let page = 1;
 let catalogueRevision = null;
@@ -170,8 +172,23 @@ function showMappings() {
             input.spellcheck = false;
             input.setAttribute('aria-label', label + ' · Zuordnung ' + (index + 1));
             if (kind === 'channel' && field === 'plentyId') input.inputMode = 'decimal';
+            if (kind === 'product' && field === 'plentyId') input.inputMode = 'numeric';
             input.addEventListener('input', () => { entry[field] = input.value; });
-            row.insertCell().append(input);
+            const cell = row.insertCell();
+            if (kind === 'product' && field === 'shopwareId') {
+                const mode = document.createElement('select');
+                mode.setAttribute('aria-label', 'Exportregel · Zuordnung ' + (index + 1));
+                mode.add(new Option('Vorhandenes Produkt zuordnen', 'mapped'));
+                mode.add(new Option('Vom Export ausschließen', 'excluded'));
+                mode.value = entry.excluded ? 'excluded' : 'mapped';
+                input.hidden = entry.excluded;
+                mode.addEventListener('change', () => {
+                    entry.excluded = mode.value === 'excluded';
+                    input.hidden = entry.excluded;
+                });
+                cell.append(mode);
+            }
+            cell.append(input);
         }
     }
     removeMappings.disabled = true;
@@ -197,10 +214,12 @@ function configuration() {
     const fields = new FormData(form);
     const normalized = {};
     for (const [kind, entries] of Object.entries(mappings)) {
-        const values = entries.map(({ plentyId, shopwareId }) => ({
-            plentyId: plentyId.trim(), shopwareId: shopwareId.trim(),
+        const values = entries.map(({ plentyId, shopwareId, excluded }) => ({
+            plentyId: plentyId.trim(), shopwareId: excluded ? null : shopwareId.trim(),
         }));
-        const incomplete = values.findIndex(({ plentyId, shopwareId }) => !plentyId || !shopwareId
+        const incomplete = values.findIndex(({ plentyId, shopwareId }) => !plentyId || shopwareId === ''
+            || (kind === 'product' && (!/^[1-9][0-9]*$/.test(plentyId) || !Number.isSafeInteger(Number(plentyId))
+                || (shopwareId !== null && !/^[a-f0-9]{32}$/.test(shopwareId))))
             || (kind === 'channel' && (!Number.isFinite(Number(plentyId)) || Number(plentyId) <= 0)));
         if (incomplete >= 0) {
             mappingKind.value = kind;
@@ -211,7 +230,7 @@ function configuration() {
         }
         normalized[kind] = values;
     }
-    const { channel, ...typedMappings } = normalized;
+    const { channel, product, ...typedMappings } = normalized;
     return {
         label: fields.get('label'),
         connectionKey: fields.get('connectionKey'),
@@ -221,6 +240,7 @@ function configuration() {
         catalogueId: fields.get('catalogueId') || null,
         channelAssignments: channel.map(row => ({ plentyReferrerId: Number(row.plentyId), shopwareSalesChannelId: row.shopwareId })),
         mappings: typedMappings,
+        productOverrides: product.map(row => ({ variationId: Number(row.plentyId), shopwareId: row.shopwareId })),
         jobs: Object.fromEntries([...fields.getAll('jobs')].map(name => [name, true])),
     };
 }
@@ -307,11 +327,17 @@ async function openDraft(revision) {
             checkbox.checked = config.jobs[checkbox.value] === true;
         }
         for (const key of Object.keys(mappings)) {
-            mappings[key] = key === 'channel'
-                ? config.channelAssignments.map(row => ({
+            if (key === 'channel') {
+                mappings[key] = config.channelAssignments.map(row => ({
                     plentyId: String(row.plentyReferrerId), shopwareId: row.shopwareSalesChannelId,
-                }))
-                : config.mappings[key] ?? [];
+                }));
+            } else if (key === 'product') {
+                mappings[key] = (config.productOverrides ?? []).map(row => ({
+                    plentyId: String(row.variationId), shopwareId: row.shopwareId ?? '', excluded: row.shopwareId === null,
+                }));
+            } else {
+                mappings[key] = config.mappings[key] ?? [];
+            }
         }
         showMappings();
         showReport(report, 'Entwurf geladen', true);
@@ -381,8 +407,11 @@ catalogueButton.addEventListener('click', async () => {
             const row = catalogueRows.insertRow();
             row.insertCell().textContent = entry.variationId ?? '—';
             row.insertCell().textContent = entry.productNumber || '—';
+            row.insertCell().textContent = entry.shopwareProductId ?? '—';
             const issues = row.insertCell();
-            if (entry.issues.length > 0) {
+            if (entry.excluded) {
+                issues.textContent = 'Vom Export ausgeschlossen';
+            } else if (entry.issues.length > 0) {
                 issues.textContent = entry.issues.map(key => catalogueIssueLabels[key] ?? 'Unbekannter Katalogfehler.').join(' ');
             } else {
                 issues.textContent = 'Exportdaten vollständig';
@@ -390,7 +419,8 @@ catalogueButton.addEventListener('click', async () => {
             }
         }
         catalogueStatus.textContent = entries.length === 0 ? 'Der Katalog hat keine Treffer.'
-            : report.validCount + ' von ' + entries.length + ' geprüften Einträgen sind vollständig.';
+            : report.validCount + ' von ' + entries.length + ' geprüften Einträgen sind vollständig.'
+                + (report.skippedCount ? ' Ausgeschlossen: ' + report.skippedCount + '.' : '');
         catalogueResults.hidden = entries.length === 0;
     } catch (error) {
         if (revision === catalogueRevision) catalogueStatus.textContent = error.message;

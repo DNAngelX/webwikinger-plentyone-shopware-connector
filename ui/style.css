@@ -45,6 +45,8 @@ th, td { padding: 9px 10px; text-align: left; vertical-align: top; border-bottom
 th { color: var(--muted); font-size: .9rem; }
 #mapping-rows input[type=text] { min-width: 120px; margin: 0; }
 #mapping-rows input[type=checkbox] { margin: 10px 0; }
+#mapping-rows select { min-width: 180px; margin: 0 0 6px; }
+.catalogue td { overflow-wrap: anywhere; }
 .catalogue-ok { color: var(--accent); }
 [hidden] { display: none !important; }
 @media (max-width: 700px) { .workspace { grid-template-columns: 1fr; } }

@@ -76,7 +76,48 @@ export class ShopwareAdmin {
         return { kind, page, entries, hasNextPage: Number.isInteger(total) ? page * 50 < total : entries.length === 50 };
     }
 
-    async upsertProduct(payload) {
+    async pendingOrders(salesChannelId, limit = 50) {
+        if (!shopwareId.test(salesChannelId ?? '') || !Number.isInteger(limit) || limit < 1 || limit > 100) {
+            throw new Error('invalid_order_queue_query');
+        }
+        const path = '/api/_action/webwikinger-plenty/v1/channels/';
+        const result = await this.#request(path + salesChannelId + '/pending-orders?limit=' + limit);
+        if (result?.salesChannelId !== salesChannelId || typeof result.enabled !== 'boolean'
+            || !Array.isArray(result.entries)
+            || result.entries.some(row => !shopwareId.test(row?.orderId ?? ''))) {
+            throw new Error('invalid_order_queue_response');
+        }
+        return result;
+    }
+
+    async orderTransferMetadata(id) {
+        if (!shopwareId.test(id ?? '')) throw new Error('invalid_shopware_order_id');
+        const result = await this.#request('/api/search/order', {
+            method: 'POST',
+            data: {
+                limit: 1,
+                filter: [{ type: 'equals', field: 'id', value: id }],
+                associations: {
+                    lineItems: { limit: 251, sort: [{ field: 'id', order: 'ASC' }] },
+                    transactions: { limit: 2, sort: [{ field: 'createdAt', order: 'DESC' }] },
+                    deliveries: { limit: 2, sort: [{ field: 'createdAt', order: 'DESC' }] },
+                },
+                includes: {
+                    order: ['id', 'salesChannelId', 'currencyId', 'languageId', 'billingAddressId',
+                        'primaryOrderTransactionId', 'primaryOrderDeliveryId', 'transactions', 'deliveries', 'lineItems'],
+                    order_line_item: ['id', 'productId', 'type', 'quantity', 'parentId'],
+                    order_transaction: ['id', 'paymentMethodId'],
+                    order_delivery: ['id', 'shippingMethodId', 'shippingOrderAddressId'],
+                },
+            },
+        });
+        const order = result?.data?.[0];
+        if (!order) throw new Error('queued_order_not_found');
+        if (order.id !== id) throw new Error('unexpected_shopware_order');
+        return order.attributes ?? order;
+    }
+
+    async upsertProduct(payload, { existingOnly = false, changeParentOptions = true } = {}) {
         this.#validateProduct(payload);
         const matches = await this.#request('/api/search/product', {
             method: 'POST',
@@ -86,8 +127,12 @@ export class ShopwareAdmin {
                 includes: { product: ['id', 'productNumber'] },
             },
         });
-        if ((matches?.data ?? []).some(product => product.id !== payload.id)) {
+        const found = matches?.data ?? [];
+        if (found.some(product => product.id !== payload.id)) {
             throw new Error('product_number_already_assigned');
+        }
+        if (existingOnly && !found.some(product => product.id === payload.id)) {
+            throw new Error('mapped_product_number_mismatch');
         }
 
         if (payload.parentId) {
@@ -95,7 +140,7 @@ export class ShopwareAdmin {
             if (parent?.data?.id !== payload.parentId) {
                 throw new Error('parent_not_confirmed');
             }
-            await this.#confirmVariantOptions(payload.parentId, payload.options ?? []);
+            await this.#confirmVariantOptions(payload.parentId, payload.options ?? [], changeParentOptions);
         }
 
         await this.#upsert('product', payload);
@@ -107,7 +152,7 @@ export class ShopwareAdmin {
         return { id: payload.id, productNumber: payload.productNumber };
     }
 
-    async #confirmVariantOptions(parentId, options) {
+    async #confirmVariantOptions(parentId, options, allowChanges) {
         if (!Array.isArray(options) || options.some(option => !shopwareId.test(option?.id ?? ''))) {
             throw new Error('invalid_variant_options');
         }
@@ -124,6 +169,7 @@ export class ShopwareAdmin {
         const assigned = new Set((existing?.data ?? []).map(row => (row.attributes ?? row).optionId));
         for (const optionId of ids) {
             if (assigned.has(optionId)) continue;
+            if (!allowChanges) throw new Error('mapped_parent_option_missing');
             const id = createHash('sha256').update(parentId + ':option:' + optionId).digest('hex').slice(0, 32);
             await this.#upsert('product_configurator_setting', { id, productId: parentId, optionId });
         }
