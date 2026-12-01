@@ -752,6 +752,17 @@ reuse the same `requestKey` if a response was lost. MCP exposes
 automation screen shows the last relay contact, next due time and per-job
 outcomes.
 
+For products, images and prices, the latest run shows whether the source
+returned no rows, the incremental window contained no changes, rows were
+skipped, or validation or transfer failed. The image job distinguishes work
+waiting for a Shopware product from failed media transfers. The run history
+retains the most frequent observations grouped by phase and code. Previously
+recorded counts still provide a diagnosis for older runs. The relay contact
+is marked delayed after three minutes and shows the measured age, so operators
+can compare it with their configured polling interval. The same information is
+available through REST and MCP `automation_status`, `sync_list_runs`, and
+`sync_get_run`.
+
 Release or pause the saved configuration in the UI, through REST or over
 MCP. Scheduled invocations can use `--apply --require-active` to check the
 released revision before starting. Pausing blocks new guarded runs. Use the

@@ -75,10 +75,75 @@ function automationTime(timestamp) {
     return typeof timestamp === 'number' ? runDate.format(timestamp * 1000) : '–';
 }
 
+function catalogueRunDiagnosis(run) {
+    const signals = run?.diagnosis ?? [];
+    const groups = run?.catalogueIssueSummary?.entries ?? [];
+    if (signals.length === 0 && groups.length === 0) return null;
+    const diagnostic = document.createElement('div');
+    diagnostic.className = 'run-diagnosis';
+    const labels = {
+        no_source_rows: 'Der Katalog hat für diesen Lauf keine Varianten geliefert. Prüfe Katalog und Filter.',
+        no_changed_rows: 'Seit dem letzten Abgleich hat der Katalog keine geänderten Varianten geliefert.',
+        all_rows_skipped: 'Alle gelesenen Varianten wurden für diesen Lauf übersprungen.',
+        invalid_rows: 'Katalogzeilen konnten vor der Übertragung nicht bestätigt werden.',
+        product_transfer_failed: 'Varianten konnten nicht übertragen werden.',
+        images_waiting_for_product: 'Bilder warten auf ein bestätigtes Shopware-Produkt.',
+        image_transfer_failed: 'Bildübertragungen sind fehlgeschlagen.',
+        prices_and_stock_current: 'Für die bestätigten Varianten waren Preise und Bestände bereits aktuell.',
+    };
+    if (signals.length) {
+        const list = document.createElement('ul');
+        for (const { code, count, reason } of signals) {
+            const item = document.createElement('li');
+            item.textContent = code === 'interrupted'
+                ? (automationErrors[reason] ?? catalogueErrors[reason] ?? issueExplanation(reason))
+                : ((Number.isInteger(count) ? count + ' · ' : '') + (labels[code] ?? code));
+            if (code === 'images_waiting_for_product' || code === 'image_transfer_failed') {
+                const link = document.createElement('a');
+                link.href = '#image-queue';
+                link.textContent = 'Bilderwarteschlange öffnen';
+                item.append(' ', link);
+            }
+            list.append(item);
+        }
+        diagnostic.append(list);
+    }
+    if (groups.length) {
+        const phases = { validation: 'Katalogprüfung', product: 'Produktübertragung', media: 'Bilder' };
+        const details = document.createElement('details');
+        const summary = document.createElement('summary');
+        summary.textContent = 'Häufige Ursachen';
+        const list = document.createElement('ul');
+        for (const { phase, code, count } of groups) {
+            const item = document.createElement('li');
+            item.textContent = count + ' · ' + (phases[phase] ?? phase) + ' · ' + issueExplanation(code);
+            const reason = document.createElement('code');
+            reason.textContent = code;
+            item.append(document.createElement('br'), reason);
+            list.append(item);
+        }
+        if (run.catalogueIssueSummary.otherCount > 0) {
+            const more = document.createElement('li');
+            more.textContent = run.catalogueIssueSummary.otherCount + ' weitere Beobachtungen';
+            list.append(more);
+        }
+        const link = document.createElement('a');
+        link.href = '#issues';
+        link.textContent = 'Katalogfehler öffnen';
+        details.append(summary, list, link);
+        diagnostic.append(details);
+    }
+
+    return diagnostic;
+}
+
 function renderAutomation(view, report) {
     automationRelay.textContent = report.relayLastSeenAt
         ? 'Letzter Relay-Kontakt ' + automationTime(report.relayLastSeenAt)
         : 'Für diese Verbindung hat sich noch kein Relay gemeldet.';
+    if (report.relayContact?.status === 'delayed') {
+        automationRelay.textContent += ' · Vor ' + Math.floor(report.relayContact.ageSeconds / 60) + ' Min. Prüfe den Relay-Zeitplan.';
+    }
     const active = report.active;
     if (active) {
         automationRelay.textContent += ' · ' + automationJobLabels[active.job]
@@ -126,11 +191,21 @@ function automationCard(view, report, job) {
         content.textContent = value;
         times.append(key, content);
     }
-    pair('Nächster Start', runnable && supportsOrders ? automationTime(job.nextDueAt) : '–');
+    pair(pending ? 'Vorgemerkt am' : 'Nächster Start', runnable && supportsOrders
+        ? automationTime(pending ? job.pendingManual.queuedAt : job.nextDueAt) : '–');
     pair('Letzter Versuch', automationTime(job.lastAttempt?.startedAt));
     pair('Zuletzt bestätigt', automationTime(job.lastConfirmedAt));
     pair('Letztes Ergebnis', automationRunLabels[job.lastAttempt?.status] ?? '–');
     card.append(times);
+    const diagnostic = catalogueRunDiagnosis(job.lastRun);
+    if (diagnostic) {
+        if (job.lastRun.revision !== report.revision) {
+            const previous = document.createElement('small');
+            previous.textContent = 'Lauf aus einer früheren Freigabe';
+            diagnostic.prepend(previous);
+        }
+        card.append(diagnostic);
+    }
 
     const form = document.createElement('form');
     const interval = document.createElement('input');
@@ -181,9 +256,9 @@ function automationCard(view, report, job) {
         const seconds = attempt.startedAt ? attempt.finishedAt - attempt.startedAt : null;
         result.textContent = (seconds === null ? '' : 'Dauer ' + seconds + ' s · ') + attempt.confirmed + ' bestätigt';
         details.append(summary, result);
-        if (attempt.error) {
+        if (attempt.error && !job.lastRun?.diagnosis?.some(signal => signal.code === 'interrupted' && signal.reason === attempt.error)) {
             const error = document.createElement('p');
-            error.textContent = automationErrors[attempt.error] ?? attempt.error;
+            error.textContent = automationErrors[attempt.error] ?? catalogueErrors[attempt.error] ?? attempt.error;
             details.append(error);
         }
         if (attempt.runId) {

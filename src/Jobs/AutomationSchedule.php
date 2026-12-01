@@ -8,6 +8,7 @@ final class AutomationSchedule
 {
     public const JOBS = ['catalogue', 'price-stock', 'images', 'orders', 'reference-data', 'translations'];
     private const LEASE_SECONDS = 180;
+    private const RELAY_RECENT_SECONDS = 180;
     private array $data;
 
     public function __construct(array $data)
@@ -34,10 +35,14 @@ final class AutomationSchedule
             ];
         }
         $active = $this->data['active'];
+        $contact = $this->data['relayAt'];
+        $age = $contact === null ? null : max(0, $now - $contact);
 
         return [
             'connectionStatus' => $connection['status'], 'revision' => $connection['revision'],
             'serverTime' => $now, 'relayLastSeenAt' => $this->data['relayAt'], 'relayOrderWrites' => $this->data['orderWrites'],
+            'relayContact' => ['status' => $age === null ? 'not_seen' : ($age <= self::RELAY_RECENT_SECONDS ? 'recent' : 'delayed'),
+                'ageSeconds' => $age, 'recentWindowSeconds' => self::RELAY_RECENT_SECONDS],
             'shipmentExportAvailable' => in_array($connection['status'], ['active', 'paused'], true)
                 && $available['orders'] && ($available['exportShipments'] ?? false),
             'orderStatusActions' => in_array($connection['status'], ['active', 'paused'], true) && $available['orders']

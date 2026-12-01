@@ -380,10 +380,16 @@ server.registerTool("catalogue_list_retries", {
 }, ({ connectionKey, page }) => call("connections/" + encodeURIComponent(connectionKey) + "/catalogue-retries?page=" + (page ?? 1)));
 
 server.registerTool("sync_list_runs", {
-    description: "List connector runs, confirmation counts and diagnostic codes for blocked Shopware orders.",
+    description: "List connector runs with confirmation counts, catalogue and image diagnoses, and blocked order details.",
     inputSchema: { connectionKey: key, page: z.number().int().min(1).max(10000).optional() },
     annotations: { readOnlyHint: true },
 }, ({ connectionKey, page }) => call("connections/" + encodeURIComponent(connectionKey) + "/runs?page=" + (page ?? 1)));
+
+server.registerTool("sync_get_run", {
+    description: "Read a specific connector run with its confirmed counts and diagnostic evidence.",
+    inputSchema: { connectionKey: key, runId: issueId },
+    annotations: { readOnlyHint: true },
+}, ({ connectionKey, runId }) => call("connections/" + encodeURIComponent(connectionKey) + "/runs/" + runId));
 
 const automationSelection = {
     connectionKey: key,
@@ -392,7 +398,7 @@ const automationSelection = {
 };
 
 server.registerTool("automation_status", {
-    description: "Read a connection's job schedules, the last relay contact and confirmed outcomes.",
+    description: "Read a connection's job schedules, relay contact age and the latest run diagnosis per job.",
     inputSchema: { connectionKey: key },
     annotations: { readOnlyHint: true },
 }, ({ connectionKey }) => call("connections/" + encodeURIComponent(connectionKey) + "/automation"));

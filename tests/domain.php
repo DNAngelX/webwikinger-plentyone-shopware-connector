@@ -642,11 +642,27 @@ rejected(fn () => RunReport::normalize($incomplete), 'run_count_inconsistent');
 $empty = $complete;
 $empty['counts'] = array_fill_keys(array_keys($complete['counts']), 0);
 same('no_work', RunReport::normalize($empty)['status'], 'An empty catalogue is visible in the run history');
+same([['code' => 'no_source_rows']], RunReport::diagnosis(RunReport::normalize($empty)), 'A full catalogue with zero rows is diagnosed');
+same([['code' => 'no_changed_rows']], RunReport::diagnosis(RunReport::normalize($empty + ['catalogueSync' => $window])),
+    'An empty delta explains the absence of changed rows');
 $excludedRun = $empty;
 $excludedRun['counts']['scanned'] = $excludedRun['counts']['skipped'] = 1;
 same('no_work', RunReport::normalize($excludedRun)['status'], 'An intentionally excluded row is not a failure');
+same([['code' => 'all_rows_skipped', 'count' => 1]], RunReport::diagnosis(RunReport::normalize($excludedRun)), 'Skipped variants receive their own diagnosis');
+$waitingImages = $excludedRun + ['job' => 'images'];
+$waitingImages['counts']['imagesWaiting'] = 3;
+same([['code' => 'images_waiting_for_product', 'count' => 3]], RunReport::diagnosis(RunReport::normalize($waitingImages)),
+    'Images waiting on product creation can be visible even when the run has no work');
+$issueSummary = ['entries' => [['phase' => 'validation', 'code' => 'name_required', 'count' => 1]], 'otherCount' => 0];
+$withIssueSummary = RunReport::normalize($run + ['catalogueIssueSummary' => $issueSummary]);
+same($issueSummary, $withIssueSummary['catalogueIssueSummary'], 'Persist catalogue observations without product identifiers');
+same([['code' => 'invalid_rows', 'count' => 1]], RunReport::diagnosis($withIssueSummary), 'Distinguish source validation from transfer failures');
+rejected(fn () => RunReport::normalize($run + ['catalogueIssueSummary' => ['entries' => array_merge($issueSummary['entries'], $issueSummary['entries']), 'otherCount' => 0]]),
+    'run_catalogue_issues_invalid');
 $interrupted = $complete + ['interruption' => 'catalogue_page_repeated'];
 same('interrupted', RunReport::normalize($interrupted)['status'], 'Interrupted multi-page runs retain actual counters');
+same([['code' => 'interrupted', 'reason' => 'catalogue_page_repeated']], RunReport::diagnosis(RunReport::normalize($interrupted)),
+    'An interruption carries its own reason without guessing why a run was empty');
 $blockedOrders = $empty + ['job' => 'orders'];
 $blockedOrders['counts']['scanned'] = $blockedOrders['counts']['valid'] = $blockedOrders['counts']['failed'] = 2;
 $failure = ['orderId' => str_repeat('a', 32), 'code' => 'order_coupon_tax_allocation_unsupported'];
@@ -708,6 +724,7 @@ $automationConnection = ['status' => 'active', 'revision' => str_repeat('c', 64)
 $available = ['catalogue' => true, 'price-stock' => true, 'images' => true, 'orders' => true, 'reference-data' => true];
 $w1 = str_repeat('a', 32);
 $w2 = str_repeat('b', 32);
+same('not_seen', $schedule->status($automationConnection, $available, 100)['relayContact']['status'], 'A connection without a relay contact has its own status');
 $interval = AutomationInput::settings(['job' => 'catalogue', 'intervalMinutes' => 1, 'expectedVersion' => null]);
 same(null, $schedule->configure($interval, 100), 'Saving an interval schedules the first run in the future');
 same(null, $schedule->claim('test', $w1, $automationConnection, $available, false, false, 159), 'Claim only when due');
@@ -722,6 +739,8 @@ $completion = AutomationInput::result(['status' => 'completed', 'runId' => str_r
 $finished = $schedule->finish($timed['id'], $w1, $automationConnection, $completion, 170);
 same($finished, $schedule->finish($timed['id'], $w1, $automationConnection, $completion, 171), 'Finish is idempotent');
 same(170, $schedule->status($automationConnection, $available, 171)['jobs'][0]['lastConfirmedAt'], 'Confirmed work has a separate time');
+same(['status' => 'delayed', 'ageSeconds' => 181, 'recentWindowSeconds' => 180],
+    $schedule->status($automationConnection, $available, 351)['relayContact'], 'A delayed relay displays its measured contact age');
 $once = $schedule->claim('test', $w2, $automationConnection, $available, false, false, 172);
 same('images', $once['job'], 'A manual start takes precedence');
 same(['error' => 'automation_lease_lost'], $schedule->renew($once['id'], $w1, $automationConnection, 173), 'Other workers cannot renew');

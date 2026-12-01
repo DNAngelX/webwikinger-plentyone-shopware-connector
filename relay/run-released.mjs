@@ -12,7 +12,7 @@ import { plentyAccessToken } from './plenty-session.mjs';
 import { ShopwareAdmin, shopwareOrigin, shopwareAccessToken, assertShopwareInstallation } from './shopware.mjs';
 import { automationGuard } from './automation-guard.mjs';
 import { catalogueReadAheadEnabled, validCatalogueRead } from './catalogue-read.mjs';
-import { catalogueObservations, publishObservations } from './catalogue-diagnostics.mjs';
+import { catalogueIssueCounts, catalogueObservations, collectRunIssues, publishObservations } from './catalogue-diagnostics.mjs';
 import { applyCrossSelling, catalogueOwnershipScope } from './cross-selling.mjs';
 
 const keyPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
@@ -99,7 +99,7 @@ async function catalogueCheckpoint(draft, state, request) {
     return { startedAt, catalogueSync: { catalogueFingerprint, installationId, updatedSince: full ? null : updatedSince } };
 }
 
-async function finishCrossSelling(path, draft, state, origin, request, runKey, counts, catalogueSync) {
+async function finishCrossSelling(path, draft, state, origin, request, runKey, counts, catalogueSync, issues) {
     const { target, options } = shopwareTarget(draft.configuration);
     const prefix = 'connections/' + encodeURIComponent(connectionKey) + '/state';
     const scheduledGuard = automationGuard(request, '', connectionKey, draft.revision, 'catalogue');
@@ -128,6 +128,7 @@ async function finishCrossSelling(path, draft, state, origin, request, runKey, c
             const candidates = plans.map(({ id, variationId, productNumber }) =>
                 ({ shopwareProductId: id, variationId, productNumber, issues: [] }));
             const entries = catalogueObservations(candidates, result, new Set()).filter(entry => entry.phase === 'product');
+            issues.add(catalogueIssueCounts(entries));
             await publishObservations(request, 'setup/drafts/' + draft.revision + '/catalogue-diagnostics', {
                 runKey, page, observedAt: Math.floor(Date.now() / 1000), entries, segmentOffset: 50,
             });
@@ -181,6 +182,7 @@ try {
         const runKey = randomUUID().replaceAll('-', '');
         const seen = new Set();
         const counts = { scanned: 0, valid: 0, skipped: 0, confirmed: 0, failed: 0, imagesWaiting: 0, imagesConfirmed: 0, imagesFailed: 0 };
+        const issues = collectRunIssues();
         if (priceStock) counts.unchanged = 0;
         let page = 1;
         let pages = 0;
@@ -225,6 +227,7 @@ try {
                 counts.imagesWaiting += batch.images?.waitingForProduct ?? 0;
                 counts.imagesConfirmed += batch.images?.confirmed ?? 0;
                 counts.imagesFailed += batch.images?.failed.length ?? 0;
+                issues.add(batch.issueCounts);
                 if (batch.images?.detached) counts.imagesDetached = (counts.imagesDetached ?? 0) + batch.images.detached;
                 if (priceStock) counts.unchanged += batch.unchanged;
                 if (batch.diagnostics?.failed) throw new Error('catalogue_diagnostic_reporting_failed');
@@ -237,7 +240,7 @@ try {
             if (spoolFile) {
                 await spoolFile.close();
                 spoolFile = null;
-                await finishCrossSelling(spoolPath, draft, state, origin, request, runKey, counts, catalogueSync);
+                await finishCrossSelling(spoolPath, draft, state, origin, request, runKey, counts, catalogueSync, issues);
             }
         } catch (error) {
             interruption = safeError(error);
@@ -251,7 +254,9 @@ try {
         }
 
         if (imageQueueFailed) interruption ??= 'image_queue_reporting_failed';
+        const catalogueIssueSummary = issues.report();
         const report = { runKey, startedAt, finishedAt: Math.max(startedAt, Math.floor(Date.now() / 1000)), counts, interruption,
+            ...(catalogueIssueSummary ? { catalogueIssueSummary } : {}),
             ...(job ? { job } : {}), ...(catalogueSync ? { catalogueSync } : {}),
             ...(process.env.PLENTY_AUTOMATION_ID ? { automationId: process.env.PLENTY_AUTOMATION_ID } : {}) };
         let stored;

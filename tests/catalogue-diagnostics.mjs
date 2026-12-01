@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import assert from 'node:assert/strict';
-import { catalogueObservations, publishObservations } from '../relay/catalogue-diagnostics.mjs';
+import { catalogueIssueCounts, catalogueObservations, collectRunIssues, publishObservations } from '../relay/catalogue-diagnostics.mjs';
 import { retryOutcomes } from '../relay/catalogue-retry-outcomes.mjs';
 import { automationGuard } from '../relay/automation-guard.mjs';
 
@@ -28,6 +28,21 @@ const mediaConfirmed = catalogueObservations([row], { job: 'images', confirmed: 
     images: { failed: [] },
 }, new Set([row.shopwareProductId]));
 assert.deepEqual(mediaConfirmed.map(({ phase, errors }) => [phase, errors]), [['validation', []], ['media', []]]);
+
+const counts = catalogueIssueCounts([...productFailed, ...mediaFailed, { phase: 'validation',
+    errors: [{ code: 'name_required' }, { code: 'name_required' }, { code: 'untrusted message' }] }]);
+assert.deepEqual(counts, [
+    { phase: 'product', code: 'mapped_product_number_mismatch', count: 1 },
+    { phase: 'validation', code: 'name_required', count: 2 },
+    { phase: 'media', code: 'plenty_image_http_503', count: 1 },
+]);
+const issues = collectRunIssues();
+issues.add(counts);
+issues.add([{ phase: 'media', code: 'plenty_image_http_503', count: 3 }]);
+assert.deepEqual(issues.report(), { entries: [{ phase: 'media', code: 'plenty_image_http_503', count: 4 }, counts[1], counts[0]], otherCount: 0 });
+issues.add(Array.from({ length: 19 }, (_, index) => ({ phase: 'product', code: 'issue_' + index, count: 1 })));
+assert.equal(issues.report().entries.length, 20);
+assert.equal(issues.report().otherCount, 2);
 
 const posted = [];
 const result = await publishObservations(async (_path, body) => {

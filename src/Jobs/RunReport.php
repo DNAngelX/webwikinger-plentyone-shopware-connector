@@ -91,6 +91,12 @@ final class RunReport
         if ($job !== 'catalogue') {
             $report['job'] = $job;
         }
+        if (array_key_exists('catalogueIssueSummary', $input)) {
+            if (!in_array($job, ['catalogue', 'images', 'price-stock'], true)) {
+                throw new InvalidArgumentException('run_catalogue_issues_invalid');
+            }
+            $report['catalogueIssueSummary'] = self::catalogueIssueSummary($input['catalogueIssueSummary']);
+        }
         if (array_key_exists('catalogueSync', $input)) {
             $sync = $input['catalogueSync'];
             $installation = $sync['installationId'] ?? null;
@@ -149,6 +155,65 @@ final class RunReport
         }
 
         return $report;
+    }
+
+    public static function diagnosis(array $report): array
+    {
+        $job = $report['job'] ?? 'catalogue';
+        $counts = $report['counts'] ?? null;
+        if (!is_array($counts) || !in_array($job, ['catalogue', 'images', 'price-stock'], true)) {
+            return [];
+        }
+        $signals = [];
+        $interruption = $report['interruption'] ?? null;
+        $skipped = $counts['skipped'] ?? 0;
+        $invalid = $counts['scanned'] - $counts['valid'] - $skipped;
+        if ($interruption !== null) {
+            $signals[] = ['code' => 'interrupted', 'reason' => $interruption];
+        } elseif ($counts['scanned'] === 0) {
+            $signals[] = ['code' => isset($report['catalogueSync']['updatedSince']) ? 'no_changed_rows' : 'no_source_rows'];
+        } elseif ($counts['scanned'] === $skipped && $counts['imagesWaiting'] === 0) {
+            $signals[] = ['code' => 'all_rows_skipped', 'count' => $skipped];
+        }
+        if ($invalid > 0) {
+            $signals[] = ['code' => 'invalid_rows', 'count' => $invalid];
+        }
+        foreach (['failed' => 'product_transfer_failed', 'imagesWaiting' => 'images_waiting_for_product',
+            'imagesFailed' => 'image_transfer_failed'] as $field => $code) {
+            if ($counts[$field] > 0) {
+                $signals[] = ['code' => $code, 'count' => $counts[$field]];
+            }
+        }
+        if ($job === 'price-stock' && $interruption === null && $counts['scanned'] > 0 && $counts['confirmed'] > 0
+            && $invalid === 0 && $counts['failed'] === 0 && ($counts['unchanged'] ?? 0) === $counts['confirmed']) {
+            $signals[] = ['code' => 'prices_and_stock_current', 'count' => $counts['unchanged']];
+        }
+
+        return $signals;
+    }
+
+    private static function catalogueIssueSummary($input): array
+    {
+        $entries = $input['entries'] ?? null;
+        $otherCount = $input['otherCount'] ?? null;
+        if (!is_array($input) || !is_array($entries) || $entries === [] || count($entries) > 20 || array_values($entries) !== $entries
+            || !is_int($otherCount) || $otherCount < 0 || $otherCount > 2147483647) {
+            throw new InvalidArgumentException('run_catalogue_issues_invalid');
+        }
+        $seen = [];
+        foreach ($entries as $entry) {
+            $phase = $entry['phase'] ?? null;
+            $code = $entry['code'] ?? null;
+            $count = $entry['count'] ?? null;
+            if (!in_array($phase, ['validation', 'product', 'media'], true) || !is_string($code)
+                || preg_match('/\A[a-zA-Z0-9_:.]{1,140}\z/', $code) !== 1
+                || !is_int($count) || $count < 1 || $count > 2147483647 || isset($seen[$phase . ':' . $code])) {
+                throw new InvalidArgumentException('run_catalogue_issues_invalid');
+            }
+            $seen[$phase . ':' . $code] = ['phase' => $phase, 'code' => $code, 'count' => $count];
+        }
+
+        return ['entries' => array_values($seen), 'otherCount' => $otherCount];
     }
 
     private static function orderFailures($value, int $failedCount): array

@@ -4,7 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { ShopwareAdmin, shopwareOrigin, shopwareAccessToken, assertShopwareInstallation } from './shopware.mjs';
 import { collectImagePlans, mediaOrigins } from './plenty-media.mjs';
 import { imageFailure, imageScope, syncImages } from './image-sync.mjs';
-import { catalogueObservations, publishObservations } from './catalogue-diagnostics.mjs';
+import { catalogueIssueCounts, catalogueObservations, collectRunIssues, publishObservations } from './catalogue-diagnostics.mjs';
 import { retryOutcomes } from './catalogue-retry-outcomes.mjs';
 import { automationGuard } from './automation-guard.mjs';
 import { catalogueReadQuery, validCatalogueRead } from './catalogue-read.mjs';
@@ -666,10 +666,12 @@ try {
             process.exitCode = 1;
         }
     }
+    const observations = (diagnostics || record) ? catalogueObservations(preview.entries, summary, mediaObserved) : [];
+    if (observations.length) summary.issueCounts = catalogueIssueCounts(observations);
     if (diagnostics) {
         try {
             summary.diagnostics = await publishObservations(rawRequest, api + 'setup/drafts/' + revision + '/catalogue-diagnostics', {
-                runKey, page: page ?? 1, observedAt: startedAt, entries: catalogueObservations(preview.entries, summary, mediaObserved),
+                runKey, page: page ?? 1, observedAt: startedAt, entries: observations,
             });
         } catch {
             summary.diagnostics = { failed: true };
@@ -684,8 +686,12 @@ try {
     }
     if (record) {
         try {
+            const issues = collectRunIssues();
+            issues.add(summary.issueCounts);
+            const catalogueIssueSummary = issues.report();
             const report = await request(api + 'setup/drafts/' + revision + '/runs', {
                 runKey, startedAt, finishedAt: Math.floor(Date.now() / 1000),
+                ...(catalogueIssueSummary ? { catalogueIssueSummary } : {}),
                 ...(summary.job ? { job: summary.job } : {}),
                 ...(targeted ? { retryId } : {}),
                 ...(process.env.PLENTY_AUTOMATION_ID ? { automationId: process.env.PLENTY_AUTOMATION_ID } : {}),

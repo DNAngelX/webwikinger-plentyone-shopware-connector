@@ -5,6 +5,44 @@ const imageIdentityIssues = new Set([
     'parent_export_excluded', 'duplicate_catalogue_entry',
 ]);
 
+export function catalogueIssueCounts(observations) {
+    const groups = new Map();
+    for (const { phase, errors } of observations) {
+        for (const code of new Set(errors.map(error => error.code))) {
+            if (!/^[a-zA-Z0-9_:.]{1,140}$/.test(code ?? '')) continue;
+            const key = phase + ':' + code;
+            const group = groups.get(key) ?? { phase, code, count: 0 };
+            group.count++;
+            groups.set(key, group);
+        }
+    }
+
+    return [...groups.values()];
+}
+
+export function collectRunIssues() {
+    const groups = new Map();
+    let remaining = 0;
+    return {
+        add(entries) {
+            for (const { phase, code, count } of entries ?? []) {
+                const key = phase + ':' + code;
+                const current = groups.get(key);
+                if (current) current.count += count;
+                else if (groups.size < 512) groups.set(key, { phase, code, count });
+                else remaining += count;
+            }
+        },
+        report() {
+            const sorted = [...groups.values()].sort((a, b) => b.count - a.count
+                || a.phase.localeCompare(b.phase) || a.code.localeCompare(b.code));
+            const entries = sorted.slice(0, 20);
+            const otherCount = remaining + sorted.slice(20).reduce((sum, group) => sum + group.count, 0);
+            return entries.length ? { entries, otherCount } : null;
+        },
+    };
+}
+
 export function catalogueObservations(entries, summary, mediaObserved) {
     const confirmed = new Set(summary.confirmed.map(row => row.id));
     const failed = new Map(summary.failed.map(row => [row.id, row.code]));

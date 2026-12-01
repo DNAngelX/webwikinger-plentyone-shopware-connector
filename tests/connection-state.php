@@ -232,6 +232,7 @@ namespace {
     require __DIR__ . '/../src/Jobs/LegacyOrderJobRepository.php';
     require __DIR__ . '/../src/Jobs/LegacyOrderRepository.php';
     require __DIR__ . '/../src/Jobs/RunRepository.php';
+    require __DIR__ . '/../src/Jobs/RunReport.php';
     require __DIR__ . '/../src/Models/SetupDraft.php';
     require __DIR__ . '/../src/Models/SyncRun.php';
     require __DIR__ . '/../src/Models/ProductMappingSet.php';

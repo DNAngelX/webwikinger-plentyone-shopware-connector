@@ -20,9 +20,11 @@ class AutomationRepository
     private ConnectionRepository $connections;
     private DraftRepository $drafts;
     private RetryRepository $retries;
+    private RunRepository $runs;
 
     public function __construct(
-        DataBase $database, CachingRepository $cache, ConnectionRepository $connections, DraftRepository $drafts, RetryRepository $retries
+        DataBase $database, CachingRepository $cache, ConnectionRepository $connections, DraftRepository $drafts, RetryRepository $retries,
+        RunRepository $runs
     )
     {
         $this->database = $database;
@@ -30,6 +32,7 @@ class AutomationRepository
         $this->connections = $connections;
         $this->drafts = $drafts;
         $this->retries = $retries;
+        $this->runs = $runs;
     }
 
     public function status(string $key): array
@@ -38,7 +41,7 @@ class AutomationRepository
         $connection = $this->connections->status($key);
         $schedule = pluginApp(AutomationSchedule::class, ['data' => $model?->schedule ?? []]);
 
-        return ['connectionKey' => $key] + $schedule->status($connection, $this->available($connection), time());
+        return $this->report($key, $schedule, $connection, $this->available($connection), time());
     }
 
     public function execute(string $key, string $action, array $body): array
@@ -65,7 +68,7 @@ class AutomationRepository
                 $error = $action === 'settings'
                     ? $schedule->configure(AutomationInput::settings($body), $now)
                     : $schedule->start(AutomationInput::start($body), $connection, $available, $now);
-                $result = $error === null ? ['connectionKey' => $key] + $schedule->status($connection, $available, $now) : ['error' => $error];
+                $result = $error === null ? $this->report($key, $schedule, $connection, $available, $now) : ['error' => $error];
             } elseif ($action === 'claim') {
                 $worker = AutomationInput::key($body, 'workerKey');
                 $orderWrites = ($body['orderWrites'] ?? false) === true;
@@ -103,6 +106,33 @@ class AutomationRepository
         $model = $this->database->query(AutomationState::class)->where('connectionKey', '=', $key)->get()[0] ?? null;
 
         return $model instanceof AutomationState ? $model : null;
+    }
+
+    private function report(string $key, AutomationSchedule $schedule, array $connection, array $available, int $now): array
+    {
+        $report = ['connectionKey' => $key] + $schedule->status($connection, $available, $now);
+        $ids = [];
+        foreach ($report['jobs'] as $job) {
+            $runId = $job['lastAttempt']['runId'] ?? null;
+            if (is_string($runId)) {
+                $ids[] = $runId;
+            }
+        }
+        $runs = $this->runs->jobRuns($key, $ids);
+        foreach ($report['jobs'] as $index => $job) {
+            $attempt = $job['lastAttempt'] ?? [];
+            $run = $runs[$attempt['runId'] ?? ''] ?? null;
+            if ($run !== null && ($run['job'] ?? 'catalogue') === $job['job'] && $run['revision'] === ($attempt['revision'] ?? null)
+                && ($run['automationId'] ?? null) === ($attempt['id'] ?? null)) {
+                $report['jobs'][$index]['lastRun'] = [
+                    'runId' => $run['runId'], 'status' => $run['status'], 'revision' => $run['revision'],
+                    'counts' => $run['counts'], 'diagnosis' => $run['diagnosis'],
+                    'catalogueIssueSummary' => $run['catalogueIssueSummary'] ?? null,
+                ];
+            }
+        }
+
+        return $report;
     }
 
     private function available(array $connection): array

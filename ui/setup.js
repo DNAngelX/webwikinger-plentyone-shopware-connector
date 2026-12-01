@@ -338,7 +338,7 @@ const catalogueErrors = {
     purchase_price_source_unavailable: 'Die Vorschau der Einkaufspreise ist vorübergehend nicht verfügbar.',
 };
 const runLabels = {
-    completed: 'Abgeschlossen', no_work: 'Keine Katalogtreffer',
+    completed: 'Abgeschlossen', no_work: 'Keine Arbeit',
     partial: 'Teilweise abgeschlossen', failed: 'Fehlgeschlagen', interrupted: 'Unterbrochen',
 };
 const runDate = new Intl.DateTimeFormat('de-DE', { dateStyle: 'short', timeStyle: 'short' });
@@ -1908,6 +1908,8 @@ async function loadRunHistory(runId = null) {
                 ? ' · Vollabgleich' : ' · Änderungen seit ' + runDate.format(entry.catalogueSync.updatedSince * 1000)) : label;
             const outcome = row.insertCell();
             outcome.textContent = runLabels[entry.status] ?? 'Unbekannt';
+            const diagnosis = catalogueRunDiagnosis(entry);
+            if (diagnosis) outcome.append(diagnosis);
             if (entry.orderFailures?.length) {
                 const details = document.createElement('details');
                 const summary = document.createElement('summary');

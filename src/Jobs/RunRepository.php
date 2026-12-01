@@ -80,6 +80,21 @@ class RunRepository
         return $run instanceof SyncRun ? $this->entry($run) : null;
     }
 
+    public function jobRuns(string $connectionKey, array $ids): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+        $runs = [];
+        foreach ($this->database->query(SyncRun::class)->where('connectionKey', '=', $connectionKey)->whereIn('runId', $ids)->get() as $run) {
+            if ($run instanceof SyncRun && $run->connectionKey === $connectionKey && isset($run->report['counts'])) {
+                $runs[$run->runId] = $this->entry($run);
+            }
+        }
+
+        return $runs;
+    }
+
     public function catalogueCheckpoint(SetupDraft $draft, string $installation, string $fingerprint, int $now): array
     {
         $lastFull = null;
@@ -124,6 +139,7 @@ class RunRepository
 
     private function entry(SyncRun $run): array
     {
-        return ['runId' => $run->runId, 'connectionKey' => $run->connectionKey, 'revision' => $run->revision] + $run->report;
+        return ['runId' => $run->runId, 'connectionKey' => $run->connectionKey, 'revision' => $run->revision]
+            + $run->report + ['diagnosis' => RunReport::diagnosis($run->report)];
     }
 }

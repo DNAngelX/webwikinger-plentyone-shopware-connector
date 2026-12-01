@@ -51,6 +51,9 @@ button:disabled { opacity: .58; }
 .automation-job form { margin-top: 12px; }
 .automation-job .actions { margin-top: 8px; }
 .automation-job details { margin: 12px 0 0; overflow-wrap: anywhere; }
+.run-diagnosis ul { margin: 8px 0; padding-inline-start: 18px; }
+.run-diagnosis li + li { margin-top: 5px; }
+.run-diagnosis code { overflow-wrap: anywhere; }
 #automation-status { margin-top: 8px; }
 .domain-change { margin: 14px 0 0; }
 .domain-change .actions { margin: 8px 0; }
