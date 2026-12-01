@@ -89,6 +89,14 @@ assert.deepEqual(paymentReview.mappings.payment.sort((a, b) => a.plentyId.locale
     { plentyId: '4', shopwareId: uid(7) }, { plentyId: '5', shopwareId: uid(8), importPaid: true },
     { plentyId: '6', shopwareId: uid(9) },
 ]);
+const existingPaymentDraft = structuredClone(draft);
+existingPaymentDraft.configuration.mappings.payment = [{ plentyId: '5', shopwareId: uid(8) }];
+const existingPaymentReview = await inspectLegacySettings(existingPaymentDraft, 13, target, read, shop);
+const paymentOption = existingPaymentReview.records.find(row => row.kind === 'payment' && row.plentyId === '5');
+assert.equal(paymentOption.status, 'matched');
+const enabledPayment = withReviewedLegacySettings(existingPaymentDraft, existingPaymentReview,
+    { reviewId: existingPaymentReview.reviewId, ids: [paymentOption.id] });
+assert.deepEqual(enabledPayment.mappings.payment, [{ plentyId: '5', shopwareId: uid(8), importPaid: true }]);
 assert.equal(status('shipping', '8'), 'legacy_mapping_ambiguous');
 assert.equal(status('shipping', '9'), 'legacy_mapping_ambiguous');
 assert.equal(status('shipping', '10'), 'plenty_reference_missing');

@@ -88,8 +88,9 @@ function legacyRows(source) {
                 reason = 'invalid_legacy_mapping';
             }
             // In the old connector this flag controls the financial posting, not the method mapping on the order.
+            const paymentStates = row?.payment_filter;
             const importPaid = !reason && kind === 'payment' && flag(row.paymentAllow) === true
-                && (!Array.isArray(row.payment_filter) || row.payment_filter.length === 0 || row.payment_filter.includes('paid'));
+                && (paymentStates == null || (Array.isArray(paymentStates) && (!paymentStates.length || paymentStates.includes('paid'))));
             add({ kind, plentyId, shopwareId, ...(importPaid ? { importPaid: true } : {}), ...(reason ? { reason } : {}) });
         }
     }
@@ -131,7 +132,8 @@ function mergeStatus(current, row) {
     const existing = kind === 'channel'
         ? current.channelAssignments.map(x => ({ plentyId: String(x.plentyReferrerId), shopwareId: x.shopwareSalesChannelId }))
         : current.mappings[kind] ?? [];
-    if (existing.some(x => x.plentyId === plentyId && x.shopwareId === shopwareId)) return 'already_assigned';
+    const same = existing.find(x => x.plentyId === plentyId && x.shopwareId === shopwareId);
+    if (same) return kind === 'payment' && row.importPaid && same.importPaid !== true ? 'matched' : 'already_assigned';
     if (existing.some(x => x.plentyId === plentyId || (bidirectional.has(kind) && x.shopwareId === shopwareId))) {
         return 'existing_mapping_conflict';
     }
@@ -326,8 +328,12 @@ export function withReviewedLegacySettings(draft, report, review) {
         else if (row.kind === 'channel') config.channelAssignments.push({
             shopwareSalesChannelId: row.shopwareId, plentyReferrerId: Number(row.plentyId),
         });
-        else (config.mappings[row.kind] ??= []).push({ plentyId: row.plentyId, shopwareId: row.shopwareId,
-            ...(row.importPaid ? { importPaid: true } : {}) });
+        else {
+            const rows = config.mappings[row.kind] ??= [];
+            const matching = row.importPaid && rows.find(entry => entry.plentyId === row.plentyId && entry.shopwareId === row.shopwareId);
+            if (matching) matching.importPaid = true;
+            else rows.push({ plentyId: row.plentyId, shopwareId: row.shopwareId, ...(row.importPaid ? { importPaid: true } : {}) });
+        }
     }
     if (contexts.length) config.priceContexts = mergedContexts;
     if (advancedPrices.length) {
