@@ -8,6 +8,7 @@ use InvalidArgumentException;
 use Plenty\Plugin\Controller;
 use Plenty\Plugin\Http\Request;
 use Plenty\Plugin\Http\Response;
+use RuntimeException;
 use Throwable;
 use WebwikingerShopware\Setup\Administrator;
 use WebwikingerShopware\Setup\DraftRepository;
@@ -28,26 +29,32 @@ class ProductMappingController extends Controller
 
     public function storeBlock(string $revision, Request $request, Response $response)
     {
-        return $this->usingDraft($revision, $request, $response, function (array $configuration) use ($request): array {
+        try {
+            $configuration = $this->configuration($revision, $request);
             $input = json_decode($request->getContent(), true);
             if (!is_string($input['sort'] ?? null) || !is_array($input['entries'] ?? null)) {
                 throw new InvalidArgumentException('product_mapping_block_invalid');
             }
 
-            return $this->mappings->storeBlock($configuration['connectionKey'], $input['sort'], $input['entries']);
-        });
+            return $response->json($this->mappings->storeBlock($configuration['connectionKey'], $input['sort'], $input['entries']));
+        } catch (Throwable $exception) {
+            return $this->failure($response, $exception);
+        }
     }
 
     public function seal(string $revision, Request $request, Response $response)
     {
-        return $this->usingDraft($revision, $request, $response, function (array $configuration) use ($request): array {
+        try {
+            $configuration = $this->configuration($revision, $request);
             $input = json_decode($request->getContent(), true);
             if (!is_array($input['variationBlocks'] ?? null) || !is_array($input['productBlocks'] ?? null)) {
                 throw new InvalidArgumentException('product_mapping_block_list_invalid');
             }
 
-            return $this->mappings->seal($configuration['connectionKey'], $input['variationBlocks'], $input['productBlocks']);
-        });
+            return $response->json($this->mappings->seal($configuration['connectionKey'], $input['variationBlocks'], $input['productBlocks']));
+        } catch (Throwable $exception) {
+            return $this->failure($response, $exception);
+        }
     }
 
     public function page(string $connectionKey, string $setId, Request $request, Response $response)
@@ -55,7 +62,7 @@ class ProductMappingController extends Controller
         if (!$this->administrator->allows($request)) {
             return $response->json(['error' => 'administrator_required'], 403);
         }
-        return $this->respond($response, function () use ($connectionKey, $setId, $request): array {
+        try {
             $page = filter_var($request->get('page', 1), FILTER_VALIDATE_INT);
             if ($page === false || $page < 1 || $page > ProductMappingRepository::SET_BLOCK_LIMIT) {
                 throw new InvalidArgumentException('product_mapping_page_invalid');
@@ -71,17 +78,20 @@ class ProductMappingController extends Controller
                 $entries = $this->mappings->lookup($connectionKey, $setId, $product === null ? 'variationId' : 'shopwareId',
                     [$product ?? $variation]);
 
-                return ['setId' => $setId, 'connectionKey' => $connectionKey, 'page' => 1,
-                    'pages' => 1, 'count' => count($entries), 'entries' => $entries];
+                return $response->json(['setId' => $setId, 'connectionKey' => $connectionKey, 'page' => 1,
+                    'pages' => 1, 'count' => count($entries), 'entries' => $entries]);
             }
 
-            return $this->mappings->page($connectionKey, $setId, $page);
-        });
+            return $response->json($this->mappings->page($connectionKey, $setId, $page));
+        } catch (Throwable $exception) {
+            return $this->failure($response, $exception);
+        }
     }
 
     public function lookup(string $revision, Request $request, Response $response)
     {
-        return $this->usingDraft($revision, $request, $response, function (array $configuration) use ($request): array {
+        try {
+            $configuration = $this->configuration($revision, $request);
             $variationInput = $request->get('variationId');
             $product = $request->get('shopwareId');
             $variation = filter_var($variationInput, FILTER_VALIDATE_INT);
@@ -110,37 +120,41 @@ class ProductMappingController extends Controller
                 }
             }
 
-            return ['setId' => $setId, 'entry' => $row];
-        });
+            return $response->json(['setId' => $setId, 'entry' => $row]);
+        } catch (Throwable $exception) {
+            return $this->failure($response, $exception);
+        }
     }
 
-    private function usingDraft(string $revision, Request $request, Response $response, callable $work)
+    private function configuration(string $revision, Request $request): array
     {
         if (!$this->administrator->allows($request)) {
-            return $response->json(['error' => 'administrator_required'], 403);
+            throw new RuntimeException('administrator_required');
         }
         $draft = $this->drafts->get($revision);
         if ($draft === null) {
-            return $response->json(['error' => 'draft_not_found'], 404);
+            throw new RuntimeException('draft_not_found');
         }
 
-        return $this->respond($response, static fn (): array => $work($draft->configuration));
+        return $draft->configuration;
     }
 
-    private function respond(Response $response, callable $work)
+    private function failure(Response $response, Throwable $exception)
     {
-        try {
-            return $response->json($work());
-        } catch (InvalidArgumentException $exception) {
-            $code = $exception->getMessage();
-            return $response->json(['error' => $code], $code === 'product_mapping_set_missing' ? 404 : 422);
-        } catch (Throwable $exception) {
-            $code = $exception->getMessage();
-            if (in_array($code, ['connection_update_in_progress', 'connection_key_mismatch', 'connection_detached'], true)) {
-                return $response->json(['error' => $code], 409);
-            }
-
-            return $response->json(['error' => 'product_mapping_storage_unavailable'], 502);
+        $code = $exception->getMessage();
+        if ($code === 'administrator_required') {
+            return $response->json(['error' => $code], 403);
         }
+        if (in_array($code, ['product_mapping_set_missing', 'draft_not_found'], true)) {
+            return $response->json(['error' => $code], 404);
+        }
+        if ($exception instanceof InvalidArgumentException) {
+            return $response->json(['error' => $code], 422);
+        }
+        if (in_array($code, ['connection_update_in_progress', 'connection_key_mismatch', 'connection_detached'], true)) {
+            return $response->json(['error' => $code], 409);
+        }
+
+        return $response->json(['error' => 'product_mapping_storage_unavailable'], 502);
     }
 }

@@ -7,6 +7,7 @@ namespace WebwikingerShopware\Catalogue;
 use InvalidArgumentException;
 use Plenty\Plugin\Http\Request;
 use WebwikingerShopware\Setup\CoreAccountApi;
+use WebwikingerShopware\Setup\ProductMappingRepository;
 
 class CrossSellingSource
 {
@@ -18,7 +19,8 @@ class CrossSellingSource
         $this->api = $api;
     }
 
-    public function enrich(Request $request, array $rows, string $sourceKey, array $overrides, ?array $targets = null, ?callable $lookup = null): array
+    public function enrich(Request $request, array $rows, string $sourceKey, array $overrides, ?array $targets = null,
+        ?ProductMappingRepository $mappings = null, array $configuration = []): array
     {
         $positions = [];
         foreach ($rows as $index => $row) {
@@ -30,7 +32,7 @@ class CrossSellingSource
         }
         foreach (array_chunk(array_keys($positions), 25) as $ids) {
             try {
-                $plans = $this->plans($request, $ids, $sourceKey, $overrides, $lookup);
+                $plans = $this->plans($request, $ids, $sourceKey, $overrides, $mappings, $configuration);
             } catch (InvalidArgumentException $exception) {
                 $plans = array_fill_keys($ids, ['issue' => $exception->getMessage()]);
             }
@@ -44,7 +46,8 @@ class CrossSellingSource
         return $rows;
     }
 
-    private function plans(Request $request, array $ids, string $sourceKey, array $overrides, ?callable $lookup): array
+    private function plans(Request $request, array $ids, string $sourceKey, array $overrides,
+        ?ProductMappingRepository $mappings, array $configuration): array
     {
         $plans = [];
         $sources = [];
@@ -80,8 +83,8 @@ class CrossSellingSource
         foreach (array_chunk(array_keys($targetIds), 100) as $batch) {
             $targetVariations += $this->targetVariations($request, $batch);
         }
-        if ($lookup !== null && $targetVariations !== []) {
-            $overrides += $lookup(array_values($targetVariations));
+        if ($mappings !== null && isset($configuration['productMappingSetId']) && $targetVariations !== []) {
+            $overrides += $mappings->resolve($configuration, array_values($targetVariations));
         }
         foreach ($related as $variationId => $groups) {
             $plans[$variationId] = self::resolve($groups, $targetVariations, $sourceKey, $overrides);

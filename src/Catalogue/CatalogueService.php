@@ -96,7 +96,7 @@ class CatalogueService
                 $rows = $this->visibility->enrich($request, $rows, $configuration['channelAssignments'], $overrides);
             }
             if (($configuration['exportCrossSelling'] ?? false) && $sourceKey !== null) {
-                $rows = $this->crossSelling->enrich($request, $rows, $sourceKey, $overrides, null, $this->mappingLookup($configuration));
+                $rows = $this->crossSelling->enrich($request, $rows, $sourceKey, $overrides, null, $this->productMappings, $configuration);
             }
         }
         $result = ['catalogueId' => $id] + ProductPreview::batch($rows, $taxes, $currencyId, $sourceKey, $overrides, $selected, $references);
@@ -189,7 +189,7 @@ class CatalogueService
                     $rows = $this->visibility->enrich($request, $rows, $configuration['channelAssignments'], $overrides, $targets);
                 }
                 if ($configuration['exportCrossSelling'] ?? false) {
-                    $rows = $this->crossSelling->enrich($request, $rows, $sourceKey, $overrides, $targets, $this->mappingLookup($configuration));
+                    $rows = $this->crossSelling->enrich($request, $rows, $sourceKey, $overrides, $targets, $this->productMappings, $configuration);
                 }
             }
 
@@ -327,12 +327,6 @@ class CatalogueService
         }
 
         return $ids;
-    }
-
-    private function mappingLookup(array $configuration): ?callable
-    {
-        return isset($configuration['productMappingSetId'])
-            ? fn (array $ids): array => $this->productMappings->resolve($configuration, $ids) : null;
     }
 
     private function mappingEvidence(array $configuration, array $overrides): array

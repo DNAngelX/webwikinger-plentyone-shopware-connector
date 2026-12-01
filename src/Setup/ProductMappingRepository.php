@@ -81,19 +81,8 @@ class ProductMappingRepository
             if ($set === null) {
                 $pairs = [];
                 $count = 0;
-                $variationBlocks = $this->index($key, $variations, 'variationId', static function (array $entry) use (&$pairs, &$count): void {
-                    ++$count;
-                    if ($entry['shopwareId'] !== null) {
-                        $pairs[$entry['variationId']] = $entry['shopwareId'];
-                    }
-                });
-                $productBlocks = $this->index($key, $products, 'shopwareId', static function (array $entry) use (&$pairs): void {
-                    $id = $entry['variationId'];
-                    if (($pairs[$id] ?? null) !== $entry['shopwareId']) {
-                        throw new InvalidArgumentException('product_mapping_indexes_differ');
-                    }
-                    unset($pairs[$id]);
-                });
+                $variationBlocks = $this->index($key, $variations, 'variationId', $pairs, $count);
+                $productBlocks = $this->index($key, $products, 'shopwareId', $pairs, $count);
                 if ($pairs !== []) {
                     throw new InvalidArgumentException('product_mapping_indexes_differ');
                 }
@@ -168,7 +157,7 @@ class ProductMappingRepository
             $first = 0;
             $last = count($index) - 1;
             while ($first <= $last) {
-                $middle = intdiv($first + $last, 2);
+                $middle = ($first + $last) >> 1;
                 $block = $index[$middle];
                 if (self::compare($value, $block['first']) < 0) {
                     $last = $middle - 1;
@@ -194,7 +183,7 @@ class ProductMappingRepository
         return $result;
     }
 
-    private function index(string $key, array $ids, string $sort, callable $observe): array
+    private function index(string $key, array $ids, string $sort, array &$pairs, int &$count): array
     {
         $index = [];
         $last = null;
@@ -207,8 +196,18 @@ class ProductMappingRepository
                 if ($block->sort !== $sort || $first === null || ($last !== null && self::compare($first, $last) <= 0)) {
                     throw new InvalidArgumentException('product_mapping_blocks_overlap');
                 }
-                foreach ($rows as $row) {
-                    $observe($row);
+                foreach ($rows as ['variationId' => $variation, 'shopwareId' => $target]) {
+                    if ($sort === 'variationId') {
+                        ++$count;
+                        if ($target !== null) {
+                            $pairs[$variation] = $target;
+                        }
+                    } else {
+                        if (($pairs[$variation] ?? null) !== $target) {
+                            throw new InvalidArgumentException('product_mapping_indexes_differ');
+                        }
+                        unset($pairs[$variation]);
+                    }
                 }
                 $last = $rows[count($rows) - 1][$sort];
                 $index[] = ['id' => $id, 'first' => $first, 'last' => $last];
