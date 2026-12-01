@@ -62,6 +62,19 @@
           <button type="button" id="next">Weiter</button>
         </nav>
       </section>
+      <section id="catalogue" class="panel catalogue" aria-labelledby="catalogue-heading" hidden>
+        <h2 id="catalogue-heading">Katalogprüfung</h2>
+        <div class="actions">
+          <button type="button" id="check-catalogue">Katalog prüfen</button>
+          <p id="catalogue-status" role="status"></p>
+        </div>
+        <div id="catalogue-results" class="table-scroll" hidden>
+          <table aria-labelledby="catalogue-heading">
+            <thead><tr><th scope="col">Varianten-ID</th><th scope="col">Artikelnummer</th><th scope="col">Prüfergebnis</th></tr></thead>
+            <tbody id="catalogue-rows"></tbody>
+          </table>
+        </div>
+      </section>
     </div>
   </main>
 </body>

@@ -348,6 +348,9 @@
           },
           "422": {
             "description": "Invalid catalogue or currency identifier"
+          },
+          "502": {
+            "description": "PlentyONE could not read the catalogue"
           }
         }
       }

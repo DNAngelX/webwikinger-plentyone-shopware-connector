@@ -79,6 +79,16 @@ Map the variation ID, number, name, stock, tax ID, gross and net price. A
 variant also needs its main variation ID and the target Shopware option IDs.
 The saved draft must reference the catalogue and its tax mappings.
 
+For native PlentyONE automation, get the ID from `/catalogue/template` and
+send it as `template` with `name` and `active: false` to
+`POST /rest/catalogs/catalogs`. Read the new catalogue's `/content`, add the
+desired sources under `mappings.<group>.fields`, and write the content back
+with `PUT`. The item selection filter is an entry in `filters` with
+`key: "itemHasIds"` and the item IDs as a comma-separated `values` string.
+Read the saved content and preview the connector's saved draft before applying
+any Shopware writes. The setup UI can run this catalogue preview from a saved
+draft.
+
 `GET /setup/drafts/{revision}/catalogue-preview` reports up to 25 export rows.
 Pass `currencyId` to also receive prepared product payloads.
 

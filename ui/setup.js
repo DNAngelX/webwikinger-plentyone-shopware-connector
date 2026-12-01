@@ -17,12 +17,34 @@ const pageLabel = document.getElementById('page');
 const transport = form.elements.namedItem('transport');
 const target = form.elements.namedItem('shopwareUrl');
 const relayHelp = document.getElementById('relay-address-help');
+const cataloguePanel = document.getElementById('catalogue');
+const catalogueButton = document.getElementById('check-catalogue');
+const catalogueStatus = document.getElementById('catalogue-status');
+const catalogueResults = document.getElementById('catalogue-results');
+const catalogueRows = document.getElementById('catalogue-rows');
 const warningLabels = {
     catalogue_required: 'Für den Produktjob fehlt ein Katalog.',
     channel_assignment_required: 'Es fehlt eine Zuordnung von Verkaufskanal und Herkunft.',
     media_folder_mapping_required: 'Für den Bilderjob fehlt die Zuordnung eines Medienordners.',
 };
+const catalogueIssueLabels = {
+    variation_id_required: 'Varianten-ID fehlt in der Katalogzuordnung.',
+    parent_variation_id_invalid: 'Die Hauptvarianten-ID ist ungültig.',
+    product_number_invalid: 'Die Artikelnummer fehlt oder ist länger als 64 Zeichen.',
+    name_required: 'Der Produktname fehlt.',
+    tax_mapping_required: 'Für diesen Steuersatz fehlt die Shopware-Zuordnung.',
+    valid_price_required: 'Brutto- oder Nettopreis fehlt oder ist ungültig.',
+    stock_invalid: 'Der Bestand muss eine ganze Zahl ab null sein.',
+    variant_options_required: 'Für diese Variante fehlen die Shopware-Optionen.',
+    duplicate_catalogue_entry: 'Varianten-ID oder Artikelnummer ist mehrfach zugeordnet.',
+};
+const catalogueErrors = {
+    catalogue_required: 'Der gespeicherte Entwurf hat keinen Katalog.',
+    wrong_catalogue_template: 'Der Katalog verwendet eine andere Vorlage als „shopware-products“.',
+    catalogue_preview_failed: 'PlentyONE konnte den Katalog nicht auslesen. Prüfe die Filter und Feldzuordnungen im Katalog.',
+};
 let page = 1;
+let catalogueRevision = null;
 
 function showTransportOptions() {
     const usesRelay = transport.value === 'lanRelay';
@@ -57,6 +79,9 @@ async function api(path, body) {
     }
     if (!response.ok) {
         const data = await response.json().catch(() => ({}));
+        if (typeof data.error === 'string' && Object.hasOwn(catalogueErrors, data.error)) {
+            throw new Error(catalogueErrors[data.error]);
+        }
         const field = typeof data.field === 'string' && /^[a-zA-Z_]{1,60}$/.test(data.field)
             ? ' · ' + data.field : '';
         throw new Error('Anfrage fehlgeschlagen (' + response.status + ')' + field);
@@ -84,7 +109,7 @@ function configuration() {
     };
 }
 
-function showReport(report, message) {
+function showReport(report, message, saved = false) {
     result.textContent = message + ' · Revision ' + report.revision.slice(0, 12);
     result.hidden = false;
     warnings.replaceChildren();
@@ -94,6 +119,10 @@ function showReport(report, message) {
         warnings.append(row);
     }
     warnings.hidden = report.warnings.length === 0;
+    catalogueRevision = saved && report.configuration?.catalogueId ? report.revision : null;
+    catalogueStatus.textContent = '';
+    cataloguePanel.hidden = catalogueRevision === null;
+    catalogueResults.hidden = true;
 }
 
 async function openDraft(revision) {
@@ -109,7 +138,7 @@ async function openDraft(revision) {
         }
         const mappings = Object.fromEntries(Object.entries(config.mappings).filter(([, values]) => values.length > 0));
         mappingInput.value = JSON.stringify({ channelAssignments: config.channelAssignments, mappings }, null, 2);
-        showReport(report, 'Entwurf geladen');
+        showReport(report, 'Entwurf geladen', true);
     } catch (error) {
         draftState.textContent = error.message;
     }
@@ -152,12 +181,45 @@ form.addEventListener('submit', async event => {
     warnings.hidden = true;
     try {
         const report = await api(save ? '/setup/drafts' : '/setup/preview', configuration());
-        showReport(report, save ? 'Entwurf gespeichert' : 'Entwurf geprüft');
+        showReport(report, save ? 'Entwurf gespeichert' : 'Entwurf geprüft', save);
         if (save) await loadDrafts(1);
     } catch (error) {
         result.textContent = error instanceof SyntaxError ? 'Die Zuordnungen enthalten ungültiges JSON.' : error.message;
     } finally {
         for (const action of actions) action.disabled = false;
+    }
+});
+
+catalogueButton.addEventListener('click', async () => {
+    const revision = catalogueRevision;
+    if (!revision) return;
+    catalogueButton.disabled = true;
+    catalogueResults.hidden = true;
+    catalogueStatus.textContent = 'Katalog wird geprüft …';
+    try {
+        const report = await api('/setup/drafts/' + encodeURIComponent(revision) + '/catalogue-preview');
+        if (revision !== catalogueRevision) return;
+        const entries = [...report.entries].sort((a, b) => Number(a.issues.length === 0) - Number(b.issues.length === 0));
+        catalogueRows.replaceChildren();
+        for (const entry of entries) {
+            const row = catalogueRows.insertRow();
+            row.insertCell().textContent = entry.variationId ?? '—';
+            row.insertCell().textContent = entry.productNumber || '—';
+            const issues = row.insertCell();
+            if (entry.issues.length > 0) {
+                issues.textContent = entry.issues.map(key => catalogueIssueLabels[key] ?? 'Unbekannter Katalogfehler.').join(' ');
+            } else {
+                issues.textContent = 'Exportdaten vollständig';
+                issues.className = 'catalogue-ok';
+            }
+        }
+        catalogueStatus.textContent = entries.length === 0 ? 'Der Katalog hat keine Treffer.'
+            : report.validCount + ' von ' + entries.length + ' geprüften Einträgen sind vollständig.';
+        catalogueResults.hidden = entries.length === 0;
+    } catch (error) {
+        if (revision === catalogueRevision) catalogueStatus.textContent = error.message;
+    } finally {
+        catalogueButton.disabled = false;
     }
 });
 previous.addEventListener('click', () => loadDrafts(page - 1));

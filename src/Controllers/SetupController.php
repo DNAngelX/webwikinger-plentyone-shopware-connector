@@ -10,6 +10,7 @@ use Plenty\Plugin\Application;
 use Plenty\Plugin\Controller;
 use Plenty\Plugin\Http\Request;
 use Plenty\Plugin\Http\Response;
+use Throwable;
 use WebwikingerShopware\Catalogue\CatalogueService;
 use WebwikingerShopware\Catalogue\ProductTemplate;
 use WebwikingerShopware\Setup\Administrator;
@@ -143,6 +144,8 @@ class SetupController extends Controller
             return $response->json($catalogues->preview($draft->configuration, $currencyId, $sourceKey));
         } catch (InvalidArgumentException $exception) {
             return $response->json(['error' => $exception->getMessage()], 422);
+        } catch (Throwable $exception) {
+            return $response->json(['error' => 'catalogue_preview_failed'], 502);
         }
     }
 
