@@ -25,7 +25,7 @@ function verifyUpdate(destination, job) {
 export async function planOrderShipment(job, assignment, configuration, { request, shop }) {
     if (!uuid.test(job.shopwareOrderId ?? '') || job.salesChannelId !== assignment.shopwareSalesChannelId
         || ![job.plentyOrderId, job.sourceOrderId].every(nativeId)) throw new Error('shipment_request_invalid');
-    const query = new URLSearchParams();
+    const query = new URLSearchParams({ addOrderItems: 'false' });
     for (const field of ['properties', 'orderReferences', 'dates']) query.append('with[]', field);
     const readOrder = id => request('orders/' + id + '?' + query);
     const sameOrder = job.sourceOrderId === job.plentyOrderId;
@@ -49,7 +49,7 @@ export async function planOrderShipment(job, assignment, configuration, { reques
     const { delivery, current } = verifyUpdate(destination, job);
     const readPackages = async id => {
         const selection = new URLSearchParams();
-        for (const column of ['id', 'orderId', 'packageNumber']) selection.append('columns[]', column);
+        for (const column of ['orderId', 'packageNumber']) selection.append('columns[]', column);
         const rows = await request('orders/' + id + '/shipping/packages?' + selection);
         if (!Array.isArray(rows) || rows.some(row => row.orderId !== id)) throw new Error('shipment_packages_unverified');
         return rows.map(row => row.packageNumber);

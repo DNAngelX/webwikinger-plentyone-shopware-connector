@@ -26,10 +26,11 @@ function fixture() {
             const [route, query] = path.split('?');
             const id = Number(route.split('/')[1]);
             if (route.endsWith('/shipping/packages')) {
-                assert.deepEqual(new URLSearchParams(query).getAll('columns[]'), ['id', 'orderId', 'packageNumber']);
+                assert.deepEqual(new URLSearchParams(query).getAll('columns[]'), ['orderId', 'packageNumber']);
                 return packages[id];
             }
             assert.deepEqual(new URLSearchParams(query).getAll('with[]'), ['properties', 'orderReferences', 'dates']);
+            assert.equal(new URLSearchParams(query).get('addOrderItems'), 'false');
             return id === 102 ? sale : child;
         },
         beforeWrite: async () => calls.push('guard'),
