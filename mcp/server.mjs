@@ -103,6 +103,7 @@ const configuration = z.strictObject({
     exportMainVariationCopies: z.boolean().optional(),
     exportCategoryImages: z.boolean().optional(),
     exportCategoryOrder: z.boolean().optional(),
+    exportManufacturerContacts: z.boolean().optional(),
     ignoreProductImageAvailability: z.boolean().optional(),
     fallbackToAllItemImages: z.boolean().optional(),
     exportShipments: z.boolean().optional(),

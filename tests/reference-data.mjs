@@ -2,7 +2,8 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { referenceCategoryCustomFieldsMissing, referenceCategoryImagesMissing, referenceCategoryOrderMissing, referenceDataPlans, referenceLayoutMissing, referencesForProduct } from '../relay/reference-data.mjs';
+import { referenceCategoryCustomFieldsMissing, referenceCategoryImagesMissing, referenceCategoryOrderMissing, referenceDataPlans,
+    referenceLayoutMissing, referenceManufacturerContactsMissing, referencesForProduct } from '../relay/reference-data.mjs';
 import { syncCategoryImage } from '../relay/category-image.mjs';
 import { CategoryOrderPlans } from '../relay/category-order.mjs';
 import { ShopwareAdmin } from '../relay/shopware.mjs';
@@ -20,6 +21,23 @@ test('reference plans protect manual mappings and match each product only to rel
     assert.throws(() => referenceDataPlans(preview([tag, { ...tag, shopwareId: 'd'.repeat(32) }]), config), /catalogue_reference_plan_invalid/);
     assert.throws(() => referenceDataPlans(preview([{ ...unit, fields: { shortCode: 'PCE', mediaId: 'e'.repeat(32) } }]), config), /catalogue_reference_plan_invalid/);
     assert.equal(referenceDataPlans(preview([{ ...tag, issue: 'reference_source_unavailable' }]), config).size, 1);
+});
+
+test('manufacturer contacts require the enabled source contract and remain scoped to generated references', () => {
+    const manufacturer = { kind: 'manufacturer', plentyId: 3, shopwareId: 'd'.repeat(32), name: 'Example',
+        translations: [], fields: { description: null, link: null } };
+    const enabled = { ...config, exportManufacturerContacts: true };
+    const contact = { role: 'manufacturer', name: 'Example', street: 'Example street', postcode: '01234', city: 'Example', country: 'DE' };
+    const withContacts = contacts => ({ ...manufacturer, fields: { ...manufacturer.fields, contacts } });
+    assert.equal(referenceManufacturerContactsMissing(preview([manufacturer]), enabled), true);
+    assert.equal(referenceManufacturerContactsMissing(preview([withContacts([])]), enabled), false);
+    assert.equal(referenceDataPlans(preview([withContacts([])]), enabled).size, 1);
+    assert.equal(referenceDataPlans(preview([withContacts([contact])]), enabled).size, 1);
+    assert.throws(() => referenceDataPlans(preview([withContacts([contact])]), config), /catalogue_reference_plan_invalid/);
+    assert.throws(() => referenceDataPlans(preview([withContacts([contact, contact])]), enabled), /catalogue_reference_plan_invalid/);
+    assert.throws(() => referenceDataPlans(preview([withContacts([{ ...contact, postalCode: contact.postcode }])]), enabled), /catalogue_reference_plan_invalid/);
+    const mapped = { ...enabled, mappings: { manufacturer: [{ plentyId: '3', shopwareId: 'a'.repeat(32) }] } };
+    assert.throws(() => referenceDataPlans(preview([withContacts([contact])]), mapped), /catalogue_reference_plan_invalid/);
 });
 
 test('category plans order ancestors, preserve explicit anchors and reject malformed trees', () => {

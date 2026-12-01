@@ -17,6 +17,7 @@ use WebwikingerShopware\Catalogue\RetryInput;
 use WebwikingerShopware\Jobs\AutomationInput;
 use WebwikingerShopware\Jobs\AutomationSchedule;
 use WebwikingerShopware\Jobs\ShipmentOrder;
+use Webwikinger\Plenty\Catalogue\ManufacturerContacts;
 
 require __DIR__ . '/../src/Setup/SetupConfiguration.php';
 require __DIR__ . '/../src/Setup/DomainChange.php';
@@ -38,6 +39,7 @@ require __DIR__ . '/../src/Jobs/AutomationInput.php';
 require __DIR__ . '/../src/Jobs/AutomationSchedule.php';
 require __DIR__ . '/../src/Jobs/RunReport.php';
 require __DIR__ . '/../src/Jobs/ShipmentOrder.php';
+require __DIR__ . '/../shopware/WebwikingerPlenty/src/Catalogue/ManufacturerContacts.php';
 
 function same($expected, $actual, string $test): void
 {
@@ -231,6 +233,21 @@ foreach (['ignoreProductImageAvailability', 'fallbackToAllItemImages'] as $image
 }
 same(true, in_array('category_image_setup_required', SetupConfiguration::warnings(SetupConfiguration::normalize($draft + ['exportCategoryImages' => true])), true),
     'Category image synchronization needs both reference data and a root');
+$contactDraft = SetupConfiguration::normalize($draft + ['exportManufacturerContacts' => true]);
+same(true, in_array('manufacturer_contact_job_required', SetupConfiguration::warnings($contactDraft), true), 'Contact export requires reference data');
+same($normalized, SetupConfiguration::normalize($draft + ['exportManufacturerContacts' => false]), 'False preserves old manufacturer behaviour');
+$contact = ['role' => 'manufacturer', 'name' => 'Example & Co', 'street' => 'Example street', 'houseNumber' => '0',
+    'postcode' => '00001', 'city' => 'Example', 'country' => 'Deutschland', 'email' => 'office@example.invalid',
+    'url' => 'https://example.invalid/?type=contact&lang=de'];
+$person = array_replace($contact, ['role' => 'responsible', 'name' => '<Contact>', 'url' => 'ftp://example.invalid']);
+$custom = ManufacturerContacts::customFields([$contact, $person]);
+same('<div><strong>Example &amp; Co</strong><br>Example street 0<br>00001 Example<br>Deutschland<br>E-Mail: <a href="mailto:office@example.invalid">office@example.invalid</a><br>Kontakt: <a href="https://example.invalid/?type=contact&amp;lang=de">https://example.invalid/?type=contact&amp;lang=de</a></div>',
+    $custom['custom_manufacturer_address'], 'Company contact fields preserve address data and escape link parameters');
+same(true, str_contains($custom['custom_manufacturer_gpsr'], '&lt;Contact&gt;') && !str_contains($custom['custom_manufacturer_gpsr'], 'ftp:'),
+    'The responsible person name stays text and unsupported contact URLs are skipped');
+same([], ManufacturerContacts::customFields([]), 'No complete contacts leaves existing custom fields untouched');
+same(null, ManufacturerContacts::customFields([$contact, $contact]), 'Reject duplicate contact roles');
+same(null, ManufacturerContacts::customFields([array_diff_key($person, ['city' => true])]), 'Reject incomplete structured contacts');
 $costRow = ['variationId' => 91, 'productNumber' => 'COST-91', 'name' => 'Fixture cost', 'plentyTaxId' => 1,
     'priceGross' => '14.00', 'priceNet' => '12.00', 'purchasePriceGross' => '4.20', 'purchasePriceNet' => '3.50', 'stock' => 0];
 $costTaxes = [1 => str_repeat('a', 32)];

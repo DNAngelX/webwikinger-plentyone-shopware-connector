@@ -49,6 +49,7 @@ const source = {
     variation_overwrite: true,
     import_all_images: '1',
     import_all_no_active_images: true,
+    manufacturers_controls: { contact_fields: true },
     client_secret: 'fixture-not-to-be-exported',
 };
 const refs = { referrer: ['8.0200'], payment: ['4', '5', '6'], shipping: ['8', '9'], customerGroup: ['7', '8'],
@@ -150,6 +151,9 @@ for (const option of imageOptions) {
     assert.equal(imageReview[option], true);
     assert.equal(activationReview[option], undefined);
 }
+const manufacturerReview = withReviewedLegacySettings(draft, preview, { reviewId: preview.reviewId,
+    ids: [id('option', 'exportManufacturerContacts')] });
+assert.equal(manufacturerReview.exportManufacturerContacts, true);
 assert.equal(status('priceContext', '8.02'), 'matched');
 assert.equal(preview.records.find(row => row.kind === 'priceContext' && row.shopwareId === uid(4)).status,
     'legacy_price_channel_unverified');

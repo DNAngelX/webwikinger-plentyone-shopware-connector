@@ -5,6 +5,8 @@ const shopwareId = /^[a-f0-9]{32}$/;
 const categoryTextLimits = { description: 65535, metaTitle: 4096, metaDescription: 4096, keywords: 4096 };
 const text = (value, limit) => typeof value === 'string' && value === value.trim() && value.length > 0
     && Buffer.byteLength(value) <= limit;
+const requiredContactFields = { name: 255, street: 255, postcode: 32, city: 255, country: 255 };
+const optionalContactFields = { houseNumber: 64, email: 254, phone: 128, url: 1024 };
 
 export function referenceLayoutMissing(preview, configuration) {
     return Boolean(configuration.shopwareCategoryCmsPageId && Array.isArray(preview.referenceData)
@@ -27,6 +29,11 @@ export function referenceCategoryCustomFieldsMissing(preview, configuration) {
         && preview.referenceData.some(row => row?.kind === 'category' && row.issue === undefined
             && (!Array.isArray(row.translations) || row.translations.length === 0
                 || row.translations.some(translation => translation?.customFields === undefined))));
+}
+
+export function referenceManufacturerContactsMissing(preview, configuration) {
+    return configuration.exportManufacturerContacts === true && Array.isArray(preview.referenceData)
+        && preview.referenceData.some(row => row?.kind === 'manufacturer' && row.issue === undefined && row.fields?.contacts === undefined);
 }
 
 export function referenceDataPlans(preview, configuration) {
@@ -101,8 +108,21 @@ function validPlan(plan, configuration) {
     }
     if (kind === 'deliveryTime') return keys.length === 3 && Number.isInteger(fields.min) && fields.min >= 0
         && fields.max === fields.min && fields.unit === 'day';
-    return keys.length === 2 && translations.length === 0 && (fields.description === null || text(fields.description, 16000))
-        && (fields.link === null || (text(fields.link, 255) && /^https?:\/\//i.test(fields.link)));
+    const contactEnabled = configuration.exportManufacturerContacts === true;
+    return keys.length === (contactEnabled ? 3 : 2) && translations.length === 0
+        && (fields.description === null || text(fields.description, 16000))
+        && (fields.link === null || (text(fields.link, 255) && /^https?:\/\//i.test(fields.link)))
+        && (contactEnabled ? validManufacturerContacts(fields.contacts) : fields.contacts === undefined);
+}
+
+function validManufacturerContacts(contacts) {
+    const line = (value, limit) => text(value, limit) && !/[\x00-\x1f\x7f]/.test(value);
+    return Array.isArray(contacts) && contacts.length <= 2 && contacts.every(row => row && !Array.isArray(row)
+        && ['manufacturer', 'responsible'].includes(row.role)
+        && Object.entries(requiredContactFields).every(([key, limit]) => line(row[key], limit))
+        && Object.entries(row).every(([key, value]) => key === 'role' || Object.hasOwn(requiredContactFields, key)
+            || (Object.hasOwn(optionalContactFields, key) && line(value, optionalContactFields[key]))))
+        && new Set(contacts.map(row => row.role)).size === contacts.length;
 }
 
 function validCategoryCustomFields(values, plentyId, configuration) {

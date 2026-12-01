@@ -121,6 +121,16 @@ final class CatalogueReferenceController
         if (!is_string($scope) || preg_match('/\A[a-f0-9]{64}\z/', $scope) !== 1 || !self::validFields($kind, $fields)) {
             return new JsonResponse(['error' => 'catalogue_reference_input_invalid'], 422);
         }
+        if ($kind === 'manufacturer' && array_key_exists('contacts', $fields)) {
+            $customFields = ManufacturerContacts::customFields($fields['contacts']);
+            if ($customFields === null) {
+                return new JsonResponse(['error' => 'catalogue_reference_input_invalid'], 422);
+            }
+            unset($fields['contacts']);
+            if ($customFields !== []) {
+                $fields['customFields'] = $customFields;
+            }
+        }
         $source = $context->getSource();
         if ($kind === 'category' && isset($fields['cmsPageId']) && $source instanceof AdminApiSource && !$source->isAllowed('cms_page:read')) {
             return new JsonResponse(['error' => 'catalogue_category_layout_forbidden'], 403);
@@ -144,7 +154,7 @@ final class CatalogueReferenceController
             return false;
         }
         $allowed = match ($kind) {
-            'manufacturer' => ['description', 'link'],
+            'manufacturer' => ['description', 'link', 'contacts'],
             'unit' => ['shortCode', 'translations'],
             'deliveryTime' => ['min', 'max', 'unit', 'translations'],
             'category' => ['parentId', 'cmsPageId', 'translations', 'customFields', ...array_keys(self::CATEGORY_TEXT)],

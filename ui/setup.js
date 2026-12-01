@@ -127,6 +127,7 @@ const warningLabels = {
     category_image_setup_required: 'Aktiviere Stammdaten und hinterlege eine Shopware-Oberkategorie für Kategoriebilder.',
     category_order_setup_required: 'Aktiviere Stammdaten und hinterlege eine Shopware-Oberkategorie für die Kategoriesortierung.',
     category_custom_field_job_required: 'Aktiviere Stammdaten, um Kategorie-Zusatzfelder nach Shopware zu übertragen.',
+    manufacturer_contact_job_required: 'Aktiviere Stammdaten, um Hersteller-Kontaktdaten nach Shopware zu übertragen.',
 };
 const catalogueIssueLabels = {
     variation_id_required: 'Varianten-ID fehlt in der Katalogzuordnung.',
@@ -1482,6 +1483,7 @@ function configuration() {
         ...(fields.has('exportMainVariationCopies') ? { exportMainVariationCopies: true } : {}),
         ...(fields.has('exportCategoryImages') ? { exportCategoryImages: true } : {}),
         ...(fields.has('exportCategoryOrder') ? { exportCategoryOrder: true } : {}),
+        ...(fields.has('exportManufacturerContacts') ? { exportManufacturerContacts: true } : {}),
         ...(fields.has('ignoreProductImageAvailability') ? { ignoreProductImageAvailability: true } : {}),
         ...(fields.has('fallbackToAllItemImages') ? { fallbackToAllItemImages: true } : {}),
         ...(fields.has('incrementalProducts') ? { incrementalProducts: true } : {}),
@@ -1653,6 +1655,7 @@ async function openDraft(revision) {
         form.elements.namedItem('exportMainVariationCopies').checked = config.exportMainVariationCopies === true;
         form.elements.namedItem('exportCategoryImages').checked = config.exportCategoryImages === true;
         form.elements.namedItem('exportCategoryOrder').checked = config.exportCategoryOrder === true;
+        form.elements.namedItem('exportManufacturerContacts').checked = config.exportManufacturerContacts === true;
         form.elements.namedItem('ignoreProductImageAvailability').checked = config.ignoreProductImageAvailability === true;
         form.elements.namedItem('fallbackToAllItemImages').checked = config.fallbackToAllItemImages === true;
         form.elements.namedItem('incrementalProducts').checked = config.incrementalProducts === true;
@@ -1977,6 +1980,7 @@ function referenceFailureMessage(code) {
     if (code.endsWith(':catalogue_category_layout_forbidden')) return 'Der Shopware-Zugang benötigt Leserechte für Erlebniswelten.';
     if (code.endsWith(':catalogue_category_custom_field_invalid')) return 'Prüfe in Shopware den technischen Namen, den Feldtyp und die Zuordnung zu Kategorien.';
     if (code === 'catalogue_category_custom_field_source_unavailable') return 'Die PlentyONE-Version stellt die Kategorie-Zusatzfelder noch nicht bereit.';
+    if (code === 'catalogue_manufacturer_contacts_source_unavailable') return 'Die PlentyONE-Version stellt die Hersteller-Kontaktdaten noch nicht bereit.';
     if (code === 'category_image_source_missing' || code === 'category_image_source_invalid') return 'Prüfe den Bildpfad der Kategorie in PlentyONE.';
     if (code === 'category_image_origins_required' || code.startsWith('category_image_origin_')) return 'Prüfe die freigegebene PlentyONE-Bildadresse im Relay.';
     if (code.startsWith('plenty_image_http_')) return 'Das Kategoriebild konnte von PlentyONE nicht geladen werden.';

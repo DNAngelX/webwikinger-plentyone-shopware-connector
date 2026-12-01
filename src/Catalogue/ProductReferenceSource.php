@@ -7,6 +7,7 @@ namespace WebwikingerShopware\Catalogue;
 use Plenty\Modules\Item\Availability\Contracts\AvailabilityRepositoryContract;
 use Plenty\Modules\Item\Manufacturer\Contracts\ManufacturerRepositoryContract;
 use Plenty\Modules\Item\Unit\Contracts\UnitRepositoryContract;
+use Plenty\Modules\Order\Shipping\Countries\Contracts\CountryRepositoryContract;
 use Plenty\Plugin\Http\Request;
 use Throwable;
 use WebwikingerShopware\Setup\CoreAccountApi;
@@ -15,13 +16,15 @@ class ProductReferenceSource
 {
     private const FIELDS = ['manufacturer' => 'plentyManufacturerId', 'unit' => 'plentyUnitId',
         'deliveryTime' => 'plentyAvailabilityId', 'tag' => 'plentyTagIds', 'category' => 'plentyCategoryIds'];
+    private array $countryNames = [];
 
     public function __construct(
         private CoreAccountApi $api,
         private AvailabilityRepositoryContract $availabilities,
         private ManufacturerRepositoryContract $manufacturers,
         private UnitRepositoryContract $units,
-        private CategoryReferenceSource $categories
+        private CategoryReferenceSource $categories,
+        private CountryRepositoryContract $countries
     ) {
     }
 
@@ -66,6 +69,9 @@ class ProductReferenceSource
                     $entries[] = $entry + ['issue' => 'reference_source_unavailable'];
                     continue;
                 }
+                if ($kind === 'manufacturer' && ($configuration['exportManufacturerContacts'] ?? false)) {
+                    $fields['fields']['contacts'] = $this->manufacturerContacts($source);
+                }
                 $references[$kind][$id] = $target;
                 $entries[] = $entry + $fields;
             }
@@ -79,6 +85,53 @@ class ProductReferenceSource
         $unit = $this->units->findById($id);
 
         return $unit === null ? [] : ['id' => $unit->id, 'unitOfMeasurement' => $unit->unitOfMeasurement, 'names' => $unit->names];
+    }
+
+    private function manufacturerContacts(array $source): array
+    {
+        $contacts = [];
+        $patterns = [
+            'manufacturer' => ['street', 'houseNo', 'postcode', 'town', 'countryId', 'email', 'phoneNumber', 'contactUrl'],
+            'responsible' => ['responsibleStreet', 'responsibleHouseNo', 'responsiblePostCode', 'responsibleTown',
+                'responsibleCountry', 'responsibleEmail', 'responsiblePhoneNo', 'responsibleContactUrl'],
+        ];
+        foreach ($patterns as $role => [$street, $number, $zip, $city, $country, $email, $phone, $url]) {
+            $name = $role === 'manufacturer'
+                ? (self::singleLine($source['legalName'] ?? null, 255) ?? self::singleLine($source['name'] ?? null, 255))
+                : self::singleLine($source['responsibleName'] ?? null, 255);
+            $streetName = self::singleLine($source[$street] ?? null, 255);
+            $postalCode = self::singleLine($source[$zip] ?? null, 32);
+            $cityName = self::singleLine($source[$city] ?? null, 255);
+            $countryId = filter_var($source[$country] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if ($name === null || $streetName === null || $postalCode === null || $cityName === null || $countryId === false) {
+                continue;
+            }
+            $countryName = $this->countryName($countryId);
+            if ($countryName === null) {
+                continue;
+            }
+            $contact = ['role' => $role, 'name' => $name, 'street' => $streetName, 'postcode' => $postalCode,
+                'city' => $cityName, 'country' => $countryName];
+            foreach (['houseNumber' => [$number, 64], 'email' => [$email, 254], 'phone' => [$phone, 128], 'url' => [$url, 1024]] as $key => [$field, $limit]) {
+                $value = self::singleLine($source[$field] ?? null, $limit);
+                if ($value !== null) {
+                    $contact[$key] = $value;
+                }
+            }
+            $contacts[] = $contact;
+        }
+
+        return $contacts;
+    }
+
+    private function countryName(int $id): ?string
+    {
+        if (!array_key_exists($id, $this->countryNames)) {
+            $country = $this->countries->getCountryById($id);
+            $this->countryNames[$id] = self::singleLine($country->name ?? null, 255) ?? self::singleLine($country->isoCode2 ?? null, 2);
+        }
+
+        return $this->countryNames[$id];
     }
 
     public static function used(array $rows, array $references, array $overrides, ?array $targets): array
@@ -172,5 +225,12 @@ class ProductReferenceSource
         $value = trim($value);
 
         return $value !== '' && strlen($value) <= $limit && preg_match('/[\x00\x7f]/', $value) === 0 ? $value : null;
+    }
+
+    private static function singleLine($value, int $limit): ?string
+    {
+        $text = self::text($value, $limit);
+
+        return $text !== null && preg_match('/[\x00-\x1f\x7f]/', $text) === 0 ? $text : null;
     }
 }

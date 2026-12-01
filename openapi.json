@@ -2925,6 +2925,7 @@
           "exportMainVariationCopies": {"type": "boolean", "default": false, "description": "Export a sellable Shopware child for a PlentyONE main variation with attributes."},
           "exportCategoryImages": {"type": "boolean", "default": false, "description": "Sync the primary category image in reference-data jobs. Requires a Shopware category root. Manual images are preserved."},
           "exportCategoryOrder": {"type": "boolean", "default": false, "description": "Sort managed sibling categories after a complete reference-data run. Requires a Shopware category root."},
+          "exportManufacturerContacts": {"type": "boolean", "default": false, "description": "Transfer complete manufacturer and responsible-person addresses into the legacy Shopware custom fields on managed manufacturers. Requires the reference data job."},
           "ignoreProductImageAvailability": {"type": "boolean", "default": false, "description": "Include product images regardless of their PlentyONE client and order-origin availability."},
           "fallbackToAllItemImages": {"type": "boolean", "default": false, "description": "When a variation has no linked images, consider all item images, including links to sibling variations. Image availability is still evaluated separately."},
           "incrementalProducts": {"type": "boolean", "default": false, "description": "Use the native update timestamp on scheduled product-only runs after a complete export. Requires the Shopware companion and the products job."},

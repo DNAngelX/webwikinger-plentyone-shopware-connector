@@ -95,6 +95,8 @@ function legacyRows(source) {
         const enabled = flag(source[sourceKey]);
         if (enabled !== null) add({ kind: 'option', option, enabled });
     }
+    const manufacturerContacts = flag(source.manufacturers_controls?.contact_fields);
+    if (manufacturerContacts !== null) add({ kind: 'option', option: 'exportManufacturerContacts', enabled: manufacturerContacts });
     return [...rows].sort(([left], [right]) => left.localeCompare(right));
 }
 

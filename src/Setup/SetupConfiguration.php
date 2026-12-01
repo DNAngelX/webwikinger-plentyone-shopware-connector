@@ -23,7 +23,7 @@ final class SetupConfiguration
             'purchasePriceCurrencyId', 'shopwareCategoryRootId', 'shopwareCategoryCmsPageId', 'categoryCustomFields', 'variantAttributeGroups', 'incrementalProducts',
             'translationCatalogues', 'activateMainWithActiveVariants', 'exportMainVariationCopies', 'productCopyMappingSetId', 'importOrderAddressChanges',
             'importOrderPaymentMethodChanges', 'exportAmazonPayReference', 'orderCancellationImport',
-            'ignoreProductImageAvailability', 'fallbackToAllItemImages'];
+            'ignoreProductImageAvailability', 'fallbackToAllItemImages', 'exportManufacturerContacts'];
         self::assertKeys($input, $allowed);
         $transport = $input['transport'] ?? 'direct';
         if (!in_array($transport, ['direct', 'lanRelay'], true)) {
@@ -67,7 +67,8 @@ final class SetupConfiguration
         }
         foreach (['exportCrossSelling', 'exportProductVisibility', 'exportCategoryImages', 'exportCategoryOrder', 'exportShipments',
             'incrementalProducts', 'activateMainWithActiveVariants', 'exportMainVariationCopies', 'importOrderAddressChanges',
-            'importOrderPaymentMethodChanges', 'exportAmazonPayReference', 'ignoreProductImageAvailability', 'fallbackToAllItemImages'] as $field) {
+            'importOrderPaymentMethodChanges', 'exportAmazonPayReference', 'ignoreProductImageAvailability', 'fallbackToAllItemImages',
+            'exportManufacturerContacts'] as $field) {
             $enabled = array_key_exists($field, $input) ? $input[$field] : false;
             if (!is_bool($enabled)) {
                 throw new InvalidArgumentException($field);
@@ -187,6 +188,9 @@ final class SetupConfiguration
         }
         if (isset($configuration['categoryCustomFields']) && !$configuration['jobs']['referenceData']) {
             $warnings[] = 'category_custom_field_job_required';
+        }
+        if (($configuration['exportManufacturerContacts'] ?? false) && !$configuration['jobs']['referenceData']) {
+            $warnings[] = 'manufacturer_contact_job_required';
         }
         if ($configuration['jobs']['images'] && $configuration['mappings']['mediaFolder'] === []) {
             $warnings[] = 'media_folder_mapping_required';

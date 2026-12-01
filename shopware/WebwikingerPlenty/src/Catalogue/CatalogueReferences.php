@@ -151,6 +151,15 @@ final class CatalogueReferences
         $translations = $fields['translations'] ?? [];
         unset($fields['translations']);
         foreach ($fields as $field => $expected) {
+            if ($kind === 'manufacturer' && $field === 'customFields') {
+                $actual = $entity->get($field) ?? [];
+                foreach ($expected as $name => $value) {
+                    if (($actual[$name] ?? null) !== $value) {
+                        return false;
+                    }
+                }
+                continue;
+            }
             if ($entity->get($field) !== $expected) {
                 return false;
             }
