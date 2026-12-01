@@ -425,6 +425,13 @@ rejected(fn () => RunReport::normalize($blockedOrders + ['orderFailures' => [['o
     'run_order_failures_invalid');
 rejected(fn () => RunReport::normalize($empty + ['orderFailures' => []]), 'run_order_failures_invalid');
 same(false, array_key_exists('orderFailures', RunReport::normalize($blockedOrders)), 'Previous order reports remain readable');
+$blockedReferences = $empty + ['job' => 'reference-data'];
+$blockedReferences['counts']['scanned'] = $blockedReferences['counts']['valid'] = $blockedReferences['counts']['failed'] = 1;
+$referenceFailure = ['kind' => 'unit', 'plentyId' => 3, 'code' => 'reference_source_unavailable'];
+$referenceReport = RunReport::normalize($blockedReferences + ['referenceFailures' => [$referenceFailure]]);
+same('failed', $referenceReport['status'], 'Reference data runs record a failed source without an interruption');
+same([$referenceFailure], $referenceReport['referenceFailures'], 'Reference data failures retain the kind and PlentyONE ID');
+rejected(fn () => RunReport::normalize($empty + ['referenceFailures' => []]), 'run_reference_failures_invalid');
 
 $issueObservation = [
     'runKey' => str_repeat('d', 32), 'page' => 1, 'observedAt' => 110,
@@ -500,6 +507,11 @@ same(null, $orderSchedule->claim('test', $w1, $automationConnection, $available,
     'A relay without order writes cannot claim order work');
 same('orders', $orderSchedule->claim('test', $w2, $automationConnection, $available, true, false, 202)['job'],
     'An order-capable relay can claim the held request');
+$referenceSchedule = new AutomationSchedule([]);
+$referenceStart = AutomationInput::start(['job' => 'reference-data', 'requestKey' => str_repeat('f', 32), 'expectedVersion' => null]);
+same(null, $referenceSchedule->start($referenceStart, $automationConnection, $available, 200), 'A reference data job can be queued');
+same('reference-data', $referenceSchedule->claim('test', $w1, $automationConnection, $available, false, false, 201)['job'],
+    'Reference data can run with order writes disabled');
 
 $originalDomain = SetupConfiguration::normalize($draft);
 $newDomain = DomainChange::proposal($originalDomain, 'https://new-shop.example.test/');
