@@ -331,7 +331,7 @@ final class ProductPreview
     private static function stockValue($value, bool $clampNegative): ?int
     {
         if (is_float($value)) {
-            if (!is_finite($value) || floor($value) !== $value || $value < PHP_INT_MIN || $value > 2147483647) {
+            if (!($value >= -2147483648 && $value <= 2147483647) || (float)(int)$value !== $value) {
                 return null;
             }
             $value = (int)$value;
