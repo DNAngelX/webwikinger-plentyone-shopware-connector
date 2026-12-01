@@ -182,6 +182,36 @@ export class ShopwareAdmin {
         }
     }
 
+    async salesChannelPriceDefaults(ids) {
+        const defaults = new Map();
+        if (ids.some(id => !shopwareId.test(id ?? ''))) throw new Error('domain_reference_id_invalid');
+        for (let offset = 0; offset < ids.length; offset += 100) {
+            const batch = ids.slice(offset, offset + 100);
+            const result = await this.#request('/api/search/sales-channel', {
+                method: 'POST',
+                data: {
+                    limit: batch.length, filter: [{ type: 'equalsAny', field: 'id', value: batch }],
+                    associations: { currency: {}, country: {} },
+                    includes: {
+                        sales_channel: ['id', 'currencyId', 'countryId', 'currency', 'country'],
+                        currency: ['id', 'isoCode'], country: ['id', 'iso'],
+                    },
+                },
+            });
+            if (!Array.isArray(result?.data)) throw new Error('shopware_price_defaults_invalid');
+            for (const row of result.data) {
+                const fields = row.attributes ?? row;
+                const { countryId, currencyId, country, currency } = fields;
+                if (batch.includes(row.id) && shopwareId.test(currencyId ?? '') && shopwareId.test(countryId ?? '')
+                    && country?.id === countryId && /^[A-Z]{2}$/.test(country.iso ?? '')
+                    && currency?.id === currencyId && /^[A-Z]{3}$/.test(currency.isoCode ?? '')) {
+                    defaults.set(row.id, { countryCode: country.iso, currencyCode: currency.isoCode, shopwareCurrencyId: currencyId });
+                }
+            }
+        }
+        return defaults;
+    }
+
     async listReferences(kind, page = 1, search = '') {
         const entity = referenceEntities.get(kind);
         if (!entity || !Number.isSafeInteger(page) || page < 1 || page > 10000

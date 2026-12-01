@@ -53,7 +53,12 @@ const read = async path => {
     return { kind, page, entries: refs[kind].map(id => ({ id, label: 'Ignored name' })), hasNextPage: false };
 };
 let missing = new Set([uid(80)]);
-const shop = { installationId: async () => uid(300), missingReferences: async (_kind, ids) => ids.filter(id => missing.has(id)) };
+let defaults = { countryCode: 'DE', currencyCode: 'EUR', shopwareCurrencyId: uid(305) };
+const shop = {
+    installationId: async () => uid(300),
+    missingReferences: async (_kind, ids) => ids.filter(id => missing.has(id)),
+    salesChannelPriceDefaults: async ids => new Map(ids.map(id => [id, defaults])),
+};
 
 assert.deepEqual(await listLegacySettings(read), [{ legacyConnectionId: 13, status: 'available' }]);
 const preview = await inspectLegacySettings(draft, 13, target, read, shop);
@@ -75,6 +80,9 @@ assert.equal(status('shipping', '10'), 'plenty_reference_missing');
 assert.equal(status('customerGroup', '7'), 'existing_mapping_conflict');
 assert.equal(status('customerGroup', '8'), 'shopware_reference_missing');
 assert.equal(status('option', 'exportCrossSelling'), 'matched');
+assert.equal(status('priceContext', '8.02'), 'matched');
+assert.equal(preview.records.find(row => row.kind === 'priceContext' && row.shopwareId === uid(4)).status,
+    'legacy_price_channel_unverified');
 assert.ok(!preview.records.some(row => row.job === 'orders'));
 const reviewed = { reviewId: preview.reviewId, ids: [id('job', 'products'), id('channel', '8.02'), id('mediaFolder', 'default')] };
 const candidate = withReviewedLegacySettings(draft, preview, reviewed);
@@ -86,7 +94,29 @@ assert.equal(candidate.catalogueId, draft.configuration.catalogueId);
 assert.equal(candidate.jobs.orders, false);
 assert.equal(candidate.jobs.products, true);
 assert.equal(draft.configuration.jobs.products, false);
+assert.equal(candidate.priceContexts, undefined);
+const priceRecord = id('priceContext', '8.02');
+assert.throws(() => withReviewedLegacySettings(draft, preview, { ...reviewed, ids: [priceRecord] }),
+    /legacy_price_channel_requires_selection/);
+const priceReview = { ...reviewed, ids: [priceRecord, ...reviewed.ids] };
+assert.deepEqual(withReviewedLegacySettings(draft, preview, priceReview).priceContexts,
+    [{ shopwareSalesChannelId: uid(1), ...defaults }]);
+const existing = { ...draft, configuration: { ...draft.configuration, channelAssignments: candidate.channelAssignments } };
+const refreshed = await inspectLegacySettings(existing, 13, target, read, shop);
+const standalone = refreshed.records.find(row => row.kind === 'priceContext' && row.plentyId === '8.02');
+assert.deepEqual(withReviewedLegacySettings(existing, refreshed, { reviewId: refreshed.reviewId, ids: [standalone.id] }).priceContexts,
+    [{ shopwareSalesChannelId: uid(1), ...defaults }]);
+defaults = { ...defaults, countryCode: 'AT' };
+const changedCountry = await inspectLegacySettings(draft, 13, target, read, shop);
+assert.throws(() => withReviewedLegacySettings(draft, changedCountry, priceReview), /stale/);
 assert.throws(() => withReviewedLegacySettings(draft, preview, { ...reviewed, ids: [id('shipping', '8')] }), /unverified/);
+source.channels.unshift({ channelValue: uid(15), referrerValue: '8.05', webstoreValue: 99 });
+refs.referrer.push('8.05');
+const twoChannels = await inspectLegacySettings(draft, 13, target, read, shop);
+const matchedChannels = twoChannels.records.filter(row => row.status === 'matched' && ['channel', 'priceContext'].includes(row.kind));
+const selectedChannels = { reviewId: twoChannels.reviewId, ids: matchedChannels.map(row => row.id).reverse() };
+assert.deepEqual(withReviewedLegacySettings(draft, twoChannels, selectedChannels).priceContexts.map(row => row.shopwareSalesChannelId),
+    [uid(15), uid(1)]);
 missing = new Set([uid(1)]);
 const changed = await inspectLegacySettings(draft, 13, target, read, shop);
 assert.throws(() => withReviewedLegacySettings(draft, changed, reviewed), /stale/);

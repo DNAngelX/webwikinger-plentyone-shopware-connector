@@ -94,10 +94,8 @@ function productDetailIssue(code) {
     }
     if (code === 'product_dynamic_property_limit') return 'Die Kombination aus festen und freien Eigenschaftswerten enthält mehr als 100 Shopware-Optionen.';
     const [reason, field] = code.split(':');
-    if (reason === 'sales_price_missing') return 'PlentyONE hat für ' + field + ' keinen passenden Verkaufspreis.';
-    if (reason === 'sales_price_lookup_failed') return 'Der Verkaufspreis für ' + field + ' konnte in PlentyONE nicht ermittelt werden.';
-    if (code.endsWith(':price_context_shopware_currency_mismatch')) return 'Die Shopware-Währungs-ID gehört nicht zum gewählten Währungscode.';
-    if (code.endsWith(':price_context_shopware_channel_missing')) return 'Der Verkaufskanal fehlt in Shopware.';
+    if (reason === 'sales_price_missing') return 'PlentyONE hat für ' + field + ' keinen passenden Verkaufspreis. Prüfe die Preisregel und die Preisfreigabe der Variante.';
+    if (reason === 'sales_price_lookup_failed') return 'PlentyONE konnte den Verkaufspreis für ' + field + ' nicht ermitteln. Prüfe die Preisregel und wiederhole den Lauf.';
     if (reason === 'product_dynamic_property_unmapped') return 'Für die PlentyONE-Eigenschaft ' + field + ' fehlt eine Wertzuordnung.';
     if (reason === 'product_dynamic_property_value_invalid') return 'Für die PlentyONE-Eigenschaft ' + field + ' fehlt ein gültiger Wert in der gewählten Sprache.';
     if (reason === 'product_field_invalid' && Object.hasOwn(productDetailLabels, field)) {

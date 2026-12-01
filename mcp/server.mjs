@@ -403,13 +403,13 @@ server.registerTool("legacy_catalogue_apply_review", {
 if (process.env.SHOPWARE_CONNECTOR_URL) {
     const selection = { revision: issueId, legacyConnectionId: z.number().int().positive() };
     server.registerTool("legacy_settings_preview", {
-        description: "Read a legacy assistant configuration and check its matching IDs against PlentyONE and the configured Shopware installation.",
+        description: "Review legacy assistant mappings and derive price contexts from verified Shopware sales-channel defaults.",
         inputSchema: selection,
         annotations: { readOnlyHint: true },
     }, ({ revision, legacyConnectionId }) => legacyTool(() =>
         reviewLegacySettings(revision, legacyConnectionId, readLegacy, process.env)));
     server.registerTool("legacy_settings_save_review", {
-        description: "Recheck the reviewed legacy proposals and store only the selected matches in an inactive connector draft.",
+        description: "Recheck and save selected legacy proposals to an inactive draft. Select the channel assignment when a price context requires it.",
         inputSchema: { ...selection, reviewId: issueId, ids: z.array(issueId).min(1).max(250) },
         annotations: { destructiveHint: false, idempotentHint: true },
     }, ({ revision, legacyConnectionId, ...review }) => legacyTool(() =>

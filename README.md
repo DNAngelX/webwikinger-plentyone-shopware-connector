@@ -182,6 +182,7 @@ using HTTP, set `SHOPWARE_ALLOW_PRIVATE_HTTP=1` on the local MCP process.
 Run `php tests/domain.php` for normalization, revision and image work tests.
 Run `node tests/order-import.mjs` for order planning and write recovery.
 Run `node tests/price-stock.mjs` for targeted product updates and no-change runs.
+Run `php tests/contextual-prices.php` for PlentyONE sale-price selection and fallback.
 Run `node tests/image-sync.mjs` for durable image work and ownership checks.
 Use `node --check ui/setup.js` and `node --check mcp/server.mjs` to check the
 browser-side code and MCP adapter respectively. PlentyONE's full plugin build
@@ -517,11 +518,17 @@ with saved assistant data. Run
 `node relay/legacy-settings-review.mjs <draft-revision> <legacy-configuration-id>`
 to check one configuration. The report shows proposed sales-channel assignments,
 payment and shipping methods, VAT groups, the product media folder, customer
-classes and compatible job settings. Existing settings, missing IDs, ambiguous
+classes, contextual prices and compatible job settings. Existing settings, missing IDs, ambiguous
 matches and channel assignments for a different client are shown in the report.
 The PlentyONE VAT group codes match the legacy assistant's A–F choices. The
 Payment proposal requires the legacy method to have allowed the supported
 open transaction state.
+
+The `priceContext` proposals read the current default country and currency
+of each verified Shopware sales channel. Select the corresponding channel
+assignment when the draft does not contain it yet. The migration appends
+selected price rules in the saved assistant order after the rules already
+in the draft. Check that order when several channels use the same currency.
 
 To save a reviewed subset, use `--apply-review review.json`. The JSON contains
 the report's `reviewId` and an `ids` array with the selected records whose
@@ -531,7 +538,7 @@ saving. MCP exposes the same workflow through `legacy_settings_sources`,
 draft in the PlentyONE **Shopware** setup to review the saved settings. The
 source and Shopware only receive read operations. Applying the review saves
 an inactive draft with the selected changes. Review the catalogue, order
-rules, price rules and schedules separately before releasing.
+rules, advanced prices and schedules separately before releasing.
 
 ## Migrate a legacy Shopware catalogue
 
