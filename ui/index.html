@@ -79,7 +79,6 @@
             <label><input name="activateMainWithActiveVariants" type="checkbox"> Hauptartikel bei mindestens einer aktiven Variante aktivieren</label>
             <p>Der Hauptartikel muss im Katalog enthalten sein. Der vollständige Produktlauf prüft den Status der Varianten in PlentyONE.</p>
             <label><input name="exportMainVariationCopies" type="checkbox"> Hauptvarianten mit Attributen als verkaufbare Shopware-Varianten führen</label>
-            <label>Zuordnungsliste für vorhandene Variantenkopien<input name="productCopyMappingSetId" maxlength="64" pattern="[a-f0-9]{64}" spellcheck="false"></label>
           </details>
           <details>
             <summary>Produktempfehlungen</summary>
@@ -150,8 +149,12 @@
             <p id="mapping-status" role="status">Für diesen Typ sind keine Zuordnungen hinterlegt.</p>
             <details id="product-mapping-set">
               <summary>Produktzuordnungsliste</summary>
-              <label>Listen-ID<input name="productMappingSetId" maxlength="64" pattern="[a-f0-9]{64}" spellcheck="false"></label>
+              <div class="fields">
+                <label>Listen-ID für Produkte<input name="productMappingSetId" maxlength="64" pattern="[a-f0-9]{64}" spellcheck="false"></label>
+                <label>Listen-ID für Variantenkopien<input name="productCopyMappingSetId" maxlength="64" pattern="[a-f0-9]{64}" spellcheck="false"></label>
+              </div>
               <div class="actions reference-actions">
+                <label>Zuordnungstyp<select id="product-mapping-role"><option value="main">Produkt</option><option value="copy">Variantenkopie</option></select></label>
                 <label>Varianten-ID oder Shopware-Produkt-ID<input id="product-mapping-search" maxlength="32" type="search" spellcheck="false"></label>
                 <button type="button" id="load-product-mappings">Anzeigen</button>
                 <button type="button" id="previous-product-mappings" disabled>Zurück</button>

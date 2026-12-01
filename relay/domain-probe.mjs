@@ -35,10 +35,11 @@ export async function inspectDomain(source, target, configuration, request = nul
             const absent = await target.missingReferences(kind, [...new Set(ids)]);
             missing.push(...absent.map(id => ({ kind, id })));
         }
-        if (configuration.productMappingSetId && missing.length < 100) {
+        for (const [setId, inline] of [[configuration.productMappingSetId, new Set((configuration.productOverrides ?? []).map(row => row.variationId))],
+            [configuration.productCopyMappingSetId, new Set()]]) {
+            if (!setId || missing.length >= 100) continue;
             if (!request) throw new Error('domain_product_mapping_set_unavailable');
-            const inline = new Set((configuration.productOverrides ?? []).map(row => row.variationId));
-            for await (const entries of mappingPages(request, configuration)) {
+            for await (const entries of mappingPages(request, { ...configuration, productMappingSetId: setId })) {
                 const ids = entries.filter(row => row.shopwareId && !inline.has(row.variationId)).map(row => row.shopwareId);
                 const absent = ids.length ? await target.missingReferences('product', ids) : [];
                 missing.push(...absent.map(id => ({ kind: 'product', id })));

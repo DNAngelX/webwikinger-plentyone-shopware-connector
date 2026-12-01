@@ -199,8 +199,9 @@ server.registerTool("product_mapping_read_page", {
 }, ({ connectionKey, setId, page }) => call("connections/" + encodeURIComponent(connectionKey) + "/product-mapping-sets/" + setId + "?page=" + (page ?? 1)));
 
 server.registerTool("product_mapping_lookup", {
-    description: "Find the effective mapping in a draft by PlentyONE variation ID or Shopware product ID. Supply exactly one.",
-    inputSchema: { revision: issueId, variationId: z.number().int().positive().optional(), shopwareId: shopwareId.optional() },
+    description: "Find the effective mapping in a draft by PlentyONE variation ID or Shopware product ID. Supply exactly one ID. Use role copy for the sellable copy of a main variation.",
+    inputSchema: { revision: issueId, variationId: z.number().int().positive().optional(), shopwareId: shopwareId.optional(),
+        role: z.enum(['main', 'copy']).optional() },
     annotations: { readOnlyHint: true },
 }, ({ revision, ...ids }) => call("setup/drafts/" + revision + "/product-mapping?" +
     new URLSearchParams(Object.entries(ids).map(([field, value]) => [field, String(value)]))));

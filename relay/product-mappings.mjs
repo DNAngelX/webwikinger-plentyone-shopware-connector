@@ -98,12 +98,12 @@ export async function* mappingPages(request, configuration) {
     }
 }
 
-export function productMappingLookup(request, revision, setId) {
+export function productMappingLookup(request, revision, setId, role = 'main') {
     if (!setId) return null;
     const path = mappingApi + 'setup/drafts/' + revision + '/product-mapping?';
     const cache = new Map();
     return (field, id) => {
-        const param = new URLSearchParams({ [field]: String(id) }).toString();
+        const param = new URLSearchParams({ [field]: String(id), ...(role === 'copy' ? { role } : {}) }).toString();
         if (!cache.has(param)) {
             cache.set(param, request(path + param).then(result => {
                 if (result.setId !== setId || (result.entry !== null

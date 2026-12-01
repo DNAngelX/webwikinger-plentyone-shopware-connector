@@ -22,15 +22,23 @@ class ProductMappingRemoval
     {
         $ids = $this->variationIds($input);
         $resolved = $this->mappings->resolve($configuration, $ids);
+        $copies = $this->mappings->resolveCopies($configuration, $ids);
         $entries = [];
         foreach ($ids as $id) {
             if (!array_key_exists($id, $resolved)) {
                 throw new InvalidArgumentException('product_mapping_removal_selection_missing');
             }
-            $entries[] = ['variationId' => $id, 'shopwareId' => $resolved[$id]];
+            $entry = ['variationId' => $id, 'shopwareId' => $resolved[$id]];
+            if (isset($copies[$id])) {
+                $entry['shopwareCopyId'] = $copies[$id];
+            }
+            $entries[] = $entry;
         }
         $plan = ['baseRevision' => $revision, 'connectionKey' => $configuration['connectionKey'],
             'setId' => $configuration['productMappingSetId'] ?? null, 'entries' => $entries];
+        if ($copies !== []) {
+            $plan['copySetId'] = $configuration['productCopyMappingSetId'];
+        }
 
         return $plan + ['removalId' => hash('sha256', json_encode($plan, JSON_THROW_ON_ERROR))];
     }
@@ -47,12 +55,15 @@ class ProductMappingRemoval
         }
 
         $ids = array_column($plan['entries'], 'variationId');
-        if ($plan['setId'] !== null) {
-            $remaining = $this->mappings->withoutVariations($configuration['connectionKey'], $plan['setId'], $ids);
+        foreach (['productMappingSetId' => $plan['setId'], 'productCopyMappingSetId' => $plan['copySetId'] ?? null] as $field => $setId) {
+            if ($setId === null) {
+                continue;
+            }
+            $remaining = $this->mappings->withoutVariations($configuration['connectionKey'], $setId, $ids);
             if ($remaining === null) {
-                unset($configuration['productMappingSetId']);
+                unset($configuration[$field]);
             } else {
-                $configuration['productMappingSetId'] = $remaining;
+                $configuration[$field] = $remaining;
             }
         }
         if (isset($configuration['productOverrides'])) {

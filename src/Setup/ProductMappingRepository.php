@@ -170,7 +170,8 @@ class ProductMappingRepository
                     $copyTargets = array_column($block->entries, 'shopwareId', 'variationId');
                     $mainTargets = $main === null ? [] : array_column($this->entries($main, 'variationId', array_keys($copyTargets)), 'shopwareId', 'variationId');
                     foreach ($copyTargets as $id => $target) {
-                        if ($target === null || isset($inlineTargets[$target]) || (!isset($inline[$id]) && !isset($mainTargets[$id]))) {
+                        $mainTarget = array_key_exists($id, $inline) ? $inline[$id] : ($mainTargets[$id] ?? null);
+                        if ($target === null || $mainTarget === null || isset($inlineTargets[$target])) {
                             throw new InvalidArgumentException('product_copy_mapping_conflict');
                         }
                     }

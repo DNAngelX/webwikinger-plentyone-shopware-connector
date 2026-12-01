@@ -984,14 +984,18 @@ In the Terra setup, open **Verkaufskanäle und Zuordnungen → Produktzuordnungs
 to review or search the list. **Im Entwurf bearbeiten** adds an individual
 override. To remove mappings, select up to 200 rows across pages, choose
 **Entfernen prüfen** and save the preview as a new draft. The removal also
-clears selected individual overrides. Releasing that draft restores the
+clears selected individual overrides and both IDs of any selected main-variation
+copy pair. Use the **Variantenkopie** view to find a pair by its Shopware child ID.
+Releasing that draft restores the
 standard export for those variations, which can create new Shopware products.
 Older revisions keep their original lists. Connection cleanup removes all
 staged blocks and sealed lists that belong to that connection.
 
 The REST API offers block upload, sealing, paging and lookup. MCP exposes
 `product_mapping_store_block`, `product_mapping_seal_set`,
-`product_mapping_read_page` and `product_mapping_lookup`. Use the REST
+`product_mapping_read_page` and `product_mapping_lookup`. Pass `role=copy` to
+the REST lookup or `role: "copy"` to the MCP tool to look up a sellable copy.
+Use the REST
 removal preview and confirmation routes or the MCP tools
 `product_mapping_preview_removal` and `product_mapping_remove_from_draft`
 to save the same change.

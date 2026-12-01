@@ -77,6 +77,18 @@ assert.equal(mappedOrder.order.orderItems[0].itemVariationId, 602);
 await assert.rejects(() => planOrder(source, assignment, mappedConfiguration, read), /order_product_mapping_set_unavailable/);
 await assert.rejects(() => planOrder(source, assignment, mappedConfiguration, read,
     async field => field === 'variationId' ? { variationId: 33, shopwareId: null } : null), /order_variation_missing_or_ambiguous/);
+const pairedConfiguration = { ...mappedConfiguration, productCopyMappingSetId: '5'.repeat(64) };
+const storedCopy = { variationId: 602, shopwareId: uuid('7') };
+const storedParent = async (field, value) => (field === 'shopwareId' ? value === mappedLine.shopwareId : value === 602) ? mappedLine : null;
+const storedChild = async (field, value) => (field === 'shopwareId' ? value === storedCopy.shopwareId : value === 602) ? storedCopy : null;
+const copyOrder = { ...source, lineItems: [{ ...source.lineItems[0], productId: storedCopy.shopwareId }] };
+const readStoredVariation = path => path.startsWith('items/variations?id=602&')
+    ? { isLastPage: true, entries: [{ id: 602, number: 'OLD-SKU', vatId: 0 }] } : read(path);
+const pairedOrder = await planOrder(copyOrder, assignment, pairedConfiguration, readStoredVariation, storedParent, storedChild);
+assert.equal(pairedOrder.order.orderItems[0].itemVariationId, 602);
+await assert.rejects(() => planOrder(copyOrder, assignment, pairedConfiguration, readStoredVariation, storedParent), /order_product_mapping_set_unavailable/);
+await assert.rejects(() => planOrder(copyOrder, assignment, pairedConfiguration, readStoredVariation, storedChild, storedChild),
+    /order_variation_missing_or_ambiguous/);
 await assert.rejects(() => planOrder({ ...source, amountTotal: 28.51 }, assignment, config, read), /order_gross_total_mismatch/);
 await assert.rejects(() => planOrder({ ...source,
     transactions: [{ ...source.transactions[0], stateMachineState: { technicalName: 'paid' } }],

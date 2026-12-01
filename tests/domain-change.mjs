@@ -40,6 +40,21 @@ const match = await inspectDomain(source, target, config);
 assert.deepEqual(checked, [['salesChannel', [id]], ['tax', [id]], ['manufacturer', [id]], ['deliveryTime', [id]], ['unit', [id]]]);
 assert.deepEqual(match.missing, [{ kind: 'tax', id }, { kind: 'unit', id }]);
 assert.equal(match.targetProof, match.sourceProof);
+const rootMapping = 'a'.repeat(64);
+const copyMapping = 'b'.repeat(64);
+const pairedConfiguration = { ...config, connectionKey: 'domain-test', productMappingSetId: rootMapping, productCopyMappingSetId: copyMapping };
+const mappedIds = { [rootMapping]: '1'.repeat(32), [copyMapping]: '2'.repeat(32) };
+const mappingPages = [];
+const pairedDomain = await inspectDomain(source, { ...target, missingReferences: async (_, ids) => ids.filter(value => value === mappedIds[copyMapping]) },
+    pairedConfiguration, async path => {
+        const setId = path.match(/product-mapping-sets\/([a-f0-9]{64})\?page=1$/)?.[1];
+        assert.ok(mappedIds[setId]);
+        mappingPages.push(setId);
+        return { connectionKey: pairedConfiguration.connectionKey, setId, page: 1, pages: 1, count: 1,
+            entries: [{ variationId: 12, shopwareId: mappedIds[setId] }] };
+    });
+assert.deepEqual(mappingPages, [rootMapping, copyMapping]);
+assert.deepEqual(pairedDomain.missing, [{ kind: 'product', id: mappedIds[copyMapping] }]);
 const copied = await inspectDomain(source, {
     ...target, domainProof: async () => null, missingReferences: () => assert.fail('unverified installation was inspected'),
 }, config);

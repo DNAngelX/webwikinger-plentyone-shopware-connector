@@ -96,10 +96,19 @@ class ProductMappingController extends Controller
             $variationInput = $request->get('variationId');
             $product = $request->get('shopwareId');
             $variation = filter_var($variationInput, FILTER_VALIDATE_INT);
+            $role = $request->get('role', 'main');
             if (($variationInput === null) === ($product === null)
                 || ($variationInput !== null && ($variation === false || $variation < 1))
-                || ($product !== null && !ProductMappingRepository::isProductId($product))) {
+                || ($product !== null && !ProductMappingRepository::isProductId($product))
+                || !in_array($role, ['main', 'copy'], true)) {
                 throw new InvalidArgumentException('product_mapping_lookup_invalid');
+            }
+            if ($role === 'copy') {
+                $setId = $configuration['productCopyMappingSetId'] ?? null;
+                $row = $setId === null ? null : ($this->mappings->lookup($configuration['connectionKey'], $setId,
+                    $product === null ? 'variationId' : 'shopwareId', [$product ?? $variation])[0] ?? null);
+
+                return $response->json(['setId' => $setId, 'entry' => $row]);
             }
             $setId = $configuration['productMappingSetId'] ?? null;
             $inline = array_column($configuration['productOverrides'] ?? [], 'shopwareId', 'variationId');

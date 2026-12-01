@@ -66,6 +66,7 @@ try {
         if (draft.revision !== revision || (byConnection && config?.connectionKey !== key)
             || config?.jobs?.orders !== true || !assignment) throw new Error('order_channel_not_configured');
         const lookupMapping = productMappingLookup(request, revision, config.productMappingSetId);
+        const lookupCopy = productMappingLookup(request, revision, config.productCopyMappingSetId, 'copy');
         const beforeWrite = automationGuard(request, prefix, config.connectionKey, revision, 'orders') ?? (async () => {
             const active = await state(config.connectionKey);
             if (active.status !== 'active' || active.revision !== revision) throw new Error('order_revision_not_active');
@@ -108,7 +109,7 @@ try {
                         if (legacy !== null) throw new Error('order_legacy_reference_requires_review');
                     };
                     await checkLegacy();
-                    const plan = await planOrder(source, assignment, config, request, lookupMapping);
+                    const plan = await planOrder(source, assignment, config, request, lookupMapping, lookupCopy);
                     if (!apply) {
                         entries.push({ orderId, status: 'ready', itemCount: plan.order.orderItems.length,
                             ...(plan.payment || plan.captures ? { paymentPlanned: true } : {}) });

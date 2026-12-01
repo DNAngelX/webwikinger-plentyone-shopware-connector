@@ -449,6 +449,25 @@ namespace {
         'Only the selected variations return to default mapping resolution');
     expect($release, $repo->status($mappingKey), 'Removal does not release a draft');
     expect($result, $removal->apply($base->revision, $base->configuration, $confirmed), 'Repeating removal yields the same new draft');
+    $copyRow = ['variationId' => 1, 'shopwareId' => str_repeat('a', 32)];
+    $copies = $mappingRepository->seal($mappingKey, $store('variationId', [$copyRow]), $store('shopwareId', [$copyRow]));
+    $paired = $configuration + ['exportMainVariationCopies' => true, 'productCopyMappingSetId' => $copies['setId']];
+    $mappingRepository->validateConfiguration($paired);
+    try {
+        $mappingRepository->validateConfiguration(array_replace($paired, ['productOverrides' => [['variationId' => 1, 'shopwareId' => null]]]));
+        throw new RuntimeException('An excluded parent kept a copy mapping');
+    } catch (InvalidArgumentException $exception) {
+        expect('product_copy_mapping_conflict', $exception->getMessage(), 'An explicit exclusion overrides the sealed parent mapping');
+    }
+    $pairedDraft = $drafts->save($paired);
+    $pairReview = $removal->preview($pairedDraft->revision, $paired, ['variationIds' => [1]]);
+    expect([$seed[0] + ['shopwareCopyId' => $copyRow['shopwareId']]], $pairReview['entries'], 'Preview includes both mappings');
+    $pairResult = $removal->apply($pairedDraft->revision, $paired, ['variationIds' => [1], 'removalId' => $pairReview['removalId']]);
+    $afterPair = $pairResult['draft']['configuration'];
+    expect([], $mappingRepository->resolveCopies($afterPair, [1]), 'Removing the last pair also clears the copy set');
+    expect(false, array_key_exists(1, $mappingRepository->resolve($afterPair, [1])), 'The parent is removed from the draft too');
+    expect(true, $afterPair['exportMainVariationCopies'], 'The export rule remains available after removing a stored pair');
+    expect([$copyRow], $mappingRepository->lookup($mappingKey, $copies['setId'], 'variationId', [1]), 'The original copy remains available for rollback');
     $last = $mappingRepository->seal($mappingKey, $store('variationId', [['variationId' => 92, 'shopwareId' => null]]), []);
     expect(null, $mappingRepository->withoutVariations($mappingKey, $last['setId'], [92]), 'Removing the last row clears the set reference');
     echo "Connection cleanup preview, isolation and recovery passed.\n";
