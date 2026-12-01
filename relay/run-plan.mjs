@@ -273,7 +273,7 @@ try {
     }
     const referencePlans = provisionReferences ? referenceDataPlans(preview, draft.configuration) : new Map();
     if (apply && (contextual || advanced || purchasePrices || provisionOptions || provisionReferences || (!priceStock && !imagesOnly && (exportCrossSelling
-        || preview.products.some(product => Object.hasOwn(product, 'catalogueAssociations')))))) {
+        || preview.products.some(product => Object.hasOwn(product, 'catalogueAssociations') || Object.hasOwn(product, 'seoUrl')))))) {
         guard = true;
         await beforeWrite();
     }
@@ -362,6 +362,7 @@ try {
     if (apply && (preview.products.length > 0 || plans.size > 0)) {
         const connection = { allowPrivateHttp };
         const associationScope = catalogueOwnershipScope(plentyBase, draft.configuration.connectionKey);
+        const assignedChannels = new Set((draft.configuration.channelAssignments ?? []).map(row => row.shopwareSalesChannelId));
         const mappedIds = new Set([...overrides.values()].filter(Boolean));
         const propertyOptions = new Map();
         const propertyGroups = new Map();
@@ -423,7 +424,7 @@ try {
                         }
                         await referenceWrites.get(target);
                     }
-                    const { catalogueAssociations, dynamicPropertyOptions, crossSelling, attributeOptions, optionProvisioning,
+                    const { catalogueAssociations, dynamicPropertyOptions, crossSelling, attributeOptions, optionProvisioning, seoUrl,
                         advancedPrices: priceTiers, ...shopwareProduct } = product;
                     if (nativeOptions && mappedIds.has(product.id)) delete shopwareProduct.configuratorSettings;
                     if (dynamicPropertyOptions !== undefined && (!Array.isArray(dynamicPropertyOptions)
@@ -482,6 +483,10 @@ try {
                         await beforeWrite();
                         const applied = await shopware.syncCatalogueAssociations(saved, associationScope, catalogueAssociations);
                         if (applied.salesChannel?.restrictedIds.length) saved.visibilityRestricted = true;
+                    }
+                    if (seoUrl !== undefined) {
+                        await shopware.syncProductSeo({ productId: saved.id, productNumber: saved.productNumber, scope: associationScope },
+                            seoUrl, assignedChannels, beforeWrite);
                     }
                     if (exportCrossSelling && crossSelling !== undefined) {
                         crossSellingPlans.push({ ...saved, variationId: sourceVariations.get(id), plan: crossSelling });

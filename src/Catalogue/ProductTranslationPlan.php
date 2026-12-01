@@ -49,6 +49,12 @@ final class ProductTranslationPlan
 
     private static function inspect(array $row, array &$entry): void
     {
+        $seo = ProductSeoPlan::read($row);
+        if (isset($seo['issue'])) {
+            $entry['issues'][] = $seo['issue'];
+        } elseif ($seo !== null) {
+            $entry['seoUrl'] = $seo;
+        }
         foreach (self::TEXT_FIELDS as $field => $limit) {
             $raw = $row[$field] ?? null;
             if ($raw === null || (is_string($raw) && trim($raw) === '')) {
@@ -93,7 +99,7 @@ final class ProductTranslationPlan
                 $entry['fields']['customFields'] = (array)$custom;
             }
         }
-        $entry['skipped'] = $entry['fields'] === [] && $entry['issues'] === [];
+        $entry['skipped'] = $entry['fields'] === [] && $entry['issues'] === [] && $seo === null;
     }
 
     private static function validCustom(array $fields): bool

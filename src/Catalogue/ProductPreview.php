@@ -69,7 +69,12 @@ final class ProductPreview
 
         $details = $priceStock === null ? ProductDetails::inspect($row, $references) : ['fields' => [], 'issues' => [], 'unmapped' => []];
         $purchasePriceIssue = null;
+        $seo = null;
         if ($priceStock === null) {
+            $seo = ProductSeoPlan::read($row);
+            if ($seo !== null) {
+                $details['fields']['seoUrl'] = $seo;
+            }
             if (array_key_exists('_visibilityChannels', $row)) {
                 if (is_array($row['_visibilityChannels'])) {
                     $details['fields']['catalogueAssociations']['salesChannel'] = $row['_visibilityChannels'];
@@ -105,6 +110,7 @@ final class ProductPreview
             'issues' => array_merge($issues, $details['issues']),
         ] + ($details['unmapped'] === [] ? [] : ['unmappedDynamicProperties' => $details['unmapped']])
             + (isset($crossSelling['issue']) ? ['crossSellingIssue' => $crossSelling['issue']] : [])
+            + (isset($seo['issue']) ? ['seoUrlIssue' => $seo['issue']] : [])
             + ($priceStock === null && isset($row['_visibilityChannels']) ? ['shopwareSalesChannelIds' => $row['_visibilityChannels']] : [])
             + ($pendingOptions === [] ? [] : ['optionProvisioning' => $pendingOptions])
             + ($purchasePriceIssue === null ? [] : ['purchasePriceIssue' => $purchasePriceIssue]), $details['fields']];
@@ -188,7 +194,7 @@ final class ProductPreview
             if ($id !== null && array_key_exists($id, $overrides) && $overrides[$id] === null) {
                 $entry['excluded'] = true;
                 $entry['issues'] = [];
-                unset($entry['unmappedDynamicProperties'], $entry['crossSellingIssue'], $entry['shopwareSalesChannelIds'],
+                unset($entry['unmappedDynamicProperties'], $entry['crossSellingIssue'], $entry['seoUrlIssue'], $entry['shopwareSalesChannelIds'],
                     $entry['purchasePriceIssue'], $entry['optionProvisioning']);
                 $entries[$index] = $entry;
                 continue;

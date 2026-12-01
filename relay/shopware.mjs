@@ -1272,6 +1272,27 @@ export class ShopwareAdmin {
         return true;
     }
 
+    async syncProductSeo({ productId, productNumber, scope, languageId = systemLanguageId }, plan, assignments, beforeWrite) {
+        if (['product_seo_path_invalid', 'product_seo_source_unavailable'].includes(plan?.issue)) throw new Error(plan.issue);
+        if (!shopwareId.test(productId ?? '') || !shopwareId.test(languageId ?? '') || !/^[a-f0-9]{64}$/.test(scope ?? '')
+            || typeof productNumber !== 'string' || productNumber === '' || Buffer.byteLength(productNumber) > 64
+            || typeof plan?.path !== 'string' || plan.path === '' || Buffer.byteLength(plan.path) > 750
+            || !Array.isArray(plan.salesChannelIds) || !plan.salesChannelIds.length
+            || plan.salesChannelIds.some(channel => !shopwareId.test(channel ?? '') || !assignments.has(channel))
+            || new Set(plan.salesChannelIds).size !== plan.salesChannelIds.length) throw new Error('product_seo_plan_invalid');
+        let changed = false;
+        for (const salesChannelId of plan.salesChannelIds) {
+            await beforeWrite();
+            const result = await this.#request('/api/_action/webwikinger-plenty/v1/products/' + productId + '/seo-url', {
+                method: 'PUT', languageId, data: { productNumber, scope, languageId, salesChannelId, path: plan.path },
+            });
+            if (result?.id !== productId || result.salesChannelId !== salesChannelId || result.languageId !== languageId
+                || result.path !== plan.path || typeof result.changed !== 'boolean') throw new Error('product_seo_write_unconfirmed');
+            changed = result.changed || changed;
+        }
+        return changed;
+    }
+
     async attachImage({ productId, productNumber, bytes, extension, position, cover, title, alt, sourceKey, mediaFolderId, previousMediaIds }) {
         if (!shopwareId.test(productId) || !Buffer.isBuffer(bytes) || bytes.length < 1
             || bytes.length > 12_000_000 || !['png', 'jpg', 'webp'].includes(extension)
@@ -1398,12 +1419,13 @@ export class ShopwareAdmin {
         });
     }
 
-    async #request(path, { method = 'GET', data, bytes, contentType = 'application/json', allowNotFound = false } = {}) {
+    async #request(path, { method = 'GET', data, bytes, contentType = 'application/json', allowNotFound = false, languageId } = {}) {
         const response = await fetch(this.#origin + path, {
             method,
             redirect: 'error',
             signal: AbortSignal.timeout(15000),
-            headers: { Accept: 'application/json', Authorization: 'Bearer ' + this.#accessToken, 'Content-Type': contentType },
+            headers: { Accept: 'application/json', Authorization: 'Bearer ' + this.#accessToken, 'Content-Type': contentType,
+                ...(languageId === undefined ? {} : { 'sw-language-id': languageId }) },
             ...(bytes !== undefined ? { body: bytes } : data !== undefined ? { body: JSON.stringify(data) } : {}),
         });
         if (allowNotFound && response.status === 404) return null;

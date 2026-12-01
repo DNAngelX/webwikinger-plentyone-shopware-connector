@@ -98,6 +98,8 @@ class CatalogueService
             $rows = $this->dynamicProperties->enrich($request, $rows, $references['dynamicPropertyRules']);
             if ($productVisibility) {
                 $rows = $this->visibility->enrich($request, $rows, $configuration['channelAssignments'], $overrides);
+            } else {
+                $rows = $this->seoChannels($request, $rows, $configuration, $overrides);
             }
             if (($configuration['exportCrossSelling'] ?? false) && $sourceKey !== null) {
                 $rows = $this->crossSelling->enrich($request, $rows, $sourceKey, $overrides, null, $this->productMappings, $configuration);
@@ -194,6 +196,8 @@ class CatalogueService
                 $rows = $this->dynamicProperties->enrich($request, $rows, $references['dynamicPropertyRules'], $targets);
                 if ($productVisibility) {
                     $rows = $this->visibility->enrich($request, $rows, $configuration['channelAssignments'], $overrides, $targets);
+                } else {
+                    $rows = $this->seoChannels($request, $rows, $configuration, $overrides, $targets);
                 }
                 if ($configuration['exportCrossSelling'] ?? false) {
                     $rows = $this->crossSelling->enrich($request, $rows, $sourceKey, $overrides, $targets, $this->productMappings, $configuration);
@@ -319,7 +323,7 @@ class CatalogueService
             + ($readReport === null ? [] : ['catalogueRead' => $readReport]);
     }
 
-    public function translations(array $configuration, string $sourceKey, string $languageId, int $page, ?array $read): array
+    public function translations(Request $request, array $configuration, string $sourceKey, string $languageId, int $page, ?array $read): array
     {
         $catalogues = array_column($configuration['translationCatalogues'] ?? [], 'catalogueId', 'shopwareLanguageId');
         if (!isset($catalogues[$languageId])) {
@@ -329,10 +333,27 @@ class CatalogueService
         [$rows, $nextPage, $readReport] = $this->pageRows($id, $page, null, null, $read);
         $ids = $this->variationIds($rows);
         $overrides = $this->productMappings->resolve($configuration, array_keys($ids));
+        $rows = $this->seoChannels($request, $rows, $configuration, $overrides);
 
         return ['catalogueId' => $id, 'shopwareLanguageId' => $languageId, 'page' => $page, 'nextPage' => $nextPage,
             'catalogueRead' => $readReport, 'entries' => ProductTranslationPlan::rows($rows, $overrides, $sourceKey)]
             + $this->mappingEvidence($configuration, array_intersect_key($overrides, $ids));
+    }
+
+    private function seoChannels(Request $request, array $rows, array $configuration, array $overrides, ?array $targets = null): array
+    {
+        $mapped = [];
+        foreach ($rows as $row) {
+            if (ProductSeoPlan::mapped($row)) {
+                $mapped[] = $row;
+            }
+        }
+        $eligible = $this->variationIds($mapped, $targets);
+        if ($eligible === []) {
+            return $rows;
+        }
+
+        return $this->visibility->enrich($request, $rows, $configuration['channelAssignments'], $overrides, $eligible, '_seoChannels');
     }
 
     private function variationIds(array $rows, ?array $targets = null): array

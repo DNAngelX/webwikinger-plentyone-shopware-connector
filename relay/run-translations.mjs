@@ -3,6 +3,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { automationGuard } from './automation-guard.mjs';
 import { catalogueReadQuery, validCatalogueRead } from './catalogue-read.mjs';
+import { catalogueOwnershipScope } from './cross-selling.mjs';
 import { plentyAccessToken } from './plenty-session.mjs';
 import { ShopwareAdmin, assertShopwareInstallation, shopwareAccessToken, shopwareOrigin } from './shopware.mjs';
 
@@ -22,12 +23,13 @@ function checkPage(data, page, catalogue, runKey, fingerprint, mappingId) {
             || (row.variationId !== null && (!Number.isSafeInteger(row.variationId) || row.variationId < 1))
             || (!row.skipped && !row.issues.length && (!targetPattern.test(row.productId ?? '') || !Number.isSafeInteger(row.variationId)
                 || typeof row.productNumber !== 'string' || Buffer.byteLength(row.productNumber) < 1 || Buffer.byteLength(row.productNumber) > 64
-                || !row.fields || typeof row.fields !== 'object' || Array.isArray(row.fields))))) {
+                || !row.fields || typeof row.fields !== 'object'
+                || (Array.isArray(row.fields) && (row.fields.length || !row.seoUrl)))))) {
         throw new Error('translation_catalogue_plan_invalid');
     }
 }
 
-async function runTranslations(request, key, state, config, draftPath) {
+async function runTranslations(request, key, state, config, draftPath, origin) {
     const statePath = prefix + 'connections/' + encodeURIComponent(key) + '/state';
     const claimed = automationGuard(request, prefix, key, state.revision, 'translations');
     const guard = async () => {
@@ -41,6 +43,8 @@ async function runTranslations(request, key, state, config, draftPath) {
     const startedAt = Math.floor(Date.now() / 1000);
     const counts = { scanned: 0, valid: 0, confirmed: 0, failed: 0, skipped: 0, unchanged: 0, imagesWaiting: 0, imagesConfirmed: 0, imagesFailed: 0 };
     const translationFailures = [];
+    const assignedChannels = new Set((config.channelAssignments ?? []).map(row => row.shopwareSalesChannelId));
+    const scope = catalogueOwnershipScope(origin, key);
     const paging = { nativePagesRead: 0, cachedPages: 0 };
     let interruption = null;
     const record = (catalogue, row, code) => {
@@ -88,10 +92,11 @@ async function runTranslations(request, key, state, config, draftPath) {
                         seenProducts.add(row.productId);
                         counts.valid++;
                         try {
-                            const changed = await shopware.syncProductTranslation({ productId: row.productId, productNumber: row.productNumber,
-                                languageId: catalogue.shopwareLanguageId, fields: row.fields }, guard);
+                            const target = { productId: row.productId, productNumber: row.productNumber, languageId: catalogue.shopwareLanguageId };
+                            const textChanged = Object.keys(row.fields).length > 0 && await shopware.syncProductTranslation({ ...target, fields: row.fields }, guard);
+                            const seoChanged = row.seoUrl !== undefined && await shopware.syncProductSeo({ ...target, scope }, row.seoUrl, assignedChannels, guard);
                             counts.confirmed++;
-                            if (!changed) counts.unchanged++;
+                            if (!textChanged && !seoChanged) counts.unchanged++;
                         } catch (error) {
                             counts.failed++;
                             const code = safeError(error);
@@ -141,7 +146,7 @@ try {
         if (revision !== state.revision || configuration?.connectionKey !== key || !Array.isArray(configuration.translationCatalogues)
             || !configuration.translationCatalogues.length || configuration.translationCatalogues.some(row =>
                 !targetPattern.test(row?.shopwareLanguageId ?? '') || !keyPattern.test(row?.catalogueId ?? ''))) throw new Error('translation_job_disabled');
-        await runTranslations(request, key, state, configuration, draftPath);
+        await runTranslations(request, key, state, configuration, draftPath, origin.origin);
     }
 } catch (error) {
     process.stderr.write(safeError(error) + '\n');

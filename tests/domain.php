@@ -7,6 +7,7 @@ use WebwikingerShopware\Jobs\RunReport;
 use WebwikingerShopware\Setup\SetupConfiguration;
 use WebwikingerShopware\Setup\DomainChange;
 use WebwikingerShopware\Catalogue\ProductPreview;
+use WebwikingerShopware\Catalogue\ProductSeoPlan;
 use WebwikingerShopware\Catalogue\ProductTranslationPlan;
 use WebwikingerShopware\Catalogue\ProductVisibilitySource;
 use WebwikingerShopware\Catalogue\ProductReferenceSource;
@@ -20,6 +21,7 @@ require __DIR__ . '/../src/Setup/SetupConfiguration.php';
 require __DIR__ . '/../src/Setup/DomainChange.php';
 require __DIR__ . '/../src/Media/ImageWork.php';
 require __DIR__ . '/../src/Catalogue/ProductPreview.php';
+require __DIR__ . '/../src/Catalogue/ProductSeoPlan.php';
 require __DIR__ . '/../src/Catalogue/ProductTranslationPlan.php';
 require __DIR__ . '/../src/Catalogue/ProductVisibilitySource.php';
 require __DIR__ . '/../src/Catalogue/ProductReferenceSource.php';
@@ -52,6 +54,18 @@ function rejected(callable $run, string $field): void
 
     throw new RuntimeException('Unexpected acceptance of ' . $field);
 }
+
+$seoChannel = str_repeat('b', 32);
+same(['path' => 'technik/geräte', 'salesChannelIds' => [$seoChannel]],
+    ProductSeoPlan::read(['seoPath' => '/technik/geräte', '_seoChannels' => [$seoChannel]]), 'Canonical SEO is scoped to an assigned PlentyONE market');
+same(['issue' => 'product_seo_path_invalid'], ProductSeoPlan::read(['seoPath' => 'https://other.invalid/path']), 'Absolute SEO URLs are rejected');
+same(['issue' => 'product_seo_path_invalid'], ProductSeoPlan::read(['seoPath' => 'other/../path']), 'SEO path cannot traverse segments');
+same(['issue' => 'product_seo_source_unavailable'], ProductSeoPlan::read(['seoPath' => 'valid']), 'SEO requires reviewed channel membership');
+same(null, ProductSeoPlan::read(['seoPath' => 'valid', '_seoChannels' => []]), 'No eligible market means no SEO work');
+$seoOnly = ProductTranslationPlan::rows([['variationId' => 42, 'productNumber' => 'SEO-42',
+    'seoPath' => 'localized/path', '_seoChannels' => [$seoChannel]]], [], 'fixture');
+same(false, $seoOnly[0]['skipped'], 'A translated SEO path can be exported independently of product texts');
+same(['path' => 'localized/path', 'salesChannelIds' => [$seoChannel]], $seoOnly[0]['seoUrl'], 'Localized SEO plan retains matching channels');
 
 $draft = [
     'connectionKey' => 'demo',

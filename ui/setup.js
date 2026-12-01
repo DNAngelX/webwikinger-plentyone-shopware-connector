@@ -201,6 +201,8 @@ const productReferenceLabels = { manufacturer: 'Hersteller', deliveryTime: 'Lief
     category: 'Kategorie', propertyOption: 'Eigenschaftsauswahl', variantOption: 'Variantenattributwert', tag: 'Tag' };
 
 function productDetailIssue(code) {
+    const seo = productSeoIssue(code);
+    if (seo !== null) return seo;
     if (code === 'product_purchase_range_invalid') return 'Die Höchstbestellmenge liegt unter der Mindestbestellmenge.';
     if (code === 'product_property_selection_scope_required') {
         return 'Belege „Eigenschaftsauswahl-IDs“ im Katalog. Verwende [] für eine leere Auswahl.';
@@ -234,6 +236,15 @@ function productDetailIssue(code) {
     if (reason === 'product_detail_write_mismatch' && Object.hasOwn(productDetailLabels, field)) {
         return 'Shopware meldet einen abweichenden Wert für „' + productDetailLabels[field] + '“. Prüfe die Zielvariante.';
     }
+    return null;
+}
+function productSeoIssue(code) {
+    if (code === 'product_seo_path_invalid' || code.endsWith(':catalogue_product_seo_input_invalid')) return 'Gib einen gültigen relativen SEO-Pfad ohne Domain oder Suchparameter an.';
+    if (code === 'product_seo_source_unavailable') return 'Die PlentyONE-Märkte für den SEO-Pfad konnten nicht vollständig gelesen werden.';
+    if (code.endsWith(':catalogue_product_seo_channel_language_unavailable')) return 'Prüfe, ob die Sprache im zugeordneten Shopware-Storefront-Kanal verfügbar ist.';
+    if (code.endsWith(':catalogue_product_seo_visibility_unconfirmed')) return 'Prüfe die Sichtbarkeit des Produkts im zugeordneten Shopware-Verkaufskanal.';
+    if (code.endsWith(':catalogue_product_seo_path_in_use')) return 'Dieser SEO-Pfad wird bereits in Shopware verwendet. Wähle einen freien Pfad.';
+    if (code.endsWith(':catalogue_product_seo_manual_conflict')) return 'Der aktuelle Shopware-Pfad wurde manuell oder von einer anderen Verbindung gepflegt.';
     return null;
 }
 function crossSellingIssue(code) {
@@ -1442,6 +1453,9 @@ async function checkCatalogue(job) {
                 if (entry.crossSellingIssue) {
                     notices.push(crossSellingIssue(entry.crossSellingIssue) ?? 'Produktempfehlungen konnten nicht vorbereitet werden.');
                 }
+                if (entry.seoUrlIssue) {
+                    notices.push(productSeoIssue(entry.seoUrlIssue) ?? 'Der SEO-Pfad konnte nicht vorbereitet werden.');
+                }
                 if (entry.purchasePriceIssue) {
                     notices.push('Hinterlege eine Shopware-Währungs-ID, wenn Einkaufspreise übertragen werden sollen.');
                 }
@@ -1576,6 +1590,8 @@ async function loadRunHistory(runId = null) {
 runsButton.addEventListener('click', () => loadRunHistory());
 
 function translationFailureMessage(code) {
+    const seo = productSeoIssue(code);
+    if (seo !== null) return seo;
     if (code === 'translation_waiting_for_product') return 'Übertrage zuerst das Produkt nach Shopware und starte den Übersetzungslauf erneut.';
     if (code === 'translation_product_number_mismatch') return 'Prüfe die Produktzuordnung. Die Shopware-Artikelnummer stimmt nicht mit dem Katalog überein.';
     if (code === 'duplicate_translation_product') return 'Der Katalog enthält mehrere Zeilen für dasselbe Shopware-Produkt.';

@@ -174,6 +174,7 @@ The authenticated Shopware API prefix is `/api/_action/webwikinger-plenty/v1`.
 | Method and suffix | Result |
 | --- | --- |
 | `GET /health` | Installed companion protocol and queue capability |
+| `PUT /products/{productId}/seo-url` | Set a managed canonical product path for a storefront sales channel and language, preserving historical paths and manual overrides. Requires companion 0.1.28. |
 | `GET /channels/{salesChannelId}/pending-orders` | Up to 100 pending order references for an enabled channel. Since companion 0.1.1, follow `nextCursor` with `after`. |
 | `GET /channels/{salesChannelId}/pending-payments` | Fully paid transactions on transferred orders without a receipt. Requires companion 0.1.9 and `methods`, a comma-separated list of up to 100 Shopware payment method IDs. Follow `nextCursor` with `after`. |
 | `GET /channels/{salesChannelId}/pending-captures` | Orders with individual completed captures awaiting receipt, including partial payments. Requires companion 0.1.11 and the same method filter and pagination. |
@@ -713,6 +714,21 @@ route. Release the draft and set a schedule or start **Produktübersetzungen**
 in the automation panel. The same worker can run directly with
 `node relay/run-translations.mjs --apply`. The report records the selected
 language, affected variation and reason when a translation fails.
+
+### Export canonical product paths
+
+Map `seoPath` to a relative path such as `kategorie/artikel` in the main
+catalogue and, where needed, in each translation catalogue. The product job uses
+the Shopware system language. The translation job uses its configured Shopware
+language. The path is sent only to storefront sales channels assigned to the
+variation's PlentyONE markets. The Shopware product must be assigned to that
+channel and the channel must support the target language.
+
+Use Shopware companion 0.1.28 or newer. It keeps previous paths as historical
+URLs, marks the new path as connector-managed and blocks paths belonging to a
+different entity. A manually changed path is reported as a conflict. Removing a
+catalogue mapping stops future updates for that field and leaves saved URLs in
+Shopware. Use the catalogue preview and the run results to check the scope.
 
 ### Refresh prices and stock independently
 

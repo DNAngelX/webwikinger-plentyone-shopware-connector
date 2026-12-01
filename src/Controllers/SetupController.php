@@ -311,7 +311,7 @@ class SetupController extends Controller
             if ($read !== null) {
                 $read['prefetch'] = $request->get('readAhead', '1') !== '0';
             }
-            return $response->json($catalogues->translations($draft->configuration, $source, $language, $page, $read));
+            return $response->json($catalogues->translations($request, $draft->configuration, $source, $language, $page, $read));
         } catch (InvalidArgumentException $exception) {
             return $response->json(['error' => $exception->getMessage()], 422);
         } catch (Throwable $exception) {

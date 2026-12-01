@@ -49,6 +49,7 @@ class ProductTemplate extends AbstractGroupedTemplateProvider
                 'productNumber' => 'Artikelnummer / Product number',
                 'name' => 'Produktname / Product name',
                 'description' => 'Beschreibung / Description',
+                'seoPath' => 'Kanonischer SEO-Pfad / Canonical SEO path',
                 'active' => 'Aktiv / Active',
                 'stock' => 'Bestand / Stock',
                 'ean' => 'EAN',

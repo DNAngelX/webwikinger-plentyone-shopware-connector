@@ -46,6 +46,16 @@
             <argument type="service" id="Webwikinger\Plenty\Catalogue\ProductAssociations"/>
             <tag name="controller.service_arguments"/>
         </service>
+        <service id="Webwikinger\Plenty\Catalogue\ProductSeo">
+            <argument type="service" id="Doctrine\DBAL\Connection"/>
+            <argument type="service" id="seo_url.repository"/>
+            <argument type="service" id="event_dispatcher"/>
+        </service>
+        <service id="Webwikinger\Plenty\Catalogue\ProductSeoController" public="true">
+            <argument type="service" id="Webwikinger\Plenty\Catalogue\ProductSeo"/>
+            <argument type="service" id="validator"/>
+            <tag name="controller.service_arguments"/>
+        </service>
         <service id="Webwikinger\Plenty\Connection\InstallationController" public="true">
             <argument type="service" id="Doctrine\DBAL\Connection"/>
             <tag name="controller.service_arguments"/>

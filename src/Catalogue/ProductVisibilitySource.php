@@ -13,7 +13,7 @@ class ProductVisibilitySource
     {
     }
 
-    public function enrich(Request $request, array $rows, array $assignments, array $overrides, ?array $targets = null): array
+    public function enrich(Request $request, array $rows, array $assignments, array $overrides, ?array $targets = null, string $field = '_visibilityChannels'): array
     {
         $positions = [];
         foreach ($rows as $index => $row) {
@@ -30,7 +30,7 @@ class ProductVisibilitySource
             foreach ($ids as $id) {
                 foreach ($positions[$id] as $index) {
                     // Null means the market list was unavailable. An empty list is an explicit removal.
-                    $rows[$index]['_visibilityChannels'] = $channels[$id] ?? null;
+                    $rows[$index][$field] = $channels[$id] ?? null;
                 }
             }
         }

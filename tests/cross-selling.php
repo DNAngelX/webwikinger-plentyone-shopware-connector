@@ -18,6 +18,7 @@ namespace {
     require __DIR__ . '/../src/Setup/CoreAccountApi.php';
     require __DIR__ . '/../src/Catalogue/CrossSellingSource.php';
     require __DIR__ . '/../src/Catalogue/ProductPreview.php';
+    require __DIR__ . '/../src/Catalogue/ProductSeoPlan.php';
     require __DIR__ . '/../src/Setup/ProductMappingRepository.php';
 
     final class CrossSellingApi extends CoreAccountApi
