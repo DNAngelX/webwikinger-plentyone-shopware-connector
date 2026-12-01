@@ -67,6 +67,12 @@ secret configuration. The tools cover setup preview, save, get, list and
 catalogue template discovery and preview, completed run history and setup
 reference data.
 
+Set `SHOPWARE_CONNECTOR_URL` and provide an integration key and secret or a
+current `SHOPWARE_ACCESS_TOKEN` to expose `setup_shopware_reference_data`.
+It reads reference data from that Shopware installation. For a private LAN
+test target using HTTP, set `SHOPWARE_ALLOW_PRIVATE_HTTP=1` on the local MCP
+process.
+
 ## Development
 
 Run `php tests/domain.php` for normalization, revision and image work tests.

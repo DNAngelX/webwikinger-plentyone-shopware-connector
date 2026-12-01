@@ -4,6 +4,41 @@ import { createHash } from 'node:crypto';
 
 const shopwareId = /^[a-f0-9]{32}$/;
 const privateIpv4 = /^(?:10\.|192\.168\.|172\.(?:1[6-9]|2[0-9]|3[01])\.)(?:\d{1,3}\.)*\d{1,3}$/;
+const referenceEntities = new Map([
+    ['salesChannel', 'sales-channel'], ['payment', 'payment-method'], ['shipping', 'shipping-method'],
+    ['tax', 'tax'], ['customerGroup', 'customer-group'], ['mediaFolder', 'media-folder'],
+    ['currency', 'currency'], ['language', 'language'], ['rule', 'rule'],
+]);
+export const referenceKinds = [...referenceEntities.keys()];
+
+export function shopwareOrigin(origin, { allowPrivateHttp = false } = {}) {
+    const url = new URL(origin);
+    const permittedHttp = url.protocol === 'http:' && allowPrivateHttp && privateIpv4.test(url.hostname);
+    if ((!permittedHttp && url.protocol !== 'https:') || url.username || url.password || url.search || url.hash) {
+        throw new Error('invalid_shopware_target');
+    }
+    return url.href.replace(/\/$/, '');
+}
+
+export async function shopwareAccessToken(origin, credentials, options) {
+    const base = shopwareOrigin(origin, options);
+    if (credentials.SHOPWARE_ACCESS_TOKEN) return credentials.SHOPWARE_ACCESS_TOKEN;
+    if (!credentials.SHOPWARE_INTEGRATION_KEY || !credentials.SHOPWARE_INTEGRATION_SECRET) {
+        throw new Error('missing_shopware_credentials');
+    }
+    const response = await fetch(base + '/api/oauth/token', {
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(12000),
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            grant_type: 'client_credentials', client_id: credentials.SHOPWARE_INTEGRATION_KEY,
+            client_secret: credentials.SHOPWARE_INTEGRATION_SECRET,
+        }),
+    });
+    if (!response.ok) throw new Error('shopware_token_http_' + response.status);
+    const token = (await response.json()).access_token;
+    if (typeof token !== 'string' || token === '') throw new Error('invalid_shopware_token');
+    return token;
+}
 
 function entityFields(response) {
     return response?.data?.attributes ?? response?.data ?? null;
@@ -13,15 +48,32 @@ export class ShopwareAdmin {
     #origin;
     #accessToken;
 
-    constructor(origin, accessToken, { allowPrivateHttp = false } = {}) {
-        const url = new URL(origin);
-        const permittedHttp = url.protocol === 'http:' && allowPrivateHttp && privateIpv4.test(url.hostname);
-        if ((!permittedHttp && url.protocol !== 'https:') || url.username || url.password
-            || url.search || url.hash || typeof accessToken !== 'string' || accessToken === '') {
-            throw new Error('Invalid Shopware connection');
-        }
-        this.#origin = url.href.replace(/\/$/, '');
+    constructor(origin, accessToken, options) {
+        if (typeof accessToken !== 'string' || accessToken === '') throw new Error('invalid_shopware_token');
+        this.#origin = shopwareOrigin(origin, options);
         this.#accessToken = accessToken;
+    }
+
+    async listReferences(kind, page = 1, search = '') {
+        const entity = referenceEntities.get(kind);
+        if (!entity || !Number.isSafeInteger(page) || page < 1 || page > 10000
+            || typeof search !== 'string' || search.length > 100) throw new Error('invalid_shopware_reference_query');
+        const result = await this.#request('/api/search/' + entity, {
+            method: 'POST',
+            data: {
+                page, limit: 50, 'total-count-mode': 1,
+                sort: [{ field: 'name', order: 'ASC' }, { field: 'id', order: 'ASC' }],
+                ...(search ? { filter: [{ type: 'contains', field: 'name', value: search }] } : {}),
+            },
+        });
+        const entries = [];
+        for (const row of result?.data ?? []) {
+            if (!shopwareId.test(row.id ?? '')) continue;
+            const data = row.attributes ?? row;
+            entries.push({ id: row.id, label: data.translated?.name || data.name || data.isoCode || row.id });
+        }
+        const total = result?.total ?? result?.meta?.total;
+        return { kind, page, entries, hasNextPage: Number.isInteger(total) ? page * 50 < total : entries.length === 50 };
     }
 
     async upsertProduct(payload) {

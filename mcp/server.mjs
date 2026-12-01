@@ -3,6 +3,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
+import { referenceKinds, ShopwareAdmin, shopwareAccessToken, shopwareOrigin } from "../relay/shopware.mjs";
 
 const endpoint = new URL(process.env.PLENTY_CONNECTOR_URL ?? "");
 const token = process.env.PLENTY_CONNECTOR_TOKEN;
@@ -120,5 +121,28 @@ server.registerTool("setup_reference_data", {
     if (search) query.set('search', search);
     return call('reference/' + kind + '?' + query);
 });
+
+if (process.env.SHOPWARE_CONNECTOR_URL) {
+    const connection = { allowPrivateHttp: process.env.SHOPWARE_ALLOW_PRIVATE_HTTP === '1' };
+    const shopwareBase = shopwareOrigin(process.env.SHOPWARE_CONNECTOR_URL, connection);
+    server.registerTool("setup_shopware_reference_data", {
+        description: "Load setup reference data from the Shopware instance configured for this MCP server.",
+        inputSchema: {
+            kind: z.enum(referenceKinds), page: z.number().int().min(1).max(10000).optional(),
+            search: z.string().max(100).optional(),
+        },
+        annotations: { readOnlyHint: true },
+    }, async ({ kind, page, search }) => {
+        try {
+            const access = await shopwareAccessToken(shopwareBase, process.env, connection);
+            const result = await new ShopwareAdmin(shopwareBase, access, connection).listReferences(kind, page, search);
+            return { structuredContent: result, content: [{ type: "text", text: JSON.stringify(result) }] };
+        } catch (error) {
+            const code = error instanceof Error && /^[a-zA-Z0-9_:.]{1,140}$/.test(error.message)
+                ? error.message : 'shopware_request_failed';
+            return { isError: true, content: [{ type: "text", text: code }] };
+        }
+    });
+}
 
 await server.connect(new StdioServerTransport());

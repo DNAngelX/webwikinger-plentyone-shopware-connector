@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import { randomUUID } from 'node:crypto';
-import { ShopwareAdmin } from './shopware.mjs';
+import { ShopwareAdmin, shopwareOrigin, shopwareAccessToken } from './shopware.mjs';
 import { collectImagePlans, downloadImage, mediaOrigins } from './plenty-media.mjs';
 
 const revisionPattern = /^[a-f0-9]{64}$/;
@@ -23,10 +23,9 @@ function required(name) {
     return value;
 }
 
-function origin(name, { allowHttp = false } = {}) {
+function origin(name) {
     const url = new URL(required(name));
-    if ((url.protocol !== 'https:' && !(allowHttp && url.protocol === 'http:'))
-        || url.username || url.password || url.search || url.hash) {
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
         throw new Error('invalid_' + name);
     }
     return url.href.replace(/\/$/, '');
@@ -44,25 +43,6 @@ async function plenty(base, token, path, body) {
     return r.json();
 }
 
-async function shopwareToken(base) {
-    if (process.env.SHOPWARE_ACCESS_TOKEN) return process.env.SHOPWARE_ACCESS_TOKEN;
-    const r = await fetch(base + '/api/oauth/token', {
-        method: 'POST',
-        redirect: 'error',
-        signal: AbortSignal.timeout(12000),
-        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            grant_type: 'client_credentials',
-            client_id: required('SHOPWARE_INTEGRATION_KEY'),
-            client_secret: required('SHOPWARE_INTEGRATION_SECRET'),
-        }),
-    });
-    if (!r.ok) throw new Error('shopware_token_http_' + r.status);
-    const token = (await r.json()).access_token;
-    if (typeof token !== 'string' || !token) throw new Error('invalid_shopware_token');
-    return token;
-}
-
 try {
     const startedAt = Math.floor(Date.now() / 1000);
     const runKey = record ? randomUUID().replaceAll('-', '') : null;
@@ -75,7 +55,7 @@ try {
     }
     const draft = await request(api + 'setup/drafts/' + revision);
     const allowPrivateHttp = draft.configuration?.transport === 'lanRelay';
-    const shopwareBase = origin('SHOPWARE_CONNECTOR_URL', { allowHttp: allowPrivateHttp });
+    const shopwareBase = shopwareOrigin(required('SHOPWARE_CONNECTOR_URL'), { allowPrivateHttp });
     if (allowPrivateHttp && draft.configuration.shopwareUrl === null) {
         if (required('SHOPWARE_CONNECTOR_CONNECTION_KEY') !== draft.configuration.connectionKey) {
             throw new Error('unexpected_relay_connection');
@@ -97,7 +77,9 @@ try {
         summary.images = { waitingForProduct: [...plans.values()].flat().length, confirmed: 0, failed: [] };
     }
     if (apply && preview.products.length > 0) {
-        const shopware = new ShopwareAdmin(shopwareBase, await shopwareToken(shopwareBase), { allowPrivateHttp });
+        const connection = { allowPrivateHttp };
+        const token = await shopwareAccessToken(shopwareBase, process.env, connection);
+        const shopware = new ShopwareAdmin(shopwareBase, token, connection);
         for (const product of preview.products) {
             try {
                 summary.confirmed.push(await shopware.upsertProduct(product));
