@@ -89,7 +89,7 @@ Automation tab or `node relay/run-reference-data.mjs --apply`. The job keeps
 stable IDs and protects existing manual Shopware entities from overwrite.
 Preview its entries with `catalogue_reference_data_preview` via MCP or
 `GET /setup/drafts/{revision}/reference-data-preview` via REST.
-This requires PlentyONE 0.2.44 and companion 0.1.20.
+This requires PlentyONE 0.2.44 and companion 0.1.21.
 
 Enable **Sichtbarkeit in Shopware** in the connection or set
 `exportProductVisibility` through REST or MCP to publish products in mapped
