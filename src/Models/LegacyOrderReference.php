@@ -24,4 +24,11 @@ class LegacyOrderReference extends Model
     {
         return 'WebwikingerShopware::LegacyOrderReference';
     }
+
+    public function receipt(): array
+    {
+        return ['connectionKey' => $this->connectionKey, 'installationId' => $this->installationId,
+            'salesChannelId' => $this->salesChannelId, 'shopwareOrderId' => $this->shopwareOrderId,
+            'orderNumber' => $this->orderNumber, 'plentyOrderId' => $this->plentyOrderId];
+    }
 }

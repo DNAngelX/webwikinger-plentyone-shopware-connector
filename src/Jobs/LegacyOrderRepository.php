@@ -74,19 +74,20 @@ class LegacyOrderRepository
                 'orderNumber' => $number, 'plentyOrderId' => $id];
             $prior = $this->find($id);
             if ($prior !== null) {
-                foreach ($fields as $field => $value) {
-                    if ($prior->$field !== $value) {
-                        throw new RuntimeException('legacy_order_reference_conflict');
-                    }
+                if ($prior->receipt() !== $fields) {
+                    throw new RuntimeException('legacy_order_reference_conflict');
                 }
 
                 return $fields;
             }
             $record = pluginApp(LegacyOrderReference::class);
             $record->id = self::id($id);
-            foreach ($fields as $field => $value) {
-                $record->$field = $value;
-            }
+            $record->connectionKey = $key;
+            $record->installationId = $receipt['installationId'];
+            $record->salesChannelId = $receipt['salesChannelId'];
+            $record->shopwareOrderId = $receipt['shopwareOrderId'];
+            $record->orderNumber = $number;
+            $record->plentyOrderId = $id;
             $current = $this->lifecycle->find($key);
             if ($current?->status !== 'paused' || $current->stateVersion !== $connection->stateVersion
                 || !$this->lifecycle->holds('legacy-orders', [$orderArea], $orderLock)
