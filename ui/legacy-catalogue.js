@@ -13,7 +13,7 @@ const reviewedFields = {
     deliverability_stock: 'stock', deliverability_clearanceSale: 'isCloseout', deliverability_restockTime: 'restockTime',
     deliverability_orderMin: 'minPurchase', deliverability_orderMax: 'maxPurchase', deliverability_purchaseSteps: 'purchaseSteps',
     labelling_ean: 'ean', labelling_releaseDate: 'releaseDate', labelling_manufacturerProductNumber: 'manufacturerNumber',
-    seo_title: 'metaTitle', seo_description: 'metaDescription', seo_keywords: 'keywords',
+    seo_title: 'metaTitle', seo_description: 'metaDescription', seo_keywords: 'keywords', seo_canonical_url: 'seoPath',
     map_width: 'width', map_height: 'height', map_length: 'length', map_weight: 'weightGrams',
     map_sellingUnit: 'purchaseUnit', map_packagingUnit: 'packUnit', map_packagingUnitPlural: 'packUnitPlural', map_basicUnit: 'referenceUnit',
     prices_gross: 'purchasePriceGross', prices_net: 'purchasePriceNet',

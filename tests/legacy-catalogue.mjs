@@ -19,6 +19,7 @@ const legacyContent = ({ buffered = false, filters = [{ key: 'itemHasIds', value
         { key: 'general_title', sources: fallback },
         { key: 'general_description', sources: [own('fixture description')] },
         { key: 'general_productNumber', sources: [own('FIXTURE-01')] },
+        { key: 'seo_canonical_url', sources: [own('sample/canonical-path')] },
         { key: 'prices_gross', sources: [own('4.19')] },
         { key: 'prices_net', sources: [own('3.50')] },
         { key: 'deliverability_stock', sources: [own('3')] },
@@ -49,7 +50,7 @@ function setup({ data = legacyContent(), targetActive = false, existing = false,
     const source = { id: sourceId, name: 'Previous Shopware catalogue', active: true, templateType: 'PlentymarketsShopwareCore',
         template: 'legacy-template-ref', templateName: 'legacy.example.invalid' };
     const newFields = ['variationId', 'parentVariationId', 'plentyTaxId', 'productNumber', 'name',
-        'description', 'stock', 'priceGross', 'priceNet', 'purchasePriceGross', 'purchasePriceNet'];
+        'description', 'seoPath', 'stock', 'priceGross', 'priceNet', 'purchasePriceGross', 'purchasePriceNet'];
     const empty = { mappings: { product: { fields: newFields.map(key => ({ key, sources: [], value: null })) } },
         filters: [], customMappings: [] };
     const configuration = { connectionKey: 'fixture', catalogueId: 'prior-id', jobs: { products: false } };
@@ -116,6 +117,7 @@ assert.equal(first.changed, true);
 const applied = test.state();
 const transferred = key => applied.mappings.product.fields.find(row => row.key === key)?.sources;
 assert.deepEqual(transferred('name'), fallback);
+assert.deepEqual(transferred('seoPath'), [own('sample/canonical-path')]);
 assert.deepEqual(transferred('priceNet'), []);
 assert.equal(transferred('parentVariationId')[0].key, 'mainVariationId');
 assert.equal(transferred('plentyTaxId')[0].key, 'vatId');

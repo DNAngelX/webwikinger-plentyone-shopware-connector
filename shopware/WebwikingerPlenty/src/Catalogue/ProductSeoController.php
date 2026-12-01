@@ -47,10 +47,11 @@ final class ProductSeoController
         } catch (UniqueConstraintViolationException) {
             $result = ['error' => 'catalogue_product_seo_path_in_use'];
         } catch (RuntimeException $exception) {
-            if ($exception->getMessage() !== 'catalogue_product_seo_write_unconfirmed') {
+            $code = $exception->getMessage();
+            if (!in_array($code, ['catalogue_product_seo_write_unconfirmed', 'catalogue_product_seo_ownership_unconfirmed'], true)) {
                 throw $exception;
             }
-            $result = ['error' => 'catalogue_product_seo_write_unconfirmed'];
+            $result = ['error' => $code];
         }
 
         return new JsonResponse($result, isset($result['error']) ? 409 : 200);

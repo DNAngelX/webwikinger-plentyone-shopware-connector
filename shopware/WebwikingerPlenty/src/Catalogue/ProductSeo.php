@@ -89,9 +89,12 @@ final class ProductSeo
                 'routeName' => self::ROUTE, 'pathInfo' => $internal, 'seoPathInfo' => $path, 'isCanonical' => true,
                 'isModified' => true, 'isDeleted' => false, 'customFields' => $fields]], $context);
             $confirmed = $this->canonical($id, $channel, $language);
-            if ($confirmed === false || $confirmed['id'] !== $nextId || $confirmed['path'] !== $path || (bool) $confirmed['is_deleted']
-                || (self::customFields($confirmed)[self::MARKER] ?? null) !== $fields[self::MARKER]) {
+            if ($confirmed === false || $confirmed['id'] !== $nextId || $confirmed['path'] !== $path || (bool) $confirmed['is_deleted']) {
                 throw new RuntimeException('catalogue_product_seo_write_unconfirmed');
+            }
+            $storedMarker = self::customFields($confirmed)[self::MARKER] ?? null;
+            if (($storedMarker['scope'] ?? null) !== $scope || ($storedMarker['path'] ?? null) !== $path) {
+                throw new RuntimeException('catalogue_product_seo_ownership_unconfirmed');
             }
 
             return array_replace($result, ['changed' => true]);
