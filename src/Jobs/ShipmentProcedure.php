@@ -23,7 +23,8 @@ class ShipmentProcedure
             return;
         }
         try {
-            $this->shipments->queue(null, $id, bin2hex(random_bytes(16)));
+            $requestKey = substr(hash('sha256', uniqid((string) $id, true)), 0, 32);
+            $this->shipments->queue(null, $id, $requestKey);
         } catch (InvalidArgumentException $exception) {
             $this->getLogger(__METHOD__)->warning('Shipment could not be queued', ['sourceOrderId' => $id,
                 'reason' => $exception->getMessage()]);
