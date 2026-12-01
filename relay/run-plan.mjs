@@ -6,6 +6,7 @@ import { collectImagePlans, mediaOrigins } from './plenty-media.mjs';
 import { imageFailure, imageScope, syncImages } from './image-sync.mjs';
 import { catalogueObservations, publishObservations } from './catalogue-diagnostics.mjs';
 import { retryOutcomes } from './catalogue-retry-outcomes.mjs';
+import { automationGuard } from './automation-guard.mjs';
 
 const revisionPattern = /^[a-f0-9]{64}$/;
 const shopwareId = /^[a-f0-9]{32}$/;
@@ -68,9 +69,10 @@ async function plenty(base, token, path, body) {
         signal: AbortSignal.timeout(20000),
     });
     if (!r.ok) {
-        if (targeted && r.status === 409 && path.endsWith('/renew')) {
+        if (r.status === 409 && path.endsWith('/renew')) {
             const result = await r.json().catch(() => null);
-            if (['retry_update_in_progress', 'retry_connection_changed', 'retry_lease_lost'].includes(result?.error)) {
+            if (['retry_update_in_progress', 'retry_connection_changed', 'retry_lease_lost',
+                'automation_update_in_progress', 'automation_release_changed', 'automation_lease_lost'].includes(result?.error)) {
                 throw new Error(result.error);
             }
         }
@@ -84,7 +86,7 @@ async function retryCatalogueRequest(request, path, body) {
         try {
             return await request(path, body);
         } catch (error) {
-            if (attempt === 2 || !/^(?:plenty_http_50[234]|retry_update_in_progress)$/.test(error.message)) throw error;
+            if (attempt === 2 || !/^(?:plenty_http_50[234]|retry_update_in_progress|automation_update_in_progress)$/.test(error.message)) throw error;
             await new Promise(resolve => setTimeout(resolve, 750 * (attempt + 1)));
         }
     }
@@ -97,7 +99,8 @@ try {
     const plentyBase = origin('PLENTY_CONNECTOR_URL');
     const plentyAccess = required('PLENTY_CONNECTOR_TOKEN');
     const rawRequest = (path, body) => plenty(plentyBase, plentyAccess, path, body);
-    const request = targeted ? (path, body) => retryCatalogueRequest(rawRequest, path, body) : rawRequest;
+    const request = targeted || process.env.PLENTY_AUTOMATION_ID
+        ? (path, body) => retryCatalogueRequest(rawRequest, path, body) : rawRequest;
     const api = 'webwikinger-shopware/v1/';
     let diagnostics = false;
     if (runKey) {
@@ -117,7 +120,10 @@ try {
     const guard = requireActive || Boolean(journalPath);
     const connectionPath = api + 'connections/' + encodeURIComponent(draft.configuration.connectionKey);
     const leaseKey = targeted ? required('PLENTY_CATALOGUE_RETRY_LEASE') : null;
+    const scheduledGuard = automationGuard(request, api, draft.configuration.connectionKey, revision,
+        targeted ? 'catalogue-retry' : priceStock ? 'price-stock' : imagesOnly ? 'images' : 'catalogue');
     const beforeWrite = async () => {
+        if (scheduledGuard) await scheduledGuard();
         if (targeted) {
             const result = await request(connectionPath + '/catalogue-retries/' + retryId + '/renew', { leaseKey });
             if (result.retry?.status !== 'running' || result.retry.id !== retryId || result.retry.revision !== revision
@@ -127,7 +133,7 @@ try {
             }
             return;
         }
-        if (guard) {
+        if (guard && !scheduledGuard) {
             const state = await request(connectionPath + '/state');
             if (state.status !== 'active' || state.revision !== revision) throw new Error('connection_revision_not_active');
         }
@@ -306,6 +312,7 @@ try {
                 runKey, startedAt, finishedAt: Math.floor(Date.now() / 1000),
                 ...(summary.job ? { job: summary.job } : {}),
                 ...(targeted ? { retryId } : {}),
+                ...(process.env.PLENTY_AUTOMATION_ID ? { automationId: process.env.PLENTY_AUTOMATION_ID } : {}),
                 ...(summary.diagnostics?.failed ? { interruption: 'catalogue_diagnostic_reporting_failed' } : {}),
                 counts: {
                     scanned: summary.scanned, valid: summary.valid, skipped: summary.skipped, confirmed: summary.confirmed.length,

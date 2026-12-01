@@ -55,6 +55,14 @@ class RunRepository
         return $entries;
     }
 
+    public function get(string $connectionKey, string $runId): ?array
+    {
+        $run = $this->database->query(SyncRun::class)->where('connectionKey', '=', $connectionKey)
+            ->where('runId', '=', $runId)->get()[0] ?? null;
+
+        return $run instanceof SyncRun ? $this->entry($run) : null;
+    }
+
     private function entry(SyncRun $run): array
     {
         return ['runId' => $run->runId, 'connectionKey' => $run->connectionKey, 'revision' => $run->revision] + $run->report;

@@ -15,6 +15,260 @@
     }
   ],
   "paths": {
+    "/connections/{connectionKey}/automation": {
+      "parameters": [
+        {
+          "name": "connectionKey",
+          "in": "path",
+          "schema": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"},
+          "required": true
+        }
+      ],
+      "get": {
+        "operationId": "readAutomation",
+        "summary": "Read connection automation and worker status",
+        "responses": {
+          "200": {
+            "description": "Read connection automation and worker status",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AutomationStatus"}}}
+          },
+          "403": {"description": "Administrator required"}
+        }
+      }
+    },
+    "/connections/{connectionKey}/automation/settings": {
+      "parameters": [
+        {
+          "name": "connectionKey",
+          "in": "path",
+          "schema": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"},
+          "required": true
+        }
+      ],
+      "post": {
+        "operationId": "configureAutomation",
+        "summary": "Schedule or pause recurring job starts",
+        "responses": {
+          "200": {
+            "description": "Schedule or pause recurring job starts",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AutomationStatus"}}}
+          },
+          "403": {"description": "Administrator required"},
+          "409": {"description": "State, release or lease conflict"},
+          "422": {"description": "Invalid input"}
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "job": {"enum": ["catalogue", "price-stock", "images", "orders"]},
+                  "expectedVersion": {"anyOf": [{"type": "string", "pattern": "^[a-f0-9]{64}$"}, {"type": "null"}]},
+                  "intervalMinutes": {"type": ["integer", "null"], "minimum": 1, "maximum": 10080}
+                },
+                "required": ["job", "expectedVersion", "intervalMinutes"]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/connections/{connectionKey}/automation/start": {
+      "parameters": [
+        {
+          "name": "connectionKey",
+          "in": "path",
+          "schema": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"},
+          "required": true
+        }
+      ],
+      "post": {
+        "operationId": "startAutomationJob",
+        "summary": "Queue a job on the current active release",
+        "responses": {
+          "200": {
+            "description": "Queue a job on the current active release",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AutomationStatus"}}}
+          },
+          "403": {"description": "Administrator required"},
+          "409": {"description": "State, release or lease conflict"},
+          "422": {"description": "Invalid input"}
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "job": {"enum": ["catalogue", "price-stock", "images", "orders"]},
+                  "expectedVersion": {"anyOf": [{"type": "string", "pattern": "^[a-f0-9]{64}$"}, {"type": "null"}]},
+                  "requestKey": {"type": "string", "pattern": "^[a-f0-9]{32}$"}
+                },
+                "required": ["job", "expectedVersion", "requestKey"]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/connections/{connectionKey}/automation/claim": {
+      "parameters": [
+        {
+          "name": "connectionKey",
+          "in": "path",
+          "schema": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"},
+          "required": true
+        }
+      ],
+      "post": {
+        "operationId": "claimAutomationJob",
+        "summary": "Claim one due connection job",
+        "responses": {
+          "200": {
+            "description": "Claim one due connection job",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {"claim": {"anyOf": [{"$ref": "#/components/schemas/AutomationClaim"}, {"type": "null"}]}},
+                  "required": ["claim"]
+                }
+              }
+            }
+          },
+          "403": {"description": "Administrator required"},
+          "409": {"description": "State, release or lease conflict"},
+          "422": {"description": "Invalid input"}
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {"workerKey": {"type": "string", "pattern": "^[a-f0-9]{32}$"}, "orderWrites": {"type": "boolean"}},
+                "required": ["workerKey", "orderWrites"]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/connections/{connectionKey}/automation/renew": {
+      "parameters": [
+        {
+          "name": "connectionKey",
+          "in": "path",
+          "schema": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"},
+          "required": true
+        }
+      ],
+      "post": {
+        "operationId": "renewAutomationJob",
+        "summary": "Renew the lease on the same connection release",
+        "responses": {
+          "200": {
+            "description": "Renew the lease on the same connection release",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {"claim": {"anyOf": [{"$ref": "#/components/schemas/AutomationClaim"}, {"type": "null"}]}},
+                  "required": ["claim"]
+                }
+              }
+            }
+          },
+          "403": {"description": "Administrator required"},
+          "409": {"description": "State, release or lease conflict"},
+          "422": {"description": "Invalid input"}
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {"id": {"type": "string", "pattern": "^[a-f0-9]{64}$"}, "workerKey": {"type": "string", "pattern": "^[a-f0-9]{32}$"}},
+                "required": ["id", "workerKey"]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/connections/{connectionKey}/automation/finish": {
+      "parameters": [
+        {
+          "name": "connectionKey",
+          "in": "path",
+          "schema": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"},
+          "required": true
+        }
+      ],
+      "post": {
+        "operationId": "finishAutomationJob",
+        "summary": "Record the completed leased job",
+        "responses": {
+          "200": {
+            "description": "Record the completed leased job",
+            "content": {
+              "application/json": {
+                "schema": {"type": "object", "properties": {"attempt": {"$ref": "#/components/schemas/AutomationAttempt"}}, "required": ["attempt"]}
+              }
+            }
+          },
+          "403": {"description": "Administrator required"},
+          "409": {"description": "State, release or lease conflict"},
+          "422": {"description": "Invalid input"}
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+                  "workerKey": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+                  "status": {"enum": ["completed", "no_work", "partial", "failed", "interrupted"]},
+                  "runId": {"anyOf": [{"type": "string", "pattern": "^[a-f0-9]{64}$"}, {"type": "null"}]},
+                  "error": {"type": ["string", "null"], "pattern": "^[a-zA-Z0-9_:.]{1,140}$"},
+                  "confirmed": {"type": "integer", "minimum": 0}
+                },
+                "required": ["id", "workerKey", "status", "runId", "error", "confirmed"]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/connections/{connectionKey}/runs/{runId}": {
+      "parameters": [
+        {
+          "name": "connectionKey",
+          "in": "path",
+          "schema": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"},
+          "required": true
+        },
+        {"name": "runId", "in": "path", "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"}, "required": true}
+      ],
+      "get": {
+        "operationId": "getRun",
+        "summary": "Read one connection run",
+        "responses": {
+          "200": {
+            "description": "Read one connection run",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StoredRunReport"}}}
+          },
+          "403": {"description": "Administrator required"},
+          "404": {"description": "Run not found in the connection"}
+        }
+      }
+    },
     "/connections/{connectionKey}/catalogue-retries": {
       "parameters": [
         {
@@ -897,6 +1151,80 @@
       }
     },
     "schemas": {
+      "AutomationStatus": {
+        "type": "object",
+        "properties": {
+          "connectionKey": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"},
+          "connectionStatus": {"enum": ["active", "paused", "unconfigured"]},
+          "revision": {"anyOf": [{"type": "string", "pattern": "^[a-f0-9]{64}$"}, {"type": "null"}]},
+          "serverTime": {"type": "integer", "minimum": 1},
+          "relayLastSeenAt": {"anyOf": [{"type": "integer", "minimum": 1}, {"type": "null"}]},
+          "relayOrderWrites": {"type": "boolean"},
+          "active": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+                  "job": {"enum": ["catalogue", "price-stock", "images", "orders", "catalogue-retry"]},
+                  "trigger": {"enum": ["manual", "schedule", "queue"]},
+                  "revision": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+                  "startedAt": {"type": "integer", "minimum": 1},
+                  "leaseExpired": {"type": "boolean"}
+                }
+              },
+              {"type": "null"}
+            ]
+          },
+          "jobs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "job": {"enum": ["catalogue", "price-stock", "images", "orders"]},
+                "available": {"type": "boolean"},
+                "version": {"anyOf": [{"type": "string", "pattern": "^[a-f0-9]{64}$"}, {"type": "null"}]},
+                "intervalMinutes": {"type": ["integer", "null"], "minimum": 1, "maximum": 10080},
+                "nextDueAt": {"anyOf": [{"type": "integer", "minimum": 1}, {"type": "null"}]},
+                "pendingManual": {
+                  "anyOf": [
+                    {"type": "object", "properties": {"queuedAt": {"type": "integer", "minimum": 1}, "currentRelease": {"type": "boolean"}}},
+                    {"type": "null"}
+                  ]
+                },
+                "lastAttempt": {"anyOf": [{"$ref": "#/components/schemas/AutomationAttempt"}, {"type": "null"}]},
+                "lastConfirmedAt": {"anyOf": [{"type": "integer", "minimum": 1}, {"type": "null"}]}
+              }
+            }
+          }
+        }
+      },
+      "AutomationClaim": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "job": {"enum": ["catalogue", "price-stock", "images", "orders", "catalogue-retry"]},
+          "trigger": {"enum": ["manual", "schedule", "queue"]},
+          "revision": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "startedAt": {"type": "integer", "minimum": 1}
+        },
+        "required": ["id", "job", "trigger", "revision", "startedAt"]
+      },
+      "AutomationAttempt": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "job": {"enum": ["catalogue", "price-stock", "images", "orders", "catalogue-retry"]},
+          "trigger": {"enum": ["manual", "schedule", "queue"]},
+          "revision": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "startedAt": {"anyOf": [{"type": "integer", "minimum": 1}, {"type": "null"}]},
+          "finishedAt": {"type": "integer", "minimum": 1},
+          "status": {"enum": ["completed", "no_work", "partial", "failed", "interrupted"]},
+          "runId": {"anyOf": [{"type": "string", "pattern": "^[a-f0-9]{64}$"}, {"type": "null"}]},
+          "error": {"type": ["string", "null"], "pattern": "^[a-zA-Z0-9_:.]{1,140}$"},
+          "confirmed": {"type": "integer", "minimum": 0}
+        }
+      },
       "CatalogueRetry": {
         "type": "object",
         "properties": {
@@ -1001,8 +1329,9 @@
         "type": "object",
         "properties": {
           "runKey": { "type": "string", "pattern": "^[a-f0-9]{32}$" },
+          "automationId": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
           "retryId": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-          "job": { "enum": ["catalogue", "price-stock", "images"], "default": "catalogue" },
+          "job": { "enum": ["catalogue", "price-stock", "images", "orders"], "default": "catalogue" },
           "startedAt": { "type": "integer", "minimum": 1, "description": "Unix timestamp in seconds" },
           "finishedAt": { "type": "integer", "minimum": 1, "description": "Unix timestamp in seconds" },
           "interruption": { "type": ["string", "null"], "pattern": "^[a-zA-Z0-9_:.]{1,140}$" },

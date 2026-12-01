@@ -175,6 +175,30 @@ server.registerTool("sync_list_runs", {
     annotations: { readOnlyHint: true },
 }, ({ connectionKey, page }) => call("connections/" + encodeURIComponent(connectionKey) + "/runs?page=" + (page ?? 1)));
 
+const automationSelection = {
+    connectionKey: key,
+    job: z.enum(['catalogue', 'price-stock', 'images', 'orders']),
+    expectedVersion: issueId.nullable(),
+};
+
+server.registerTool("automation_status", {
+    description: "Read a connection's job schedules, the last relay contact and confirmed outcomes.",
+    inputSchema: { connectionKey: key },
+    annotations: { readOnlyHint: true },
+}, ({ connectionKey }) => call("connections/" + encodeURIComponent(connectionKey) + "/automation"));
+
+server.registerTool("automation_configure", {
+    description: "Set a polling interval in minutes, or pause recurring starts with null. Read the current job version first.",
+    inputSchema: { ...automationSelection, intervalMinutes: z.number().int().min(1).max(10080).nullable() },
+    annotations: { destructiveHint: false },
+}, ({ connectionKey, ...settings }) => call("connections/" + encodeURIComponent(connectionKey) + "/automation/settings", settings));
+
+server.registerTool("automation_start", {
+    description: "Queue one manual run of a job on the active release. Reuse the same request key after a missing response.",
+    inputSchema: { ...automationSelection, requestKey: z.string().regex(/^[a-f0-9]{32}$/) },
+    annotations: { destructiveHint: false, idempotentHint: true },
+}, ({ connectionKey, ...command }) => call("connections/" + encodeURIComponent(connectionKey) + "/automation/start", command));
+
 server.registerTool("setup_reference_data", {
     description: "Load PlentyONE clients, origins, payment methods, shipping profiles, customer classes or sales prices for setup.",
     inputSchema: {

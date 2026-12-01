@@ -7,6 +7,7 @@
   <title>Shopware · Webwikinger</title>
   <link rel="stylesheet" href="style.css">
   <script src="issues.js" defer></script>
+  <script src="automation.js" defer></script>
   <script src="setup.js" defer></script>
 </head>
 <body>
@@ -128,6 +129,17 @@
           </table>
         </div>
       </section>
+      <section id="automation" class="panel automation" aria-labelledby="automation-heading" hidden>
+        <div class="automation-header">
+          <div>
+            <h2 id="automation-heading">Automatisierung</h2>
+            <p id="automation-relay"></p>
+          </div>
+          <button type="button" id="automation-refresh">Status aktualisieren</button>
+        </div>
+        <p id="automation-status" role="status"></p>
+        <div id="automation-jobs" class="automation-grid"></div>
+      </section>
       <section id="runs" class="panel runs" aria-labelledby="runs-heading" hidden>
         <h2 id="runs-heading">Letzte Läufe</h2>
         <div class="actions">
@@ -136,7 +148,7 @@
         </div>
         <div id="runs-results" class="table-scroll" hidden>
           <table aria-labelledby="runs-heading">
-            <thead><tr><th scope="col">Start</th><th scope="col">Job</th><th scope="col">Ergebnis</th><th scope="col">Produkte bestätigt</th><th scope="col">Bilder bestätigt</th><th scope="col">Bilder warten</th></tr></thead>
+            <thead><tr><th scope="col">Start</th><th scope="col">Job</th><th scope="col">Ergebnis</th><th scope="col">Datensätze bestätigt</th><th scope="col">Bilder bestätigt</th><th scope="col">Bilder warten</th></tr></thead>
             <tbody id="runs-rows"></tbody>
           </table>
         </div>

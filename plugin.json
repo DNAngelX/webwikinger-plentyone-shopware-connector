@@ -7,7 +7,7 @@
     "en": "Webwikinger Shopware Connector"
   },
   "description": "Shopware 6 connector for PlentyONE",
-  "version": "0.2.11",
+  "version": "0.2.12",
   "type": "integration",
   "isClosedSource": false,
   "authorIcon": "webwikinger.png",
@@ -19,6 +19,7 @@
     "WebwikingerShopware\\Migrations\\CreateSyncRunTable",
     "WebwikingerShopware\\Migrations\\CreateConnectionStateTable",
     "WebwikingerShopware\\Migrations\\CreateCatalogueIssueTables",
-    "WebwikingerShopware\\Migrations\\CreateCatalogueRetryTable"
+    "WebwikingerShopware\\Migrations\\CreateCatalogueRetryTable",
+    "WebwikingerShopware\\Migrations\\CreateAutomationStateTable"
   ]
 }

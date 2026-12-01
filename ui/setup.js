@@ -148,6 +148,9 @@ async function api(path, body) {
             const removed = Number.isInteger(data.removed) && data.removed > 0 ? ' Bereits gelöscht: ' + data.removed + '.' : '';
             throw new Error(issueRequestErrors[data.error] + removed);
         }
+        if (typeof data.error === 'string' && Object.hasOwn(automationErrors, data.error)) {
+            throw new Error(automationErrors[data.error]);
+        }
         if (data.field === 'orderImport') {
             throw new Error('Prüfe Standort-ID, Lager-ID, Startstatus und den dreistelligen Währungscode.');
         }
@@ -284,6 +287,7 @@ function showReport(report, message, saved = false) {
     catalogueResults.hidden = true;
     runConnection = saved ? report.configuration?.connectionKey ?? null : null;
     showIssuesConnection(runConnection);
+    showAutomationConnection(runConnection);
     runsStatus.textContent = '';
     runsPanel.hidden = runConnection === null;
     runsResults.hidden = true;
@@ -327,7 +331,10 @@ async function changeConnectionState(status) {
     connectionPause.disabled = true;
     try {
         const result = await api('/connections/' + encodeURIComponent(draft.key) + '/state', state);
-        if (draft === stateDraft) showConnectionState(result, draft);
+        if (draft === stateDraft) {
+            showConnectionState(result, draft);
+            loadAutomation();
+        }
     } catch (error) {
         if (draft === stateDraft) connectionStatus.textContent = error.message;
     } finally {
@@ -465,20 +472,21 @@ async function checkCatalogue(job) {
 catalogueButton.addEventListener('click', () => checkCatalogue('catalogue'));
 priceStockButton.addEventListener('click', () => checkCatalogue('price-stock'));
 
-runsButton.addEventListener('click', async () => {
+async function loadRunHistory(runId = null) {
     const connection = runConnection;
     if (!connection) return;
     runsButton.disabled = true;
     runsResults.hidden = true;
     runsStatus.textContent = 'Läufe werden geladen …';
     try {
-        const report = await api('/connections/' + encodeURIComponent(connection) + '/runs');
+        const path = '/connections/' + encodeURIComponent(connection) + '/runs';
+        const report = runId === null ? await api(path) : { entries: [await api(path + '/' + encodeURIComponent(runId))] };
         if (connection !== runConnection) return;
         runsRows.replaceChildren();
         for (const entry of report.entries) {
             const row = runsRows.insertRow();
             row.insertCell().textContent = runDate.format(entry.startedAt * 1000);
-            row.insertCell().textContent = { 'price-stock': 'Preise und Bestände', images: 'Bilder' }[entry.job] ?? 'Katalog';
+            row.insertCell().textContent = automationJobLabels[entry.job ?? 'catalogue'] ?? 'Katalog';
             row.insertCell().textContent = runLabels[entry.status] ?? 'Unbekannt';
             row.insertCell().textContent = entry.counts.confirmed + ' von ' + entry.counts.scanned
                 + (entry.counts.unchanged ? ' · ' + entry.counts.unchanged + ' unverändert' : '');
@@ -493,7 +501,8 @@ runsButton.addEventListener('click', async () => {
     } finally {
         runsButton.disabled = false;
     }
-});
+}
+runsButton.addEventListener('click', () => loadRunHistory());
 
 async function loadReference(page, search = referenceSearch.value.trim()) {
     const kind = referenceKind.value;

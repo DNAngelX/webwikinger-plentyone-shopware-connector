@@ -91,6 +91,15 @@ class RetryRepository
         return ['connectionKey' => $key, 'page' => $page, 'entries' => array_map(fn (CatalogueRetry $retry): array => $this->entry($retry), $rows)];
     }
 
+    public function awaitingWorker(string $key, int $now): bool
+    {
+        if ($this->query($key)->where('status', '=', 'queued')->limit(1)->get() !== []) {
+            return true;
+        }
+
+        return $this->query($key)->where('status', '=', 'running')->where('leaseUntil', '<=', $now)->limit(1)->get() !== [];
+    }
+
     public function claim(string $key, string $leaseKey): array
     {
         $owner = $this->acquire($key);

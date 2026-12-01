@@ -38,7 +38,20 @@ button:disabled { opacity: .58; }
 #drafts { display: grid; gap: 8px; list-style: none; padding: 0; overflow-wrap: anywhere; }
 #drafts button { width: 100%; text-align: left; }
 #drafts button span { display: block; color: var(--muted); font-size: .9rem; }
-.catalogue, .runs, .connection-state, .issues { grid-column: 1 / -1; }
+.catalogue, .runs, .connection-state, .issues, .automation { grid-column: 1 / -1; }
+.automation-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.automation-header h2 { margin-bottom: 4px; }
+.automation-header p { color: var(--muted); }
+.automation-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 12px; margin-top: 16px; }
+.automation-job { min-width: 0; border: 1px solid var(--line); border-radius: 9px; padding: 14px; }
+.automation-job h3 { margin: 0; font-size: 1rem; }
+.automation-job dl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 5px 8px; margin: 12px 0; }
+.automation-job dt, .automation-job small { color: var(--muted); }
+.automation-job dd { margin: 0; overflow-wrap: anywhere; }
+.automation-job form { margin-top: 12px; }
+.automation-job .actions { margin-top: 8px; }
+.automation-job details { margin: 12px 0 0; overflow-wrap: anywhere; }
+#automation-status { margin-top: 8px; }
 .table-scroll { overflow-x: auto; margin-top: 16px; }
 table { width: 100%; border-collapse: collapse; }
 th, td { padding: 9px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }

@@ -10,9 +10,10 @@ const revisionPattern = /^[0-9a-f]{64}$/;
 const [action, ...extra] = process.argv.slice(2);
 const priceStock = extra.length === 1 && extra[0] === '--price-stock';
 const imagesOnly = extra.length === 1 && extra[0] === '--images-only';
+const productsOnly = extra.length === 1 && extra[0] === '--products-only';
 const job = priceStock ? 'price-stock' : imagesOnly ? 'images' : null;
-if (action !== '--apply' || (extra.length > 0 && !job)) {
-    process.stderr.write('Usage: node relay/run-released.mjs --apply [--price-stock | --images-only]\n');
+if (action !== '--apply' || (extra.length > 0 && !job && !productsOnly)) {
+    process.stderr.write('Usage: node relay/run-released.mjs --apply [--products-only | --price-stock | --images-only]\n');
     process.exit(2);
 }
 
@@ -97,7 +98,7 @@ try {
         let interruption = null;
         try {
             while (page !== null) {
-                const batch = await runPage(revision, page, jobs.images === true, token, runKey);
+                const batch = await runPage(revision, page, !productsOnly && jobs.images === true, token, runKey);
                 if (batch.scanned > 0 && seen.has(batch.pageFingerprint)) throw new Error('catalogue_page_repeated');
                 seen.add(batch.pageFingerprint);
                 if (batch.scanned > 0) pages++;
@@ -119,7 +120,7 @@ try {
         }
 
         const report = { runKey, startedAt, finishedAt: Math.floor(Date.now() / 1000), counts, interruption,
-            ...(job ? { job } : {}) };
+            ...(job ? { job } : {}), ...(process.env.PLENTY_AUTOMATION_ID ? { automationId: process.env.PLENTY_AUTOMATION_ID } : {}) };
         let stored;
         try {
             stored = await request(draftPath + '/runs', report);

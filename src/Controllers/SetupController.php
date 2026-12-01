@@ -45,7 +45,7 @@ class SetupController extends Controller
             'api' => 'v1',
             'operations' => ['setup.preview', 'setup.draft.list', 'setup.draft.get', 'setup.draft.save',
                 'catalogue.template', 'catalogue.preview', 'run.report', 'run.list', 'reference.list',
-                'connection.state', 'connection.change', 'catalogue.issues', 'catalogue.retry'],
+                'connection.state', 'connection.change', 'catalogue.issues', 'catalogue.retry', 'automation.schedule'],
         ]);
     }
 
@@ -232,6 +232,16 @@ class SetupController extends Controller
         }
 
         return $response->json(['page' => $page, 'entries' => $runs->list($connectionKey, $page)]);
+    }
+
+    public function getRun(string $connectionKey, string $runId, Request $request, Response $response, RunRepository $runs)
+    {
+        if (!$this->administrator->allows($request)) {
+            return $this->forbidden($response);
+        }
+        $run = $runs->get($connectionKey, $runId);
+
+        return $run === null ? $response->json(['error' => 'run_not_found'], 404) : $response->json($run);
     }
 
     public function connectionState(string $connectionKey, Request $request, Response $response, ConnectionRepository $connections)

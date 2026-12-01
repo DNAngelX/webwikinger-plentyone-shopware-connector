@@ -38,6 +38,10 @@ and verifies the deployed manifest version after the build.
 | `GET /setup/drafts/{revision}/catalogue-preview` | Check the first 25 products of the linked catalogue |
 | `POST /setup/drafts/{revision}/runs` | Store an immutable report for a relay run |
 | `GET /connections/{connectionKey}/runs` | Paginated history of finished runs |
+| `GET /connections/{connectionKey}/runs/{runId}` | Read a specific run with its confirmed counts |
+| `GET /connections/{connectionKey}/automation` | Read job plans, last contact and run status |
+| `POST /connections/{connectionKey}/automation/settings` | Set a job interval or pause recurring starts |
+| `POST /connections/{connectionKey}/automation/start` | Queue a manual start for the active release |
 | `GET /connections/{connectionKey}/issues` | Filter and page through stored catalogue, product and image issues |
 | `POST /connections/{connectionKey}/issues/delete-preview` | Count selected issue records and obtain a confirmation |
 | `POST /connections/{connectionKey}/issues/delete` | Remove the previously reviewed issue records |

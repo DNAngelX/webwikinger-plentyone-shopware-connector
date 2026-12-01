@@ -13,7 +13,7 @@ final class RunReport
     public static function normalize(array $input): array
     {
         $job = $input['job'] ?? 'catalogue';
-        if (!in_array($job, ['catalogue', 'price-stock', 'images'], true)) {
+        if (!in_array($job, ['catalogue', 'price-stock', 'images', 'orders'], true)) {
             throw new InvalidArgumentException('run_job_invalid');
         }
         $runKey = $input['runKey'] ?? null;
@@ -96,6 +96,13 @@ final class RunReport
                 throw new InvalidArgumentException('retry_id_invalid');
             }
             $report['retryId'] = $retryId;
+        }
+        $automationId = $input['automationId'] ?? null;
+        if ($automationId !== null) {
+            if (!is_string($automationId) || preg_match('/\A[a-f0-9]{64}\z/', $automationId) !== 1) {
+                throw new InvalidArgumentException('automation_run_invalid');
+            }
+            $report['automationId'] = $automationId;
         }
 
         return $report;

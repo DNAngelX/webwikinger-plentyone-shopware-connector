@@ -5,6 +5,7 @@ import { planOrder, shopwareOrderId } from './order-plan.mjs';
 import { writeOrder } from './order-write.mjs';
 import { plentyAccessToken } from './plenty-session.mjs';
 import { ShopwareAdmin, shopwareOrigin, shopwareAccessToken } from './shopware.mjs';
+import { automationGuard } from './automation-guard.mjs';
 
 const revisionPattern = /^[a-f0-9]{64}$/;
 const connectionPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
@@ -53,10 +54,10 @@ try {
         const assignment = config?.channelAssignments?.find(row => row.shopwareSalesChannelId === channel);
         if (draft.revision !== revision || (byConnection && config?.connectionKey !== key)
             || config?.jobs?.orders !== true || !assignment) throw new Error('order_channel_not_configured');
-        const beforeWrite = async () => {
+        const beforeWrite = automationGuard(request, prefix, config.connectionKey, revision, 'orders') ?? (async () => {
             const active = await state(config.connectionKey);
             if (active.status !== 'active' || active.revision !== revision) throw new Error('order_revision_not_active');
-        };
+        });
         if (apply) {
             await beforeWrite();
             journal = new OrderJournal(process.env.PLENTY_ORDER_JOURNAL);
@@ -84,6 +85,7 @@ try {
                     }
 
                     const plentyOrderId = await writeOrder(plan, origin.origin, journal, request, beforeWrite);
+                    await beforeWrite();
                     await shop.confirmTransferredOrder(orderId, plentyOrderId);
                     entries.push({ orderId, status: 'confirmed', plentyOrderId });
                 } catch (error) {

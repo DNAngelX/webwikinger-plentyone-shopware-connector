@@ -8,12 +8,16 @@ use WebwikingerShopware\Setup\SetupConfiguration;
 use WebwikingerShopware\Catalogue\ProductPreview;
 use WebwikingerShopware\Catalogue\IssueInput;
 use WebwikingerShopware\Catalogue\RetryInput;
+use WebwikingerShopware\Jobs\AutomationInput;
+use WebwikingerShopware\Jobs\AutomationSchedule;
 
 require __DIR__ . '/../src/Setup/SetupConfiguration.php';
 require __DIR__ . '/../src/Media/ImageWork.php';
 require __DIR__ . '/../src/Catalogue/ProductPreview.php';
 require __DIR__ . '/../src/Catalogue/IssueInput.php';
 require __DIR__ . '/../src/Catalogue/RetryInput.php';
+require __DIR__ . '/../src/Jobs/AutomationInput.php';
+require __DIR__ . '/../src/Jobs/AutomationSchedule.php';
 require __DIR__ . '/../src/Jobs/RunReport.php';
 
 function same($expected, $actual, string $test): void
@@ -225,5 +229,36 @@ same('interrupted', RetryInput::result(['interruption' => 'retry_connection_chan
     'An interruption can lack a report and unfinished outcomes');
 $complete['retryId'] = str_repeat('b', 64);
 same($complete['retryId'], RunReport::normalize($complete)['retryId'], 'Run history links back to a retry');
+
+$schedule = new AutomationSchedule([]);
+$automationConnection = ['status' => 'active', 'revision' => str_repeat('c', 64), 'stateVersion' => str_repeat('d', 64)];
+$available = ['catalogue' => true, 'price-stock' => true, 'images' => true, 'orders' => true];
+$w1 = str_repeat('a', 32);
+$w2 = str_repeat('b', 32);
+$interval = AutomationInput::settings(['job' => 'catalogue', 'intervalMinutes' => 1, 'expectedVersion' => null]);
+same(null, $schedule->configure($interval, 100), 'Saving an interval schedules the first run in the future');
+same(null, $schedule->claim('test', $w1, $automationConnection, $available, false, false, 159), 'Claim only when due');
+$timed = $schedule->claim('test', $w1, $automationConnection, $available, false, false, 160);
+same('schedule', $timed['trigger'], 'Scheduled trigger is recorded');
+same($timed, $schedule->claim('test', $w1, $automationConnection, $available, false, false, 161), 'Repeated claim returns the same lease');
+same(null, $schedule->claim('test', $w2, $automationConnection, $available, false, false, 161), 'One job per connection');
+$manual = AutomationInput::start(['job' => 'images', 'requestKey' => str_repeat('e', 32), 'expectedVersion' => null]);
+same(null, $schedule->start($manual, $automationConnection, $available, 162), 'Manual request queues during another run');
+same(null, $schedule->start($manual, $automationConnection, $available, 163), 'Manual request can be retried after a lost response');
+$completion = AutomationInput::result(['status' => 'completed', 'runId' => str_repeat('c', 64), 'confirmed' => 3]);
+$finished = $schedule->finish($timed['id'], $w1, $automationConnection, $completion, 170);
+same($finished, $schedule->finish($timed['id'], $w1, $automationConnection, $completion, 171), 'Finish is idempotent');
+same(170, $schedule->status($automationConnection, $available, 171)['jobs'][0]['lastConfirmedAt'], 'Confirmed work has a separate time');
+$once = $schedule->claim('test', $w2, $automationConnection, $available, false, false, 172);
+same('images', $once['job'], 'A manual start takes precedence');
+same(['error' => 'automation_lease_lost'], $schedule->renew($once['id'], $w1, $automationConnection, 173), 'Other workers cannot renew');
+$newRelease = ['stateVersion' => str_repeat('f', 64)] + $automationConnection;
+same(['error' => 'automation_release_changed'], $schedule->renew($once['id'], $w2, $newRelease, 174), 'Resuming the same revision invalidates the old lease');
+$autonomous = $schedule->claim('test', $w1, $newRelease, $available, false, false, 353);
+$jobs = $schedule->status($newRelease, $available, 353)['jobs'];
+same('automation_lease_expired', $jobs[2]['lastAttempt']['error'], 'Expired work is reported as interrupted');
+same('catalogue', $autonomous['job'], 'A due job can proceed after a dead lease');
+same('automation_settings_changed', $schedule->configure($interval, 354), 'Settings use an optimistic version');
+rejected(fn () => AutomationInput::settings(['job' => 'orders', 'intervalMinutes' => 0, 'expectedVersion' => null]), 'automation_interval_invalid');
 
 echo "Setup, catalogue and image domain tests passed.\n";

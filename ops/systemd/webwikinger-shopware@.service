@@ -1,0 +1,18 @@
+[Unit]
+Description=Webwikinger Shopware relay poll for %i
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=webwikinger-shopware
+Group=webwikinger-shopware
+WorkingDirectory=/opt/webwikinger-plentyone-shopware-connector
+Environment=SHOPWARE_CONNECTOR_CONNECTION_KEY=%i
+Environment=PLENTY_IMAGE_JOURNAL=/var/lib/webwikinger-shopware-%i/images.sqlite
+EnvironmentFile=/etc/webwikinger-shopware/%i.env
+StateDirectory=webwikinger-shopware-%i
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ExecStart=/usr/bin/node relay/run-automation.mjs --apply

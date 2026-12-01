@@ -1,0 +1,10 @@
+[Unit]
+Description=Poll the Webwikinger Shopware relay for %i
+
+[Timer]
+OnActiveSec=5s
+OnUnitInactiveSec=1min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
