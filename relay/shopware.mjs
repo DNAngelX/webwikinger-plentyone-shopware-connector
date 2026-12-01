@@ -828,6 +828,21 @@ export class ShopwareAdmin {
         return result;
     }
 
+    async legacyNumericReferences(kind, after) {
+        if (!['category', 'manufacturer', 'deliveryTime', 'unit'].includes(kind)
+            || (after !== undefined && !shopwareId.test(after ?? ''))) throw new Error('legacy_reference_scan_invalid');
+        const path = '/api/_action/webwikinger-plenty/v1/catalogue-references/legacy/' + kind;
+        const response = await this.#request(path + (after ? '?after=' + after : ''), { allowNotFound: true });
+        if (response === null) throw new Error('legacy_reference_companion_required');
+        if (response?.kind !== kind || !Array.isArray(response.ids) || response.ids.length > 50
+            || response.ids.some((id, index) => !shopwareId.test(id ?? '') || id <= (index > 0 ? response.ids[index - 1] : after ?? ''))
+            || (response.nextCursor !== null && (response.ids.length !== 50 || response.nextCursor !== response.ids.at(-1)))) {
+            throw new Error('legacy_reference_scan_unconfirmed');
+        }
+
+        return response;
+    }
+
     async variantOptionDescriptors(ids) {
         if (!Array.isArray(ids) || ids.some(id => !shopwareId.test(id ?? ''))) throw new Error('domain_reference_id_invalid');
         const result = new Map();

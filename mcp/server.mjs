@@ -722,6 +722,8 @@ server.registerTool("legacy_settings_sources", {
 }, () => legacyTool(async () => ({ sources: await listLegacySettings(readLegacy) })));
 
 const legacyJobKey = z.string().regex(/^[a-f0-9]{32}$/);
+const legacyShopwareScan = z.strictObject({ kind: z.enum(['category', 'manufacturer', 'deliveryTime', 'unit']),
+    after: z.string().regex(/^[0-9]0{21}[0-9]{10}$/).optional() }).optional();
 server.registerTool("legacy_settings_job_status", {
     description: "Read the current queued migration review or saved draft for a connection.",
     inputSchema: { connectionKey: key }, annotations: { readOnlyHint: true },
@@ -730,7 +732,7 @@ server.registerTool("legacy_settings_job_status", {
 server.registerTool("legacy_settings_job_preview", {
     description: "Queue a read-only legacy settings review for the configured relay.",
     inputSchema: { connectionKey: key, revision: issueId, legacyConnectionId: z.number().int().min(1).max(2147483647),
-        requestKey: legacyJobKey, expectedJobId: issueId.nullable() },
+        requestKey: legacyJobKey, expectedJobId: issueId.nullable(), scan: legacyShopwareScan },
     annotations: { destructiveHint: false, idempotentHint: true },
 }, ({ connectionKey, ...body }) => call('connections/' + encodeURIComponent(connectionKey) + '/legacy-settings/preview', body));
 
@@ -789,19 +791,19 @@ if (process.env.SHOPWARE_CONNECTOR_URL) {
         annotations: { destructiveHint: false, idempotentHint: true },
     }, ({ connectionKey, salesChannelId, orderIds, reviewId }) => legacyTool(() =>
         reviewLegacyOrders(connectionKey, salesChannelId, orderIds, readLegacy, process.env, reviewId)));
-    const selection = { revision: issueId, legacyConnectionId: z.number().int().positive() };
+    const selection = { revision: issueId, legacyConnectionId: z.number().int().positive(), scan: legacyShopwareScan };
     server.registerTool("legacy_settings_preview", {
         description: "Review legacy assistant mappings, pricing rules and cancellation statuses using verified PlentyONE and Shopware references.",
         inputSchema: selection,
         annotations: { readOnlyHint: true },
-    }, ({ revision, legacyConnectionId }) => legacyTool(() =>
-        reviewLegacySettings(revision, legacyConnectionId, readLegacy, process.env)));
+    }, ({ revision, legacyConnectionId, scan }) => legacyTool(() =>
+        reviewLegacySettings(revision, legacyConnectionId, readLegacy, process.env, undefined, scan)));
     server.registerTool("legacy_settings_save_review", {
         description: "Recheck and save selected legacy proposals to an inactive draft. Select the channel assignment when a price context requires it.",
         inputSchema: { ...selection, reviewId: issueId, ids: z.array(issueId).min(1).max(250) },
         annotations: { destructiveHint: false, idempotentHint: true },
-    }, ({ revision, legacyConnectionId, ...review }) => legacyTool(() =>
-        reviewLegacySettings(revision, legacyConnectionId, readLegacy, process.env, review)));
+    }, ({ revision, legacyConnectionId, scan, ...review }) => legacyTool(() =>
+        reviewLegacySettings(revision, legacyConnectionId, readLegacy, process.env, review, scan)));
     const legacyMarket = {
         legacyMarketId: z.number().positive(),
         legacyAccountId: z.number().int().nonnegative(),

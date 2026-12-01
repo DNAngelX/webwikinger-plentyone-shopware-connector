@@ -11,7 +11,25 @@ final class LegacySettingsInput
     private const REPORT_KEYS = ['legacyConnectionId', 'connectionKey', 'baseRevision', 'installationId', 'records', 'manualReview', 'reviewId'];
     private const RECORD_KEYS = ['id', 'kind', 'plentyId', 'shopwareId', 'plentyClientId', 'importPaid', 'job', 'option', 'enabled', 'status',
         'context', 'priority', 'channelRecordId', 'shopwareSalesChannelId', 'countryCode', 'currencyCode', 'shopwareCurrencyId', 'tiers', 'ruleId',
-        'quantityEnd', 'salesPriceId', 'listPriceId', 'settings', 'maxStatusId', 'customerStatusId', 'fallbackStatusId'];
+        'quantityEnd', 'salesPriceId', 'listPriceId', 'settings', 'maxStatusId', 'customerStatusId', 'fallbackStatusId', 'shopwareLabel'];
+
+    public static function scan($value): array
+    {
+        if ($value === null) {
+            return [];
+        }
+        if (!is_array($value) || array_diff(array_keys($value), ['kind', 'after']) !== []
+            || !in_array($value['kind'] ?? null, ['category', 'manufacturer', 'deliveryTime', 'unit'], true)
+            || (array_key_exists('after', $value) && !self::cursor($value['after']))) {
+            throw new InvalidArgumentException('legacy_reference_scan_invalid');
+        }
+        $scan = ['kind' => $value['kind']];
+        if (isset($value['after'])) {
+            $scan['after'] = $value['after'];
+        }
+
+        return $scan;
+    }
 
     public static function hash($value, int $length = 64): string
     {
@@ -47,9 +65,10 @@ final class LegacySettingsInput
         return $value;
     }
 
-    public static function report($value, string $key, string $revision, int $source): array
+    public static function report($value, string $key, string $revision, int $source, array $scan = []): array
     {
-        if (!is_array($value) || count($value) !== count(self::REPORT_KEYS) || array_diff(array_keys($value), self::REPORT_KEYS) !== []
+        $keys = $scan === [] ? self::REPORT_KEYS : [...self::REPORT_KEYS, 'shopwareReferences'];
+        if (!is_array($value) || count($value) !== count($keys) || array_diff(array_keys($value), $keys) !== []
             || ($value['connectionKey'] ?? null) !== $key || ($value['baseRevision'] ?? null) !== $revision
             || ($value['legacyConnectionId'] ?? null) !== $source || !is_array($value['records'] ?? null)
             || count($value['records']) > 1500 || array_values($value['records']) !== $value['records']
@@ -59,6 +78,17 @@ final class LegacySettingsInput
         }
         self::hash($value['reviewId'] ?? null);
         self::hash($value['installationId'] ?? null, 32);
+        if ($scan !== []) {
+            $page = $value['shopwareReferences'] ?? null;
+            if (!is_array($page) || !array_key_exists('nextCursor', $page)
+                || ($page['nextCursor'] !== null && !self::cursor($page['nextCursor']))) {
+                throw new InvalidArgumentException('legacy_settings_report_invalid');
+            }
+            unset($page['nextCursor']);
+            if (self::scan($page) !== $scan) {
+                throw new InvalidArgumentException('legacy_settings_report_invalid');
+            }
+        }
         $ids = [];
         foreach ($value['records'] as $record) {
             if (!is_array($record) || !is_string($record['kind'] ?? null) || !is_string($record['status'] ?? null)
@@ -93,11 +123,22 @@ final class LegacySettingsInput
             return false;
         }
         foreach ($value as $name => $item) {
+            if ($name === 'shopwareLabel' && $level === 0) {
+                if ($item !== null && (!is_string($item) || trim($item) === '' || strlen($item) > 255 || preg_match('/[\x00-\x1f\x7f]/', $item) !== 0)) {
+                    return false;
+                }
+                continue;
+            }
             if ((!is_int($name) && !in_array($name, self::RECORD_KEYS, true)) || !self::safeValue($item, $level + 1)) {
                 return false;
             }
         }
 
         return true;
+    }
+
+    private static function cursor($value): bool
+    {
+        return is_string($value) && preg_match('/\A[0-9]0{21}[0-9]{10}\z/', $value) === 1;
     }
 }

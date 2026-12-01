@@ -4,6 +4,7 @@
     const panel = document.getElementById('legacy-settings-migration');
     const form = document.getElementById('legacy-settings-form');
     const source = form.elements.namedItem('source');
+    const referenceKind = form.elements.namedItem('referenceKind');
     const sources = document.getElementById('legacy-settings-sources');
     const preview = document.getElementById('legacy-settings-preview');
     const refresh = document.getElementById('legacy-settings-refresh');
@@ -13,9 +14,11 @@
     const manual = document.getElementById('legacy-settings-manual');
     const apply = document.getElementById('legacy-settings-apply');
     const open = document.getElementById('legacy-settings-open');
+    const next = document.getElementById('legacy-settings-next');
     const kindNames = { channel: 'Verkaufskanal und Auftragsherkunft', payment: 'Zahlungsart', shipping: 'Versandprofil',
         tax: 'Steuersatz', mediaFolder: 'Medienordner', customerGroup: 'Kundenklasse', priceContext: 'Verkaufspreis je Land',
-        advancedPriceRule: 'Staffel- und Regelpreis', orderCancellationImport: 'Statusregeln für Stornos' };
+        advancedPriceRule: 'Staffel- und Regelpreis', orderCancellationImport: 'Statusregeln für Stornos',
+        category: 'Kategorie', manufacturer: 'Hersteller', deliveryTime: 'Lieferzeit', unit: 'Einheit' };
     const optionNames = { products: 'Produktlauf', images: 'Bilderlauf', stocks: 'Bestandslauf', prices: 'Preislauf',
         exportCrossSelling: 'Cross-Selling', activateMainWithActiveVariants: 'Hauptartikel bei aktiven Varianten aktivieren',
         exportMainVariationCopies: 'Variantenkopie', ignoreProductImageAvailability: 'Bildfreigaben beim Export ignorieren',
@@ -26,7 +29,7 @@
         plenty_reference_missing: 'PlentyONE-ID fehlt', shopware_reference_missing: 'Shopware-ID fehlt im Zielshop',
         legacy_plenty_client_mismatch: 'Anderer PlentyONE-Mandant', legacy_referrer_requires_review: 'Auftragsherkunft prüfen',
         legacy_price_channel_unverified: 'Verkaufskanal prüfen', legacy_price_rule_currency_requires_review: 'Währung der Preisregel prüfen',
-        legacy_cancellation_status_invalid: 'Stornostatus prüfen' };
+        legacy_cancellation_status_invalid: 'Stornostatus prüfen', legacy_reference_name_mismatch: 'Bezeichnungen weichen ab' };
     const manualNames = { catalogue: 'Katalog', order_import_rules: 'Bestellimportregeln', job_schedules: 'Zeitpläne',
         advanced_prices: 'offene Preisregeln', non_product_media: 'weitere Medienordner' };
     const errors = {
@@ -39,6 +42,7 @@
         legacy_settings_source_ambiguous: 'Die Altverbindung wurde mehrfach gefunden. Prüfe die Quelle im alten Assistenten.',
         unexpected_shopware_target: 'Der Relay ist für einen anderen Shop oder eine andere Verbindung konfiguriert.',
         unexpected_shopware_installation: 'Der Relay hat eine andere Shopware-Installation vorgefunden.',
+        legacy_reference_companion_required: 'Aktualisiere das Shopware-Gegenstück, um vorhandene Stammdaten zu prüfen.',
     };
     window.legacySettingsErrors = errors;
     let view = null;
@@ -46,15 +50,19 @@
     const path = current => '/connections/' + encodeURIComponent(current.key) + '/legacy-settings';
     const pending = job => ['queued', 'running'].includes(job?.status);
     const selectable = current => current.job?.status === 'reviewed' && current.job.baseRevision === current.revision
-        && (source.value === '' || Number(source.value) === current.job.legacyConnectionId);
+        && (source.value === '' || Number(source.value) === current.job.legacyConnectionId)
+        && (referenceKind.value === '' || referenceKind.value === current.job.scan?.kind);
 
     function controls(current) {
         source.disabled = current.busy || pending(current.job);
         sources.disabled = source.disabled;
+        referenceKind.disabled = source.disabled;
         preview.disabled = source.disabled || source.value === '';
         refresh.disabled = current.busy;
         apply.disabled = current.busy || !selectable(current) || current.ids.size === 0 || current.ids.size > 250;
         open.hidden = !current.job?.draftRevision || current.job.draftRevision === current.revision;
+        next.hidden = !selectable(current) || !current.job.report?.shopwareReferences?.nextCursor;
+        next.disabled = current.busy || source.value === '';
     }
 
     function values(row) {
@@ -63,7 +71,8 @@
         if (row.tiers) return `${row.tiers.length} Preisstufen · Regel ${row.shopwareId}`;
         if (row.settings) return `Bis Status ${row.settings.maxStatusId} · Kundenstorno ${row.settings.customerStatusId} · Ersatzstatus ${row.settings.fallbackStatusId}`;
         const from = row.kind === 'mediaFolder' ? mediaNames[row.plentyId] ?? row.plentyId : row.plentyId;
-        return [from, row.shopwareId].filter(Boolean).join(' → ');
+        const to = row.shopwareLabel ? `${row.shopwareLabel} · ${row.shopwareId}` : row.shopwareId;
+        return [from, to].filter(Boolean).join(' → ');
     }
 
     function render(current, previousId) {
@@ -138,6 +147,7 @@
         report.hidden = true;
         rows.replaceChildren();
         source.replaceChildren(new Option('Altverbindungen laden', ''));
+        referenceKind.value = '';
         if (view) perform(view, () => api(path(view)));
     };
 
@@ -154,16 +164,27 @@
             source.replaceChildren(new Option(options.length ? 'Altverbindung auswählen' : 'Keine Altverbindung gefunden', ''), ...options);
             const existing = options.find(option => Number(option.value) === current.job?.legacyConnectionId && !option.disabled);
             if (existing) source.value = existing.value;
+            if (current.job?.scan) referenceKind.value = current.job.scan.kind;
         });
     });
     source.addEventListener('change', () => { if (view) render(view, view.job?.id); });
+    referenceKind.addEventListener('change', () => { if (view) render(view, view.job?.id); });
     refresh.addEventListener('click', () => { const current = view; perform(current, () => api(path(current))); });
+    function queuePreview(current, scan) {
+        perform(current, () => api(path(current) + '/preview', { revision: current.revision, legacyConnectionId: Number(source.value),
+            requestKey: crypto.randomUUID().replaceAll('-', ''), expectedJobId: current.job?.id ?? null, ...(scan ? { scan } : {}) }));
+    }
     form.addEventListener('submit', event => {
         event.preventDefault();
         const current = view;
         if (!current || preview.disabled) return;
-        perform(current, () => api(path(current) + '/preview', { revision: current.revision, legacyConnectionId: Number(source.value),
-            requestKey: crypto.randomUUID().replaceAll('-', ''), expectedJobId: current.job?.id ?? null }));
+        queuePreview(current, referenceKind.value ? { kind: referenceKind.value } : null);
+    });
+    next.addEventListener('click', () => {
+        const current = view;
+        if (!current || next.hidden || next.disabled) return;
+        const scan = current.job.report.shopwareReferences;
+        queuePreview(current, { kind: scan.kind, after: scan.nextCursor });
     });
     apply.addEventListener('click', () => {
         const current = view;

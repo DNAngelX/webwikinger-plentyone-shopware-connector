@@ -8,7 +8,7 @@ const prefix = 'webwikinger-shopware/v1/';
 const isId = value => Number.isInteger(value) && value > 0 && value <= 2147483647;
 const validId = value => isId(value) ? [value] : value === 0 || value === null ? [] : null;
 const normalize = label => label.normalize('NFC').trim().replace(/\s+/gu, ' ').toLowerCase();
-const labels = names => [...new Set(names.filter(value => typeof value === 'string').map(normalize).filter(Boolean))].sort();
+export const labels = names => [...new Set(names.filter(value => typeof value === 'string').map(normalize).filter(Boolean))].sort();
 const shareLabel = (left, right) => left.some(name => right.includes(name));
 
 async function inBatches(values, run) {
@@ -107,7 +107,7 @@ async function deliveryLabels(read) {
     return new Map();
 }
 
-async function sourceLabels(kind, ids, clientId, read) {
+export async function sourceLabels(kind, ids, clientId, read) {
     if (ids.length === 0) return new Map();
     if (kind === 'deliveryTime') return deliveryLabels(read);
     if (kind === 'tag') {

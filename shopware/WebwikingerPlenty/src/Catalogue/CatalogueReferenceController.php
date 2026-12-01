@@ -28,6 +28,27 @@ final class CatalogueReferenceController
     ) {
     }
 
+    #[Route(path: '/legacy/category', name: 'api.action.webwikinger_plenty.legacy_category_references', methods: ['GET'],
+        defaults: ['kind' => 'category', '_acl' => ['category:read']])]
+    #[Route(path: '/legacy/manufacturer', name: 'api.action.webwikinger_plenty.legacy_manufacturer_references', methods: ['GET'],
+        defaults: ['kind' => 'manufacturer', '_acl' => ['product_manufacturer:read']])]
+    #[Route(path: '/legacy/deliveryTime', name: 'api.action.webwikinger_plenty.legacy_delivery_time_references', methods: ['GET'],
+        defaults: ['kind' => 'deliveryTime', '_acl' => ['delivery_time:read']])]
+    #[Route(path: '/legacy/unit', name: 'api.action.webwikinger_plenty.legacy_unit_references', methods: ['GET'],
+        defaults: ['kind' => 'unit', '_acl' => ['unit:read']])]
+    public function legacyReferences(string $kind, Request $request, Context $context): JsonResponse
+    {
+        if ($context->getVersionId() !== Defaults::LIVE_VERSION) {
+            return new JsonResponse(['error' => 'catalogue_reference_context_invalid'], 409);
+        }
+        $after = $request->query->get('after');
+        if ($after !== null && (!is_string($after) || preg_match('/\A[0-9]0{21}[0-9]{10}\z/', $after) !== 1)) {
+            return new JsonResponse(['error' => 'legacy_reference_cursor_invalid'], 422);
+        }
+
+        return new JsonResponse($this->references->legacyReferencePage($kind, $after));
+    }
+
     #[Route(path: '/category/{id}/order', name: 'api.action.webwikinger_plenty.set_category_order', methods: ['PUT'],
         requirements: ['id' => self::ID], defaults: ['_acl' => ['category:read', 'category:update']])]
     public function order(string $id, Request $request, Context $context): JsonResponse

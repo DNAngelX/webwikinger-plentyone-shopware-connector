@@ -293,7 +293,16 @@
       <section id="legacy-settings-migration" class="panel catalogue" aria-labelledby="legacy-settings-heading" hidden>
         <h2 id="legacy-settings-heading">Alte Verbindungseinstellungen übernehmen</h2>
         <form id="legacy-settings-form">
-          <label>Altverbindung<select name="source" required><option value="">Altverbindungen laden</option></select></label>
+          <div class="fields">
+            <label>Altverbindung<select name="source" required><option value="">Altverbindungen laden</option></select></label>
+            <label>Zusätzlich im Zielshop prüfen<select name="referenceKind">
+              <option value="">Keine weiteren Stammdaten</option>
+              <option value="category">Kategorien</option>
+              <option value="manufacturer">Hersteller</option>
+              <option value="deliveryTime">Lieferzeiten</option>
+              <option value="unit">Einheiten</option>
+            </select></label>
+          </div>
           <div class="actions reference-actions">
             <button type="button" id="legacy-settings-sources">Altverbindungen laden</button>
             <button type="submit" id="legacy-settings-preview" disabled>Zuordnungen prüfen</button>
@@ -312,6 +321,7 @@
           <div class="actions reference-actions">
             <button type="button" id="legacy-settings-apply" disabled>Auswahl als neuen Entwurf speichern</button>
             <button type="button" id="legacy-settings-open" hidden>Neuen Entwurf öffnen</button>
+            <button type="button" id="legacy-settings-next" hidden>Weitere Stammdaten prüfen</button>
           </div>
         </div>
       </section>

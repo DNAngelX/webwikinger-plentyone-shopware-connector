@@ -23,6 +23,9 @@ final class CatalogueReferences
         'tag' => 'tag', 'category' => 'category'];
     private const CATEGORY_LOCALIZED = ['name' => true, 'description' => true, 'metaTitle' => true, 'metaDescription' => true,
         'keywords' => true, 'customFields' => true];
+    private const LEGACY_REFERENCE_ENTITIES = ['category' => 'category', 'manufacturer' => 'product_manufacturer',
+        'deliveryTime' => 'delivery_time', 'unit' => 'unit'];
+    private const LEGACY_REFERENCE_PAGE_SIZE = 50;
 
     public function __construct(
         private readonly Connection $database,
@@ -141,6 +144,35 @@ final class CatalogueReferences
 
             return ['id' => $id, 'scope' => $scope, 'mediaId' => $mediaId, 'changed' => true];
         });
+    }
+
+    public function legacyReferencePage(string $kind, ?string $after): array
+    {
+        $table = self::LEGACY_REFERENCE_ENTITIES[$kind];
+        $ranges = [];
+        $parameters = [];
+        for ($prefix = 0; $prefix <= 9; $prefix++) {
+            $part = $prefix . str_repeat('0', 21);
+            $ranges[] = 'id BETWEEN ? AND ?';
+            $parameters[] = Uuid::fromHexToBytes($part . '0000000001');
+            $parameters[] = Uuid::fromHexToBytes($part . '2147483647');
+        }
+        $where = '(' . implode(' OR ', $ranges) . ") AND CAST(HEX(id) AS CHAR) REGEXP '^[0-9]0{21}[0-9]{10}$'";
+        if ($kind === 'category' || $kind === 'manufacturer') {
+            $where .= ' AND version_id = ?';
+            $parameters[] = Uuid::fromHexToBytes(Defaults::LIVE_VERSION);
+        }
+        if ($after !== null) {
+            $where .= ' AND id > ?';
+            $parameters[] = Uuid::fromHexToBytes($after);
+        }
+        $rows = $this->database->fetchFirstColumn(
+            'SELECT LOWER(HEX(id)) FROM ' . $table . ' WHERE ' . $where . ' ORDER BY id ASC LIMIT ' . (self::LEGACY_REFERENCE_PAGE_SIZE + 1),
+            $parameters, array_fill(0, count($parameters), ParameterType::BINARY)
+        );
+        $ids = array_slice($rows, 0, self::LEGACY_REFERENCE_PAGE_SIZE);
+
+        return ['kind' => $kind, 'ids' => $ids, 'nextCursor' => count($rows) > count($ids) ? $ids[count($ids) - 1] : null];
     }
 
     private function normalizedManufacturer(array $fields): ?array

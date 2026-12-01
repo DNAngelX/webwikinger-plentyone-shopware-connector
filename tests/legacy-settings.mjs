@@ -82,6 +82,35 @@ assert.deepEqual(await listLegacySettings(read), [{ legacyConnectionId: 13, stat
 const preview = await inspectLegacySettings(draft, 13, target, read, shop);
 assert.ok(!JSON.stringify(preview).includes('fixture-not-to-be-exported'));
 assert.ok(!JSON.stringify(preview).includes('legacy.example.invalid'));
+const numeric = (id, prefix = '8') => prefix + String(id).padStart(31, '0');
+const scanKind = { kind: 'manufacturer' };
+const scanShop = { ...shop,
+    legacyNumericReferences: async kind => ({ kind, ids: [41, 42, 43, 44, 45].map(id => numeric(id)), nextCursor: null }),
+    productReferenceNames: async (_kind, ids) => new Map(ids.flatMap(id => {
+        if (id === numeric(43, '9')) return [[id, ['Existing 43']]];
+        if (!id.startsWith('8')) return [];
+        const label = id === numeric(42) ? 'Different name' : 'Existing ' + Number(id.slice(1));
+        return [[id, [label]]];
+    })),
+};
+const readScan = async path => {
+    if (!path.startsWith('items/manufacturers/')) return read(path);
+    const id = Number(path.split('/').at(-1));
+    if (id === 41) throw new Error('not_found');
+    return { id, name: 'Existing ' + id };
+};
+const scanDraft = structuredClone(draft);
+scanDraft.configuration.mappings.manufacturer = [{ plentyId: '44', shopwareId: uid(44) }];
+const reviewedScan = await inspectLegacySettings(scanDraft, 13, target, readScan, scanShop, scanKind);
+assert.deepEqual(reviewedScan.shopwareReferences, { ...scanKind, nextCursor: null });
+const scanRows = reviewedScan.records.filter(row => row.kind === 'manufacturer');
+assert.deepEqual(scanRows.map(row => row.status), ['plenty_reference_missing', 'legacy_reference_name_mismatch',
+    'legacy_mapping_ambiguous', 'existing_mapping_conflict', 'matched']);
+assert.equal(scanRows[4].shopwareLabel, 'Existing 45');
+const recovered = withReviewedLegacySettings(scanDraft, reviewedScan, { reviewId: reviewedScan.reviewId, ids: [scanRows[4].id] });
+assert.deepEqual(recovered.mappings.manufacturer, [{ plentyId: '44', shopwareId: uid(44) }, { plentyId: '45', shopwareId: numeric(45) }]);
+assert.throws(() => withReviewedLegacySettings(scanDraft, reviewedScan, { reviewId: reviewedScan.reviewId, ids: [scanRows[2].id] }),
+    /legacy_settings_selection_unverified/);
 assert.deepEqual(preview.manualReview, ['catalogue', 'order_import_rules', 'job_schedules', 'advanced_prices', 'non_product_media']);
 const cancellation = preview.records.find(row => row.kind === 'orderCancellationImport');
 assert.equal(cancellation.status, 'matched');

@@ -47,8 +47,9 @@ class LegacySettingsJobRepository
         $id = $this->jobId($key, $input);
         $revision = LegacySettingsInput::hash($input['revision'] ?? null);
         $source = LegacySettingsInput::sourceId($input['legacyConnectionId'] ?? null);
+        $scan = LegacySettingsInput::scan($input['scan'] ?? null);
         if ($job?->jobId === $id) {
-            return $job->action === 'preview' && $job->revision === $revision && $job->sourceId === $source
+            return $job->action === 'preview' && $job->revision === $revision && $job->sourceId === $source && $job->scan === $scan
                 ? ['job' => $this->entry($job)] : ['error' => 'legacy_settings_job_changed'];
         }
         if ($this->busy($job) || !$this->expected($job, $input)) {
@@ -63,6 +64,7 @@ class LegacySettingsJobRepository
         $job->sourceId = $source;
         $job->selectedIds = [];
         $job->report = [];
+        $job->scan = $scan;
 
         return $this->queue($job, $id, 'preview');
     }
@@ -145,7 +147,7 @@ class LegacySettingsJobRepository
             $job->status = 'failed';
             $job->errorCode = $error;
         } elseif ($job->action === 'preview') {
-            $job->report = LegacySettingsInput::report($input['report'] ?? null, $key, $job->revision, $job->sourceId);
+            $job->report = LegacySettingsInput::report($input['report'] ?? null, $key, $job->revision, $job->sourceId, $job->scan);
             $job->status = 'reviewed';
         } else {
             $target = LegacySettingsInput::hash($input['draftRevision'] ?? null);
@@ -196,6 +198,7 @@ class LegacySettingsJobRepository
     {
         return $job === null ? null : ['id' => $job->jobId, 'connectionKey' => $job->connectionKey, 'baseRevision' => $job->revision,
             'legacyConnectionId' => $job->sourceId, 'action' => $job->action, 'status' => $job->status,
+            'scan' => $job->scan === [] ? null : $job->scan,
             'report' => $job->report === [] ? null : $job->report, 'ids' => $job->selectedIds,
             'draftRevision' => $job->draftRevision === '' ? null : $job->draftRevision, 'error' => $job->errorCode === '' ? null : $job->errorCode];
     }

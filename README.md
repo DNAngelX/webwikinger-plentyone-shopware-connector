@@ -1003,6 +1003,18 @@ with actions `preview` and `apply`. The queued MCP tools are
 `legacy_settings_job_apply`. The direct CLI and MCP tools below also work
 without waiting for a scheduled relay poll.
 
+Select **Zusätzlich im Zielshop prüfen** to look for existing Shopware
+categories, manufacturers, delivery times or units whose original Shopware
+ID encodes the PlentyONE ID. The relay compares both systems' names, reports
+duplicate candidates and keeps existing mappings. Category names are read
+for the draft's PlentyONE client. Select verified rows to save their existing
+Shopware IDs as mappings. Review each page before moving to the next one.
+Use `scan: { "kind": "manufacturer" }` in REST or MCP, or
+`--shopware-references=manufacturer` on the CLI. Pass the reported `nextCursor`
+as `scan.after` or `--after=<cursor>` for another page. Use the same scan when
+rechecking the direct CLI or MCP review. This option requires PlentyONE
+0.2.96 and Shopware companion 0.1.40.
+
 Run `node relay/legacy-settings-review.mjs --list` to find configuration IDs
 with saved assistant data. Run
 `node relay/legacy-settings-review.mjs <draft-revision> <legacy-configuration-id>`

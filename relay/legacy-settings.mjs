@@ -3,6 +3,7 @@
 import { createHash } from 'node:crypto';
 import { ShopwareAdmin, shopwareOrigin, shopwareAccessToken } from './shopware.mjs';
 import { plentyApi as legacySettingsApi } from './plenty-session.mjs';
+import { inspectLegacyNumericReferences, legacyReferenceScan } from './legacy-reference-recovery.mjs';
 
 export { legacySettingsApi };
 
@@ -245,8 +246,9 @@ async function advancedPriceRecords(source, current, contexts, read, shopware) {
     });
 }
 
-export async function inspectLegacySettings(draft, legacyConnectionId, targetOrigin, read, shopware) {
+export async function inspectLegacySettings(draft, legacyConnectionId, targetOrigin, read, shopware, requestedScan) {
     const sourceId = Number(legacyConnectionId);
+    const scan = legacyReferenceScan(requestedScan);
     if (!positiveInt(sourceId) || !hash.test(draft?.revision ?? '') || !draft.configuration) throw new Error('invalid_legacy_settings_selection');
     const sources = entries(await read(wizardPath)).filter(row => Number(row.configuration_id) === sourceId);
     if (sources.length !== 1) throw new Error(sources.length ? 'legacy_settings_source_ambiguous' : 'legacy_settings_source_missing');
@@ -293,13 +295,15 @@ export async function inspectLegacySettings(draft, legacyConnectionId, targetOri
     const priceRules = await advancedPriceRecords(source, current, contexts, read, shopware);
     records.push(...contexts, ...priceRules);
     if (cancellation) records.push(cancellation);
+    const references = scan ? await inspectLegacyNumericReferences(scan, current, read, shopware) : null;
+    if (references) records.push(...references.records);
     const manualReview = ['catalogue', 'order_import_rules', 'job_schedules'];
     if (priceRules.some(row => !['matched', 'already_assigned'].includes(row.status))) manualReview.push('advanced_prices');
     if (Array.isArray(source.match_media) && source.match_media.some(row => !mediaKeys.has(row?.mediaType))) {
         manualReview.push('non_product_media');
     }
     const report = { legacyConnectionId: sourceId, connectionKey: current.connectionKey, baseRevision: draft.revision,
-        installationId, records, manualReview };
+        installationId, records, manualReview, ...(references ? { shopwareReferences: references.page } : {}) };
     return { ...report, reviewId: fingerprint([targetOrigin, report]) };
 }
 
@@ -358,7 +362,7 @@ export function withReviewedLegacySettings(draft, report, review) {
     return config;
 }
 
-export async function reviewLegacySettings(revision, legacyConnectionId, read, environment, review) {
+export async function reviewLegacySettings(revision, legacyConnectionId, read, environment, review, scan) {
     if (!hash.test(revision ?? '') || !positiveInt(legacyConnectionId)) throw new Error('invalid_legacy_settings_selection');
     const drafts = connector + 'setup/drafts';
     const draft = await read(drafts + '/' + revision);
@@ -371,7 +375,7 @@ export async function reviewLegacySettings(revision, legacyConnectionId, read, e
         : origin !== config.shopwareUrl) throw new Error('unexpected_shopware_target');
     const shopware = new ShopwareAdmin(origin, await shopwareAccessToken(origin, environment, options), options);
     const state = await read(connector + 'connections/' + encodeURIComponent(config.connectionKey) + '/state');
-    const report = await inspectLegacySettings(draft, legacyConnectionId, origin, read, shopware);
+    const report = await inspectLegacySettings(draft, legacyConnectionId, origin, read, shopware, scan);
     if (state.targetIdentity && report.installationId !== state.targetIdentity) throw new Error('unexpected_shopware_installation');
     if (!review) return report;
     const candidate = withReviewedLegacySettings(draft, report, review);

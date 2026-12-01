@@ -17,6 +17,7 @@ class LegacySettingsJob extends Model
     public $leaseKey = '';
     public $leaseUntil = 0;
     public $report = [];
+    public $scan = [];
     public $selectedIds = [];
     public $draftRevision = '';
     public $errorCode = '';

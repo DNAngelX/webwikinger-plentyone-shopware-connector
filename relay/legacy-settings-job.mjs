@@ -18,7 +18,7 @@ export async function workLegacySettings(key, request, read, environment) {
     let result;
     try {
         const review = job.action === 'apply' ? { reviewId: job.report?.reviewId, ids: job.ids } : undefined;
-        const value = await reviewLegacySettings(job.baseRevision, job.legacyConnectionId, read, environment, review);
+        const value = await reviewLegacySettings(job.baseRevision, job.legacyConnectionId, read, environment, review, job.scan ?? undefined);
         result = job.action === 'preview' ? { report: value } : { draftRevision: value.draftRevision, reviewId: value.reviewId };
     } catch (error) {
         result = { error: code.test(error.message ?? '') ? error.message : 'legacy_settings_review_failed' };

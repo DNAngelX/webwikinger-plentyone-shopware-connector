@@ -609,10 +609,13 @@ namespace {
     $migrationDraft = $drafts->save(SetupConfiguration::normalize(['connectionKey' => $migrationKey, 'label' => 'Draft migration',
         'plentyClientId' => 123, 'transport' => 'lanRelay']));
     $migration = new LegacySettingsJobRepository($database, $drafts, $lifecycle);
-    $previewRequest = ['requestKey' => str_repeat('a', 32), 'expectedJobId' => null, 'revision' => $migrationDraft->revision, 'legacyConnectionId' => 12];
+    $scan = ['kind' => 'manufacturer', 'after' => '8' . str_repeat('0', 30) . '1'];
+    $previewRequest = ['requestKey' => str_repeat('a', 32), 'expectedJobId' => null, 'revision' => $migrationDraft->revision,
+        'legacyConnectionId' => 12, 'scan' => $scan];
     expect(['error' => 'draft_not_found'], $migration->execute('unrelated-key', 'preview', $previewRequest), 'Only the named connection can use a draft');
     $previewJob = $migration->execute($migrationKey, 'preview', $previewRequest)['job'];
     expect('queued', $previewJob['status'], 'A migration preview can be requested for an inactive draft');
+    expect($scan, $previewJob['scan'], 'The native reference scan is pinned to the job');
     expect($previewJob, $migration->execute($migrationKey, 'preview', $previewRequest)['job'], 'Repeating a preview request is safe');
     $firstWorker = str_repeat('b', 32);
     $secondWorker = str_repeat('c', 32);
@@ -625,11 +628,14 @@ namespace {
     $match = str_repeat('d', 64);
     $blocked = str_repeat('e', 64);
     $review = ['reviewId' => str_repeat('f', 64), 'connectionKey' => $migrationKey, 'baseRevision' => $migrationDraft->revision,
-        'installationId' => str_repeat('a', 32), 'legacyConnectionId' => 12, 'manualReview' => ['catalogue'], 'records' => [
+        'installationId' => str_repeat('a', 32), 'legacyConnectionId' => 12, 'manualReview' => ['catalogue'],
+        'shopwareReferences' => $scan + ['nextCursor' => null], 'records' => [
             ['id' => $match, 'kind' => 'option', 'option' => 'activateMainWithActiveVariants', 'enabled' => true, 'status' => 'matched'],
             ['id' => $blocked, 'kind' => 'tax', 'plentyId' => '0', 'shopwareId' => str_repeat('b', 32), 'status' => 'shopware_reference_missing'],
             ['id' => str_repeat('e', 63) . '1', 'kind' => 'priceContext', 'priority' => 1, 'plentyId' => '8.02',
                 'shopwareId' => str_repeat('c', 32), 'channelRecordId' => null, 'context' => null, 'status' => 'legacy_price_channel_unverified'],
+            ['id' => str_repeat('a', 64), 'kind' => 'manufacturer', 'plentyId' => '3', 'shopwareId' => '8' . str_repeat('0', 30) . '3',
+                'shopwareLabel' => 'Bestehender Hersteller & Co', 'status' => 'matched'],
         ]];
     $finish = ['jobId' => $previewJob['id'], 'workerKey' => $secondWorker, 'report' => $review];
     expect('legacy_settings_lease_changed', $migration->execute($migrationKey, 'finish', array_replace($finish, ['workerKey' => $firstWorker]))['error'],
