@@ -41,6 +41,8 @@
               <label><input name="jobs" type="checkbox" value="prices"> Preise</label>
               <label><input name="jobs" type="checkbox" value="referenceData"> Stammdaten</label>
             </div>
+            <label><input name="incrementalProducts" type="checkbox" aria-describedby="incremental-products-help"> Bei Produktläufen nur Änderungen übertragen</label>
+            <p id="incremental-products-help">Der erste Lauf und der nächste fällige Lauf nach 24 Stunden lesen den gesamten Katalog. Dazwischen werden neue und geänderte Varianten verarbeitet.</p>
             <label>Shopware-Währungs-ID für Preise aus Katalogfeldern<input name="priceCurrencyId" maxlength="32" pattern="[a-f0-9]{32}" spellcheck="false"></label>
             <label>Shopware-Währungs-ID für Einkaufspreise<input name="purchasePriceCurrencyId" maxlength="32" pattern="[a-f0-9]{32}" spellcheck="false"></label>
             <label>Shopware-Oberkategorie für Katalogkategorien<input name="shopwareCategoryRootId" maxlength="32" pattern="[a-f0-9]{32}" spellcheck="false" aria-describedby="category-root-help"><small id="category-root-help">Optional. Gib die ID einer vorhandenen Shopware-Kategorie ein und aktiviere Stammdaten. Der Connector legt darunter die benötigten Kategorien an. Manuelle Kategoriezuordnungen haben Vorrang.</small></label>

@@ -91,6 +91,21 @@ final class RunReport
         if ($job !== 'catalogue') {
             $report['job'] = $job;
         }
+        if (array_key_exists('catalogueSync', $input)) {
+            $sync = $input['catalogueSync'];
+            $installation = $sync['installationId'] ?? null;
+            $fingerprint = $sync['catalogueFingerprint'] ?? null;
+            $updatedSince = $sync['updatedSince'] ?? null;
+            if ($job !== 'catalogue' || isset($input['retryId']) || !is_array($sync)
+                || !is_string($installation) || preg_match('/\A[0-9a-f]{32}\z/', $installation) !== 1
+                || !is_string($fingerprint) || preg_match('/\A[0-9a-f]{64}\z/', $fingerprint) !== 1
+                || !array_key_exists('updatedSince', $sync)
+                || ($updatedSince !== null && (!is_int($updatedSince) || $updatedSince < 1 || $updatedSince >= $startedAt))) {
+                throw new InvalidArgumentException('run_catalogue_sync_invalid');
+            }
+            $report['catalogueSync'] = ['installationId' => $installation, 'catalogueFingerprint' => $fingerprint,
+                'updatedSince' => $updatedSince];
+        }
         if (array_key_exists('orderFailures', $input)) {
             if ($job !== 'orders') {
                 throw new InvalidArgumentException('run_order_failures_invalid');

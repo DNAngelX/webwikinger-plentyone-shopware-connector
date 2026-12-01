@@ -4,11 +4,13 @@
 
 namespace WebwikingerShopware\Catalogue;
 
+use Carbon\Carbon;
 use InvalidArgumentException;
 use Plenty\Modules\Catalog\Contracts\CatalogExportRepositoryContract;
 use Plenty\Modules\Catalog\Contracts\CatalogExportServiceContract;
 use Plenty\Modules\Catalog\Contracts\CatalogRepositoryContract;
 use Plenty\Modules\Catalog\Contracts\TemplateContainerContract;
+use Plenty\Modules\Catalog\Models\Catalog;
 use Plenty\Plugin\Http\Request;
 
 class CatalogueService
@@ -55,11 +57,13 @@ class CatalogueService
         ?string $sourceKey = null,
         ?int $pageNumber = null,
         bool $priceStock = false,
-        bool $imagesOnly = false
+        bool $imagesOnly = false,
+        ?string $catalogueFingerprint = null,
+        ?int $updatedSince = null
     ): array
     {
         $id = $configuration['catalogueId'];
-        [$rows, $nextPage] = $this->pageRows($id, $pageNumber);
+        [$rows, $nextPage] = $this->pageRows($id, $pageNumber, $catalogueFingerprint, $updatedSince);
         $selected = $this->priceFields($configuration, $priceStock);
         $taxes = array_column($configuration['mappings']['tax'], 'shopwareId', 'plentyId');
         $overrides = array_column($configuration['productOverrides'] ?? [], 'shopwareId', 'variationId');
@@ -123,6 +127,10 @@ class CatalogueService
         if ($pageNumber !== null) {
             $result['page'] = $pageNumber;
             $result['nextPage'] = $nextPage;
+        }
+        if ($catalogueFingerprint !== null) {
+            $result['catalogueFingerprint'] = $catalogueFingerprint;
+            $result['updatedSince'] = $updatedSince;
         }
 
         return $result;
@@ -294,12 +302,25 @@ class CatalogueService
             'referenceData' => $plan['entries']];
     }
 
-    private function pageRows(?string $catalogueId, ?int $pageNumber): array
+    public function fingerprint(?string $catalogueId): string
+    {
+        return $this->fingerprintFor($this->catalogue($catalogueId));
+    }
+
+    private function fingerprintFor(Catalog $catalogue): string
+    {
+        return hash('sha256', json_encode([
+            $catalogue->id, $catalogue->template, $catalogue->updatedAt,
+            $catalogue->data, $catalogue->settings,
+        ], JSON_THROW_ON_ERROR));
+    }
+
+    private function pageRows(?string $catalogueId, ?int $pageNumber, ?string $fingerprint, ?int $updatedSince): array
     {
         $rows = [];
         $position = 0;
         $nextPage = null;
-        foreach ($this->export($catalogueId, 25)->getResult() as $page) {
+        foreach ($this->export($catalogueId, 25, $fingerprint, $updatedSince)->getResult() as $page) {
             // The SDK iterator starts at the first page even when setPage() is supplied.
             ++$position;
             if ($pageNumber !== null && $position < $pageNumber) {
@@ -337,7 +358,7 @@ class CatalogueService
         return $references;
     }
 
-    private function export(?string $id, int $itemsPerPage): CatalogExportServiceContract
+    private function catalogue(?string $id): Catalog
     {
         if ($id === null) {
             throw new InvalidArgumentException('catalogue_required');
@@ -347,8 +368,20 @@ class CatalogueService
         if ($template->getType() !== ProductTemplate::TYPE || $template->getName() !== ProductTemplate::NAME) {
             throw new InvalidArgumentException('wrong_catalogue_template');
         }
-        $export = $this->exports->exportById($id);
+        return $catalogue;
+    }
+
+    private function export(?string $id, int $itemsPerPage, ?string $fingerprint = null, ?int $updatedSince = null): CatalogExportServiceContract
+    {
+        $catalogue = $this->catalogue($id);
+        if ($fingerprint !== null && $fingerprint !== $this->fingerprintFor($catalogue)) {
+            throw new InvalidArgumentException('catalogue_definition_changed');
+        }
+        $export = $this->exports->exportById($catalogue->id);
         $export->setItemsPerPage($itemsPerPage);
+        if ($updatedSince !== null) {
+            $export->setUpdatedSince(Carbon::createFromTimestamp($updatedSince, 'UTC'));
+        }
 
         return $export;
     }

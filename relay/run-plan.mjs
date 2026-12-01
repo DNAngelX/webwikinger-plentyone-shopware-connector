@@ -30,6 +30,9 @@ const retryId = retryOptions[0]?.slice(11);
 const variationOptions = options.filter(option => option.startsWith('--variations='));
 const variationIds = variationOptions[0]?.slice(13).split(',').map(Number) ?? [];
 const targeted = retryId !== undefined;
+const windowOptions = options.filter(option => option.startsWith('--catalogue-window='));
+const catalogueWindow = /^--catalogue-window=([a-f0-9]{64}):(0|[1-9][0-9]{0,11}):([a-f0-9]{32})$/.exec(windowOptions[0] ?? '');
+const windowStart = catalogueWindow ? Number(catalogueWindow[2]) || null : null;
 if (!revisionPattern.test(revision ?? '') || flags.size !== options.length
     || ((record || requireActive) && !apply)
     || (priceStock && images)
@@ -37,6 +40,8 @@ if (!revisionPattern.test(revision ?? '') || flags.size !== options.length
     || (deferCrossSelling && (!apply || !requireActive || page === null || !diagnosticRun || priceStock || imagesOnly))
     || diagnosticOptions.length > 1 || (diagnosticRun !== undefined && (!/^[a-f0-9]{32}$/.test(diagnosticRun) || !apply || record))
     || pages.length > 1 || (page !== null && (!/^[1-9][0-9]{0,4}$/.test(pages[0].slice(7)) || page > 10000))
+    || (windowOptions.length && (windowOptions.length !== 1 || !catalogueWindow || priceStock || images || targeted
+        || page === null || !apply || !requireActive || !diagnosticRun))
     || retryOptions.length > 1 || variationOptions.length > 1 || targeted !== (variationOptions.length === 1)
     || (targeted && (!revisionPattern.test(retryId) || !apply || !record || !requireActive || page !== null
         || flags.has('--images') || variationIds.length > 25
@@ -44,6 +49,7 @@ if (!revisionPattern.test(revision ?? '') || flags.size !== options.length
         || variationIds.some(id => !Number.isSafeInteger(id)) || new Set(variationIds).size !== variationIds.length))
     || options.some(option => !option.startsWith('--page=')
         && !option.startsWith('--diagnostic-run=')
+        && !option.startsWith('--catalogue-window=')
         && !option.startsWith('--retry-id=') && !option.startsWith('--variations=')
         && !['--apply', '--images', '--images-only', '--price-stock', '--record-run', '--require-active', '--defer-cross-selling'].includes(option))) {
     process.stderr.write('Usage: node relay/run-plan.mjs <draft-revision> [--apply [--record-run] [--require-active]] [--images | --images-only | --price-stock] [--page=N]\n');
@@ -73,6 +79,10 @@ async function plenty(base, token, path, body) {
         signal: AbortSignal.timeout(20000),
     });
     if (!r.ok) {
+        if (r.status === 422 && catalogueWindow && path.includes('/catalogue-preview?')) {
+            const result = await r.json().catch(() => null);
+            if (result?.error === 'catalogue_definition_changed') throw new Error(result.error);
+        }
         if (r.status === 409 && path.endsWith('/renew')) {
             const result = await r.json().catch(() => null);
             if (['retry_update_in_progress', 'retry_connection_changed', 'retry_lease_lost',
@@ -190,8 +200,16 @@ try {
     }
     if (targeted) query.set('variationIds', variationIds.join(','));
     if (page !== null) query.set('page', String(page));
+    if (catalogueWindow) {
+        query.set('catalogueFingerprint', catalogueWindow[1]);
+        if (windowStart !== null) query.set('updatedSince', String(windowStart));
+    }
     const previewPath = api + 'setup/drafts/' + revision + '/catalogue-preview?' + query;
     const expectedSources = [
+        ...(catalogueWindow ? [
+            ['catalogueFingerprint', catalogueWindow[1], 'catalogue_window_unavailable'],
+            ['updatedSince', windowStart, 'catalogue_window_unavailable'],
+        ] : []),
         ...(provisionReferences ? [['referenceDataSource', 'catalogue', 'catalogue_reference_source_unavailable']] : []),
         ...(exportVisibility ? [['productVisibilitySource', 'variationMarkets', 'product_visibility_source_unavailable']] : []),
         ...(!priceStock && !imagesOnly && exportCrossSelling ? [['exportCrossSelling', true, 'cross_selling_source_unavailable']] : []),
@@ -321,7 +339,7 @@ try {
         const shopwareClient = () => shopwarePromise ??= shopwareAccessToken(shopwareBase, process.env, connection)
             .then(async token => {
                 const shopware = new ShopwareAdmin(shopwareBase, token, connection);
-                await assertShopwareInstallation(shopware, connectionState?.targetIdentity);
+                await assertShopwareInstallation(shopware, catalogueWindow?.[3] ?? connectionState?.targetIdentity);
                 if (contextual) await shopware.verifyPriceContexts(priceContexts);
                 if (advanced) await shopware.verifyAdvancedPriceTargets(advancedPrices);
                 if (purchasePrices && (await shopware.missingReferences('currency', [purchaseCurrency])).length) {

@@ -1607,6 +1607,31 @@
         }
       }
     },
+    "/setup/drafts/{revision}/catalogue-checkpoint": {
+      "get": {
+        "operationId": "getCatalogueCheckpoint",
+        "summary": "Get the next product export window for one draft and Shopware installation",
+        "parameters": [
+          {"name": "revision", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"}},
+          {"name": "installationId", "in": "query", "required": true, "schema": {"type": "string", "pattern": "^[a-f0-9]{32}$"}}
+        ],
+        "responses": {
+          "200": {"description": "Use a full export when updatedSince is null. Timestamps are Unix seconds.", "content": {
+            "application/json": {"schema": {"type": "object", "properties": {
+              "catalogueFingerprint": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+              "startedAt": {"type": "integer", "minimum": 1},
+              "lastFullStartedAt": {"type": ["integer", "null"], "minimum": 1},
+              "lastSuccessfulStartedAt": {"type": ["integer", "null"], "minimum": 1},
+              "updatedSince": {"type": ["integer", "null"], "minimum": 1}
+            }, "required": ["catalogueFingerprint", "startedAt", "lastFullStartedAt", "lastSuccessfulStartedAt", "updatedSince"]}}
+          }},
+          "403": {"description": "Backend administrator required"},
+          "404": {"description": "Setup draft not found"},
+          "422": {"description": "Invalid installation identifier, catalogue, or disabled incremental product job"},
+          "502": {"description": "Catalogue definition or run history was unavailable"}
+        }
+      }
+    },
     "/setup/drafts/{revision}/catalogue-preview": {
       "get": {
         "operationId": "previewCatalogue",
@@ -1647,6 +1672,18 @@
             "in": "query",
             "schema": { "type": "string", "pattern": "^[1-9][0-9]*(,[1-9][0-9]*){0,24}$" },
             "description": "Select up to 25 variation IDs from the current catalogue. Cannot be combined with page."
+          },
+          {
+            "name": "catalogueFingerprint",
+            "in": "query",
+            "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+            "description": "Pin the catalogue definition returned by catalogue-checkpoint. Requires a page and an enabled incremental product job."
+          },
+          {
+            "name": "updatedSince",
+            "in": "query",
+            "schema": {"type": "integer", "minimum": 1},
+            "description": "Apply the native lower bound in Unix seconds. Requires catalogueFingerprint and a catalogue page."
           }
         ],
         "responses": {
@@ -1668,6 +1705,8 @@
                     },
                     "page": { "type": "integer", "minimum": 1 },
                     "nextPage": { "type": ["integer", "null"], "minimum": 1 },
+                    "catalogueFingerprint": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+                    "updatedSince": {"type": ["integer", "null"], "minimum": 1},
                     "targeted": { "type": "array", "items": { "type": "integer", "minimum": 1 } },
                     "priceSource": { "const": "contextual", "description": "PlentyONE resolved base and list prices using the configured contexts." },
                     "advancedPriceSource": { "const": "salesPriceIds", "description": "PlentyONE planned rule prices from explicit sale-price IDs for this job." },
@@ -2139,6 +2178,16 @@
           "startedAt": { "type": "integer", "minimum": 1, "description": "Unix timestamp in seconds" },
           "finishedAt": { "type": "integer", "minimum": 1, "description": "Unix timestamp in seconds" },
           "interruption": { "type": ["string", "null"], "pattern": "^[a-zA-Z0-9_:.]{1,140}$" },
+          "catalogueSync": {
+            "type": "object",
+            "description": "Export window for a complete catalogue job. A successful report advances the checkpoint.",
+            "properties": {
+              "catalogueFingerprint": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+              "installationId": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+              "updatedSince": {"type": ["integer", "null"], "minimum": 1}
+            },
+            "required": ["catalogueFingerprint", "installationId", "updatedSince"]
+          },
           "orderFailures": {
             "description": "First blocked orders in an order run, without customer data. Compare with counts.failed for the total.",
             "type": "array",
@@ -2387,6 +2436,7 @@
           "exportProductVisibility": {"type": "boolean", "default": false, "description": "Maintain Shopware product visibility according to PlentyONE variation markets and configured channel assignments."},
           "exportCategoryImages": {"type": "boolean", "default": false, "description": "Sync the primary category image in reference-data jobs. Requires a Shopware category root. Manual images are preserved."},
           "exportCategoryOrder": {"type": "boolean", "default": false, "description": "Sort managed sibling categories after a complete reference-data run. Requires a Shopware category root."},
+          "incrementalProducts": {"type": "boolean", "default": false, "description": "Use the native update timestamp on scheduled product-only runs after a complete export. Requires the Shopware companion and the products job."},
           "exportShipments": {"type": "boolean", "default": false, "description": "Transfer verified PlentyONE shipment information in order runs."},
           "orderStatusExports": {
             "type": "object", "description": "PlentyONE status IDs that enable each order or delivery status export action.",

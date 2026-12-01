@@ -17,12 +17,13 @@ import { applyCrossSelling, catalogueOwnershipScope } from './cross-selling.mjs'
 const keyPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
 const revisionPattern = /^[0-9a-f]{64}$/;
 const [action, ...extra] = process.argv.slice(2);
+const full = extra.includes('--full');
 const priceStock = extra.length === 1 && extra[0] === '--price-stock';
 const imagesOnly = extra.length === 1 && extra[0] === '--images-only';
-const productsOnly = extra.length === 1 && extra[0] === '--products-only';
+const productsOnly = extra.includes('--products-only') && extra.length === (full ? 2 : 1);
 const job = priceStock ? 'price-stock' : imagesOnly ? 'images' : null;
 if (action !== '--apply' || (extra.length > 0 && !job && !productsOnly)) {
-    process.stderr.write('Usage: node relay/run-released.mjs --apply [--products-only | --price-stock | --images-only]\n');
+    process.stderr.write('Usage: node relay/run-released.mjs --apply [--products-only [--full] | --price-stock | --images-only]\n');
     process.exit(2);
 }
 
@@ -34,12 +35,15 @@ function safeError(error) {
         ? error.message : 'released_run_failed';
 }
 
-function runPage(revision, page, withImages, token, runKey, crossSelling) {
+function runPage(revision, page, withImages, token, runKey, crossSelling, catalogueSync) {
     const args = [runner, revision, '--apply', '--require-active', '--page=' + page, '--diagnostic-run=' + runKey];
     if (priceStock) args.push('--price-stock');
     else if (imagesOnly) args.push('--images-only');
     else if (withImages) args.push('--images');
     if (crossSelling) args.push('--defer-cross-selling');
+    if (catalogueSync) args.push('--catalogue-window=' + [
+        catalogueSync.catalogueFingerprint, catalogueSync.updatedSince ?? 0, catalogueSync.installationId,
+    ].join(':'));
     return new Promise((resolve, reject) => {
         const env = { ...process.env, PLENTY_CONNECTOR_TOKEN: token };
         delete env.PLENTY_CONNECTOR_PASSWORD;
@@ -66,13 +70,31 @@ function runPage(revision, page, withImages, token, runKey, crossSelling) {
     });
 }
 
-async function finishCrossSelling(path, draft, state, origin, request, runKey, counts) {
-    const config = draft.configuration;
+function shopwareTarget(config) {
     const options = { allowPrivateHttp: config.transport === 'lanRelay' };
     const target = shopwareOrigin(process.env.SHOPWARE_CONNECTOR_URL, options);
     if (!(options.allowPrivateHttp && config.shopwareUrl === null) && config.shopwareUrl !== target) {
         throw new Error('unexpected_shopware_target');
     }
+    return { target, options };
+}
+
+async function catalogueCheckpoint(draft, state, request) {
+    const { target, options } = shopwareTarget(draft.configuration);
+    const token = await shopwareAccessToken(target, process.env, options);
+    const installationId = await new ShopwareAdmin(target, token, options).installationId();
+    if (state.targetIdentity && state.targetIdentity !== installationId) throw new Error('shopware_installation_mismatch');
+    const checkpoint = await request('setup/drafts/' + draft.revision + '/catalogue-checkpoint?installationId=' + installationId);
+    const { catalogueFingerprint, updatedSince, startedAt } = checkpoint;
+    if (!revisionPattern.test(catalogueFingerprint ?? '') || !Number.isSafeInteger(startedAt) || startedAt < 1
+        || (updatedSince !== null && (!Number.isSafeInteger(updatedSince) || updatedSince < 1 || updatedSince >= startedAt))) {
+        throw new Error('invalid_catalogue_checkpoint');
+    }
+    return { startedAt, catalogueSync: { catalogueFingerprint, installationId, updatedSince: full ? null : updatedSince } };
+}
+
+async function finishCrossSelling(path, draft, state, origin, request, runKey, counts, catalogueSync) {
+    const { target, options } = shopwareTarget(draft.configuration);
     const prefix = 'connections/' + encodeURIComponent(connectionKey) + '/state';
     const scheduledGuard = automationGuard(request, '', connectionKey, draft.revision, 'catalogue');
     const beforeWrite = async () => {
@@ -85,7 +107,7 @@ async function finishCrossSelling(path, draft, state, origin, request, runKey, c
     let shopwarePromise;
     const shopware = () => shopwarePromise ??= shopwareAccessToken(target, process.env, options).then(async token => {
         const client = new ShopwareAdmin(target, token, options);
-        await assertShopwareInstallation(client, state.targetIdentity);
+        await assertShopwareInstallation(client, catalogueSync?.installationId ?? state.targetIdentity);
         return client;
     });
     const scope = catalogueOwnershipScope(origin, connectionKey);
@@ -143,7 +165,7 @@ try {
             throw new Error('released_job_disabled');
         }
 
-        const startedAt = Math.floor(Date.now() / 1000);
+        let startedAt = Math.floor(Date.now() / 1000);
         const runKey = randomUUID().replaceAll('-', '');
         const seen = new Set();
         const counts = { scanned: 0, valid: 0, skipped: 0, confirmed: 0, failed: 0, imagesWaiting: 0, imagesConfirmed: 0, imagesFailed: 0 };
@@ -151,18 +173,22 @@ try {
         let page = 1;
         let pages = 0;
         let interruption = null;
+        let catalogueSync;
         const crossSelling = !job && draft.configuration.exportCrossSelling === true;
         let spool;
         let spoolPath;
         let spoolFile;
         try {
+            if (productsOnly && draft.configuration.incrementalProducts === true) {
+                ({ startedAt, catalogueSync } = await catalogueCheckpoint(draft, state, request));
+            }
             if (crossSelling) {
                 spool = await mkdtemp(join(tmpdir(), 'webwikinger-cross-selling-'));
                 spoolPath = join(spool, 'plans.ndjson');
                 spoolFile = await open(spoolPath, 'w', 0o600);
             }
             while (page !== null) {
-                const batch = await runPage(revision, page, !productsOnly && jobs.images === true, token, runKey, crossSelling);
+                const batch = await runPage(revision, page, !productsOnly && jobs.images === true, token, runKey, crossSelling, catalogueSync);
                 if (batch.scanned > 0 && seen.has(batch.pageFingerprint)) throw new Error('catalogue_page_repeated');
                 seen.add(batch.pageFingerprint);
                 if (batch.scanned > 0) pages++;
@@ -185,7 +211,7 @@ try {
             if (spoolFile) {
                 await spoolFile.close();
                 spoolFile = null;
-                await finishCrossSelling(spoolPath, draft, state, origin, request, runKey, counts);
+                await finishCrossSelling(spoolPath, draft, state, origin, request, runKey, counts, catalogueSync);
             }
         } catch (error) {
             interruption = safeError(error);
@@ -198,12 +224,16 @@ try {
             }
         }
 
-        const report = { runKey, startedAt, finishedAt: Math.floor(Date.now() / 1000), counts, interruption,
-            ...(job ? { job } : {}), ...(process.env.PLENTY_AUTOMATION_ID ? { automationId: process.env.PLENTY_AUTOMATION_ID } : {}) };
+        const report = { runKey, startedAt, finishedAt: Math.max(startedAt, Math.floor(Date.now() / 1000)), counts, interruption,
+            ...(job ? { job } : {}), ...(catalogueSync ? { catalogueSync } : {}),
+            ...(process.env.PLENTY_AUTOMATION_ID ? { automationId: process.env.PLENTY_AUTOMATION_ID } : {}) };
         let stored;
         try {
             stored = await request(draftPath + '/runs', report);
-            if (job && stored.job !== job) throw new Error('invalid_run_report');
+            if ((job && stored.job !== job) || (catalogueSync && Object.entries(catalogueSync)
+                .some(([field, value]) => stored.catalogueSync?.[field] !== value))) {
+                throw new Error('invalid_run_report');
+            }
         } catch (error) {
             console.log(JSON.stringify({ connectionKey, revision, pages, ...report, reporting: safeError(error) }));
             throw error;

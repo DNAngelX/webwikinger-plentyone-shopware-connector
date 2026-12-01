@@ -405,6 +405,12 @@ same($run['runKey'], RunReport::normalize($run)['runKey'], 'The external run key
 $complete = $run;
 $complete['counts']['scanned'] = 1;
 same('completed', RunReport::normalize($complete)['status'], 'All products and images confirmed');
+$window = ['installationId' => str_repeat('a', 32), 'catalogueFingerprint' => str_repeat('b', 64), 'updatedSince' => 80];
+same($window, RunReport::normalize($complete + ['catalogueSync' => $window])['catalogueSync'], 'Keep the product export window on a run');
+rejected(fn () => RunReport::normalize($complete + ['catalogueSync' => array_replace($window, ['updatedSince' => 100])]),
+    'run_catalogue_sync_invalid');
+rejected(fn () => RunReport::normalize($complete + ['catalogueSync' => $window, 'retryId' => str_repeat('a', 64)]),
+    'run_catalogue_sync_invalid');
 $imagesRun = $complete + ['job' => 'images'];
 $imagesRun['counts']['imagesDetached'] = 1;
 same('images', RunReport::normalize($imagesRun)['job'], 'Distinguish a stand-alone image run from the catalogue');

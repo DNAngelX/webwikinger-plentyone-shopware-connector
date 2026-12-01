@@ -36,6 +36,7 @@ and verifies the deployed manifest version after the build.
 | `GET /setup/drafts` | Paginated draft list, optionally filtered by connection key |
 | `GET /setup/drafts/{revision}` | Retrieve the full configuration for one revision |
 | `GET /setup/drafts/{revision}/catalogue-preview` | Check the first 25 products of the linked catalogue |
+| `GET /setup/drafts/{revision}/catalogue-checkpoint` | Read the next full or incremental product export window |
 | `POST /setup/drafts/{revision}/runs` | Store an immutable report for a relay run |
 | `GET /connections/{connectionKey}/runs` | Paginated history of finished runs |
 | `GET /connections/{connectionKey}/runs/{runId}` | Read a specific run with its confirmed counts |
@@ -72,8 +73,7 @@ Example setup request body:
 Connection drafts contain no credentials. Direct transport uses HTTPS. A
 LAN relay runs in the shop network and can keep the target address locally.
 The relays can be invoked externally on a schedule. Native PlentyONE cron
-execution, continuous incremental export and complete legacy migration are
-still under development.
+execution and complete legacy migration are still under development.
 
 The setup UI lets you edit sales-channel assignments and reference mappings
 including manufacturers, delivery times, units, categories, property selections
@@ -629,6 +629,24 @@ interval. The PlentyONE account needs the backend plugin set that contains
 the connector. Give the scheduler a current `PLENTY_CONNECTOR_TOKEN` or
 set `PLENTY_CONNECTOR_USERNAME` and `PLENTY_CONNECTOR_PASSWORD` through its
 secret configuration so each invocation can obtain a fresh session.
+
+### Export new and changed products
+
+Enable `incrementalProducts` on a draft with the Products job and release it.
+The scheduled Products job and `node relay/run-released.mjs --apply --products-only`
+both use the native PlentyONE catalogue update filter. The first run reads the
+full catalogue. Later runs use the start of the last successful run with a
+two-minute overlap. The connector keeps this checkpoint in PlentyONE by
+connection revision, catalogue definition and Shopware installation. Partial,
+failed and interrupted runs leave the checkpoint at its previous position.
+The schedule runs a full catalogue export again after 24 hours, so changes
+that did not update a variation's timestamp can still be picked up. A change to
+the released configuration, the catalogue definition or the Shopware installation
+starts a new full export. Use `--products-only --full` to run a full export
+immediately. A separate Images or Prices and Stock job keeps its own scope.
+The option requires the Shopware companion and is off on existing drafts.
+The run history, REST route and `catalogue_checkpoint` MCP tool expose the
+chosen export window.
 
 ### Refresh prices and stock independently
 

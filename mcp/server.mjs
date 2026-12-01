@@ -72,6 +72,7 @@ const configuration = z.strictObject({
         listPriceId: z.number().int().min(1).max(2147483647).nullable().optional(),
     })).max(100).optional(),
     exportCrossSelling: z.boolean().optional(),
+    incrementalProducts: z.boolean().optional(),
     exportProductVisibility: z.boolean().optional(),
     exportCategoryImages: z.boolean().optional(),
     exportCategoryOrder: z.boolean().optional(),
@@ -184,15 +185,24 @@ server.registerTool("catalogue_reference_data_preview", {
 
 server.registerTool("catalogue_preview", {
     description: "Check the first 25 records or a specific native catalogue page referenced by a setup draft.",
-    inputSchema: { revision: z.string().regex(/^[a-f0-9]{64}$/), page: z.number().int().min(1).max(10000).optional(),
-        job: z.enum(['catalogue', 'price-stock', 'images']).optional() },
+    inputSchema: { revision: issueId, page: z.number().int().min(1).max(10000).optional(),
+        job: z.enum(['catalogue', 'price-stock', 'images']).optional(),
+        catalogueFingerprint: issueId.optional(), updatedSince: z.number().int().positive().optional() },
     annotations: { readOnlyHint: true },
-}, ({ revision, page, job }) => {
+}, ({ revision, page, job, catalogueFingerprint, updatedSince }) => {
     const query = new URLSearchParams();
     if (page) query.set('page', String(page));
     if (job) query.set('job', job);
+    if (catalogueFingerprint) query.set('catalogueFingerprint', catalogueFingerprint);
+    if (updatedSince) query.set('updatedSince', String(updatedSince));
     return call("setup/drafts/" + revision + "/catalogue-preview" + (query.size ? '?' + query : ''));
 });
+
+server.registerTool("catalogue_checkpoint", {
+    description: "Read the last successful product export and the next export window for one Shopware installation.",
+    inputSchema: { revision: issueId, installationId: shopwareId },
+    annotations: { readOnlyHint: true },
+}, ({ revision, installationId }) => call("setup/drafts/" + revision + "/catalogue-checkpoint?installationId=" + installationId));
 
 server.registerTool("catalogue_list_issues", {
     description: "List stored catalogue, product and image issues for one connection. Dates are Unix seconds.",

@@ -41,6 +41,9 @@ namespace Plenty\Modules\Plugin\DataBase\Contracts {
     class Query
     {
         private array $filters = [];
+        private array $sort = [];
+        private ?int $pageSize = null;
+        private int $offset = 0;
 
         public function __construct(private DataBase $database, private string $class)
         {
@@ -55,15 +58,47 @@ namespace Plenty\Modules\Plugin\DataBase\Contracts {
 
         public function get(): array
         {
-            return array_values(array_filter($this->database->rows($this->class), function (Model $row): bool {
+            $rows = array_values(array_filter($this->database->rows($this->class), function (Model $row): bool {
                 foreach ($this->filters as $field => [$operator, $value]) {
-                    if ($operator === '=' ? $row->{$field} !== $value : $row->{$field} <= $value) {
+                    $matches = match ($operator) {
+                        '=' => $row->{$field} === $value,
+                        '>=' => $row->{$field} >= $value,
+                        '>' => $row->{$field} > $value,
+                    };
+                    if (!$matches) {
                         return false;
                     }
                 }
 
                 return true;
             }));
+            usort($rows, function (Model $left, Model $right): int {
+                foreach ($this->sort as $field => $direction) {
+                    $order = $left->{$field} <=> $right->{$field};
+                    if ($order !== 0) {
+                        return $direction === 'desc' ? -$order : $order;
+                    }
+                }
+
+                return 0;
+            });
+
+            return array_slice($rows, $this->offset, $this->pageSize);
+        }
+
+        public function orderBy(string $field, string $direction): self
+        {
+            $this->sort[$field] = $direction;
+
+            return $this;
+        }
+
+        public function forPage(int $page, int $pageSize): self
+        {
+            $this->offset = ($page - 1) * $pageSize;
+            $this->pageSize = $pageSize;
+
+            return $this;
         }
 
         public function limit(int $limit): self
@@ -155,6 +190,7 @@ namespace {
     use WebwikingerShopware\Setup\DraftRepository;
     use WebwikingerShopware\Jobs\ShipmentOrder;
     use WebwikingerShopware\Jobs\LegacyOrderRepository;
+    use WebwikingerShopware\Jobs\RunRepository;
     use WebwikingerShopware\Models\LegacyOrderReference;
 
     require __DIR__ . '/../src/Models/ConnectionState.php';
@@ -162,6 +198,7 @@ namespace {
     require __DIR__ . '/../src/Models/LegacyOrderReference.php';
     require __DIR__ . '/../src/Jobs/ShipmentOrder.php';
     require __DIR__ . '/../src/Jobs/LegacyOrderRepository.php';
+    require __DIR__ . '/../src/Jobs/RunRepository.php';
     require __DIR__ . '/../src/Models/SetupDraft.php';
     require __DIR__ . '/../src/Models/SyncRun.php';
     require __DIR__ . '/../src/Models/AutomationState.php';
@@ -277,5 +314,35 @@ namespace {
     expect('draft_only', $draftOnlyRestored['status'], 'Restoring a draft-only scope does not release it');
     expect('active', $repo->change('other-connection', 'active', $other, $draftOnlyRestored['stateVersion'])['status'],
         'The first release remains available after restoring a draft-only scope');
+    $runs = new RunRepository($database, $lifecycle);
+    $installation = str_repeat('a', 32);
+    $fingerprint = str_repeat('b', 64);
+    $full = ['installationId' => $installation, 'catalogueFingerprint' => $fingerprint, 'updatedSince' => null];
+    $record = static function (SetupDraft $revision, int $started, int $finished, string $status, array $window) use ($runs): void {
+        $runs->save($revision, ['startedAt' => $started, 'finishedAt' => $finished, 'status' => $status, 'catalogueSync' => $window]);
+    };
+    $clock = 200000;
+    expect(null, $runs->catalogueCheckpoint($other, $installation, $fingerprint, $clock)['updatedSince'],
+        'The first product export has no lower bound');
+    $record($other, $clock - 7200, $clock - 7100, 'completed', $full);
+    $delta = array_replace($full, ['updatedSince' => $clock - 7320]);
+    $record($other, $clock - 680, $clock - 670, 'no_work', $delta);
+    $record($other, $clock - 900, $clock - 400, 'completed', $delta);
+    foreach (['failed', 'partial', 'interrupted'] as $index => $status) {
+        $record($other, $clock - 300 + $index, $clock - 290 + $index, $status, $delta);
+    }
+    $alternate = clone $other;
+    $alternate->revision = str_repeat('c', 64);
+    $record($alternate, $clock - 60, $clock - 48, 'completed', $full);
+    $record($other, $clock - 60, $clock - 48, 'completed', array_replace($full, ['installationId' => str_repeat('d', 32)]));
+    for ($index = 1; $index <= 25; ++$index) {
+        $record($other, $clock - $index, $clock, 'completed', array_replace($full, ['catalogueFingerprint' => str_repeat('e', 64)]));
+    }
+    $checkpoint = $runs->catalogueCheckpoint($other, $installation, $fingerprint, $clock);
+    expect($clock - 7200, $checkpoint['lastFullStartedAt'], 'The checkpoint uses the full export of the same revision, catalogue and shop');
+    expect($clock - 680, $checkpoint['lastSuccessfulStartedAt'], 'An empty successful run advances the checkpoint by start time');
+    expect($clock - 800, $checkpoint['updatedSince'], 'A two-minute overlap includes changes made while the export was starting');
+    expect(null, $runs->catalogueCheckpoint($other, $installation, $fingerprint, $clock + 86400 - 7200)['updatedSince'],
+        'An expired full export requires a new baseline even after a recent incremental run');
     echo "Connection cleanup preview, isolation and recovery passed.\n";
 }

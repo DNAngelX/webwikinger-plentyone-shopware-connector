@@ -205,9 +205,18 @@ class SetupController extends Controller
         if ($page === false || ($page !== null && ($page < 1 || $page > 10000))) {
             return $response->json(['error' => 'invalid_catalogue_page'], 422);
         }
+        $fingerprint = $request->get('catalogueFingerprint');
+        $since = $request->get('updatedSince');
+        $updatedSince = $since === null ? null : filter_var($since, FILTER_VALIDATE_INT);
         $sourceKey = $application->getPlentyId() . ':' . $draft->connectionKey;
         try {
             $variationList = $request->get('variationIds');
+            if (($fingerprint !== null || $since !== null) && ($job !== 'catalogue' || $page === null || $variationList !== null
+                || !($draft->configuration['incrementalProducts'] ?? false)
+                || !is_string($fingerprint) || preg_match('/\A[0-9a-f]{64}\z/', $fingerprint) !== 1
+                || ($since !== null && ($updatedSince === false || $updatedSince < 1 || $updatedSince > time())))) {
+                throw new InvalidArgumentException('catalogue_window_invalid');
+            }
             if ($variationList !== null) {
                 if (!is_string($variationList) || $page !== null) {
                     throw new InvalidArgumentException('retry_variations_invalid');
@@ -218,11 +227,35 @@ class SetupController extends Controller
             }
 
             return $response->json($catalogues->preview($request, $draft->configuration, $currencyId, $sourceKey, $page,
-                $job === 'price-stock', $job === 'images'));
+                $job === 'price-stock', $job === 'images', $fingerprint, $updatedSince));
         } catch (InvalidArgumentException $exception) {
             return $response->json(['error' => $exception->getMessage()], 422);
         } catch (Throwable $exception) {
             return $response->json(['error' => 'catalogue_preview_failed'], 502);
+        }
+    }
+
+    public function catalogueCheckpoint(string $revision, Request $request, Response $response, CatalogueService $catalogues, RunRepository $runs)
+    {
+        if (!$this->administrator->allows($request)) {
+            return $this->forbidden($response);
+        }
+        $draft = $this->drafts->get($revision);
+        if ($draft === null) {
+            return $response->json(['error' => 'draft_not_found'], 404);
+        }
+        $installation = $request->get('installationId');
+        if (!($draft->configuration['incrementalProducts'] ?? false) || !($draft->configuration['jobs']['products'] ?? false)
+            || !is_string($installation) || preg_match('/\A[0-9a-f]{32}\z/', $installation) !== 1) {
+            return $response->json(['error' => 'catalogue_checkpoint_invalid'], 422);
+        }
+        try {
+            return $response->json($runs->catalogueCheckpoint($draft, $installation,
+                $catalogues->fingerprint($draft->configuration['catalogueId']), time()));
+        } catch (InvalidArgumentException $exception) {
+            return $response->json(['error' => $exception->getMessage()], 422);
+        } catch (Throwable $exception) {
+            return $response->json(['error' => 'catalogue_checkpoint_unavailable'], 502);
         }
     }
 
@@ -261,6 +294,10 @@ class SetupController extends Controller
         }
         try {
             $report = RunReport::normalize($this->jsonBody($request));
+            if (isset($report['catalogueSync']) && (!($draft->configuration['incrementalProducts'] ?? false)
+                || !($draft->configuration['jobs']['products'] ?? false) || $report['startedAt'] > time())) {
+                throw new InvalidArgumentException('run_catalogue_sync_invalid');
+            }
         } catch (InvalidArgumentException $exception) {
             return $response->json(['error' => $exception->getMessage()], 422);
         }

@@ -66,6 +66,7 @@ const connectionPause = document.getElementById('connection-pause');
 const warningLabels = {
     catalogue_required: 'Für den Produktjob fehlt ein Katalog.',
     product_visibility_job_required: 'Aktiviere für die Sichtbarkeit den Job Produkte.',
+    incremental_product_job_required: 'Aktiviere den Job Produkte, um Änderungen automatisch abzugleichen.',
     channel_assignment_required: 'Es fehlt eine Zuordnung von Verkaufskanal und Herkunft.',
     media_folder_mapping_required: 'Für den Bilderjob fehlt die Zuordnung eines Medienordners.',
     order_import_settings_required: 'Für den Bestellimport fehlen Standort, Lager, Startstatus oder Systemwährung.',
@@ -820,6 +821,7 @@ function configuration() {
         ...(fields.has('exportProductVisibility') ? { exportProductVisibility: true } : {}),
         ...(fields.has('exportCategoryImages') ? { exportCategoryImages: true } : {}),
         ...(fields.has('exportCategoryOrder') ? { exportCategoryOrder: true } : {}),
+        ...(fields.has('incrementalProducts') ? { incrementalProducts: true } : {}),
         ...(fields.has('exportShipments') ? { exportShipments: true } : {}),
         ...(Object.keys(orderStatusExports).length ? { orderStatusExports } : {}),
         ...(orderDocumentExports.length ? { orderDocumentExports } : {}),
@@ -964,6 +966,7 @@ async function openDraft(revision) {
         form.elements.namedItem('exportProductVisibility').checked = config.exportProductVisibility === true;
         form.elements.namedItem('exportCategoryImages').checked = config.exportCategoryImages === true;
         form.elements.namedItem('exportCategoryOrder').checked = config.exportCategoryOrder === true;
+        form.elements.namedItem('incrementalProducts').checked = config.incrementalProducts === true;
         form.elements.namedItem('exportShipments').checked = config.exportShipments === true;
         for (const input of form.querySelectorAll('input[name^=orderStatus_]')) {
             input.value = config.orderStatusExports?.[input.name.slice('orderStatus_'.length)] ?? '';
@@ -1170,7 +1173,9 @@ async function loadRunHistory(runId = null) {
         for (const entry of report.entries) {
             const row = runsRows.insertRow();
             row.insertCell().textContent = runDate.format(entry.startedAt * 1000);
-            row.insertCell().textContent = automationJobLabels[entry.job ?? 'catalogue'] ?? 'Katalog';
+            const label = automationJobLabels[entry.job ?? 'catalogue'] ?? 'Katalog';
+            row.insertCell().textContent = entry.catalogueSync ? label + (entry.catalogueSync.updatedSince === null
+                ? ' · Vollabgleich' : ' · Änderungen seit ' + runDate.format(entry.catalogueSync.updatedSince * 1000)) : label;
             const outcome = row.insertCell();
             outcome.textContent = runLabels[entry.status] ?? 'Unbekannt';
             if (entry.orderFailures?.length) {

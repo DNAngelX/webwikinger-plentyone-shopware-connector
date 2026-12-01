@@ -18,7 +18,7 @@ final class SetupConfiguration
         $allowed = ['connectionKey', 'label', 'shopwareUrl', 'transport', 'plentyClientId', 'catalogueId',
             'channelAssignments', 'mappings', 'jobs', 'productOverrides', 'orderImport', 'orderStatusExports', 'orderDocumentExports', 'priceCurrencyId',
             'dynamicProperties', 'exportCrossSelling', 'exportProductVisibility', 'exportCategoryImages', 'exportCategoryOrder', 'exportShipments', 'priceContexts', 'advancedPrices',
-            'purchasePriceCurrencyId', 'shopwareCategoryRootId', 'shopwareCategoryCmsPageId', 'variantAttributeGroups'];
+            'purchasePriceCurrencyId', 'shopwareCategoryRootId', 'shopwareCategoryCmsPageId', 'variantAttributeGroups', 'incrementalProducts'];
         self::assertKeys($input, $allowed);
         $transport = $input['transport'] ?? 'direct';
         if (!in_array($transport, ['direct', 'lanRelay'], true)) {
@@ -48,7 +48,8 @@ final class SetupConfiguration
         if ($attributeGroups !== []) {
             $configuration['variantAttributeGroups'] = $attributeGroups;
         }
-        foreach (['exportCrossSelling', 'exportProductVisibility', 'exportCategoryImages', 'exportCategoryOrder', 'exportShipments'] as $field) {
+        foreach (['exportCrossSelling', 'exportProductVisibility', 'exportCategoryImages', 'exportCategoryOrder', 'exportShipments',
+            'incrementalProducts'] as $field) {
             $enabled = array_key_exists($field, $input) ? $input[$field] : false;
             if (!is_bool($enabled)) {
                 throw new InvalidArgumentException($field);
@@ -117,6 +118,9 @@ final class SetupConfiguration
         }
         if (($configuration['exportProductVisibility'] ?? false) && !$configuration['jobs']['products']) {
             $warnings[] = 'product_visibility_job_required';
+        }
+        if (($configuration['incrementalProducts'] ?? false) && !$configuration['jobs']['products']) {
+            $warnings[] = 'incremental_product_job_required';
         }
         if (($configuration['exportCategoryImages'] ?? false)
             && (!$configuration['jobs']['referenceData'] || !isset($configuration['shopwareCategoryRootId']))) {

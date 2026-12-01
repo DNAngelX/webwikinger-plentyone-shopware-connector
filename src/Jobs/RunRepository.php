@@ -12,6 +12,9 @@ use WebwikingerShopware\Setup\ConnectionLifecycle;
 
 class RunRepository
 {
+    private const PRODUCT_FULL_INTERVAL = 86400;
+    private const PRODUCT_OVERLAP = 120;
+
     private DataBase $database;
     private ConnectionLifecycle $lifecycle;
 
@@ -75,6 +78,48 @@ class RunRepository
             ->where('runId', '=', $runId)->get()[0] ?? null;
 
         return $run instanceof SyncRun ? $this->entry($run) : null;
+    }
+
+    public function catalogueCheckpoint(SetupDraft $draft, string $installation, string $fingerprint, int $now): array
+    {
+        $lastFull = null;
+        $lastSuccessful = null;
+        $cutoff = $now - self::PRODUCT_FULL_INTERVAL;
+        for ($page = 1; $page <= 20; ++$page) {
+            $runs = $this->database->query(SyncRun::class)->where('connectionKey', '=', $draft->connectionKey)
+                ->where('revision', '=', $draft->revision)->where('finishedAt', '>=', $cutoff)
+                ->orderBy('finishedAt', 'desc')->orderBy('runId', 'asc')->forPage($page, 25)->get();
+            foreach ($runs as $run) {
+                if (!$run instanceof SyncRun) {
+                    continue;
+                }
+                $report = $run->report;
+                $sync = $report['catalogueSync'] ?? [];
+                $started = $report['startedAt'];
+                if ($started <= $cutoff || $started > $now
+                    || !in_array($report['status'], ['completed', 'no_work'], true)
+                    || ($sync['installationId'] ?? null) !== $installation
+                    || ($sync['catalogueFingerprint'] ?? null) !== $fingerprint) {
+                    continue;
+                }
+                $lastSuccessful = max($lastSuccessful ?? 0, $started);
+                if ($sync['updatedSince'] === null) {
+                    $lastFull = max($lastFull ?? 0, $started);
+                }
+            }
+            $oldest = end($runs);
+            if (count($runs) < 25 || ($lastFull !== null && $oldest instanceof SyncRun && $oldest->finishedAt <= $lastFull)) {
+                break;
+            }
+        }
+
+        return [
+            'catalogueFingerprint' => $fingerprint,
+            'startedAt' => $now,
+            'lastFullStartedAt' => $lastFull,
+            'lastSuccessfulStartedAt' => $lastSuccessful,
+            'updatedSince' => $lastFull === null ? null : max(1, $lastSuccessful - self::PRODUCT_OVERLAP),
+        ];
     }
 
     private function entry(SyncRun $run): array
