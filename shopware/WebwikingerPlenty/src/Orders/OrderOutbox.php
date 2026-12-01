@@ -7,6 +7,7 @@ namespace Webwikinger\Plenty\Orders;
 
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Exception\TableNotFoundException;
 use Doctrine\DBAL\ParameterType;
 use Shopware\Core\Checkout\Order\Aggregate\OrderTransaction\OrderTransactionStates;
 use Shopware\Core\Checkout\Order\Aggregate\OrderTransactionCapture\OrderTransactionCaptureStates;
@@ -61,6 +62,7 @@ final class OrderOutbox
              INNER JOIN state_machine_state AS state ON state.id = payment.state_id
              LEFT JOIN webwikinger_plenty_order_payment_receipt AS receipt ON receipt.transaction_id = payment.id
              WHERE queued.sales_channel_id = ? AND queued.plenty_order_id IS NOT NULL AND queued.sequence_id > ?
+                AND queued.legacy_external_order_id IS NULL
                 AND state.technical_name = ? AND payment.payment_method_id IN (?) AND receipt.transaction_id IS NULL
                 AND NOT EXISTS (SELECT 1 FROM order_transaction AS earlier
                     WHERE earlier.order_id = payment.order_id AND earlier.order_version_id = payment.order_version_id
@@ -85,6 +87,7 @@ final class OrderOutbox
                 AND payment.order_version_id = ? AND payment.version_id = ?
              INNER JOIN state_machine_state AS state ON state.id = payment.state_id
              WHERE queued.sales_channel_id = ? AND queued.plenty_order_id IS NOT NULL AND queued.sequence_id > ?
+                AND queued.legacy_external_order_id IS NULL
                 AND state.technical_name IN (?) AND payment.payment_method_id IN (?)
                 AND EXISTS (SELECT 1 FROM order_transaction_capture AS capture
                     INNER JOIN state_machine_state AS capture_state ON capture_state.id = capture.state_id
@@ -111,7 +114,7 @@ final class OrderOutbox
              INNER JOIN order_transaction AS payment ON payment.order_id = queued.order_id
                 AND payment.order_version_id = ? AND payment.version_id = ?
              WHERE queued.sales_channel_id = ? AND queued.plenty_order_id IS NOT NULL AND queued.sequence_id > ?
-                AND payment.payment_method_id IN (?)
+                AND queued.legacy_external_order_id IS NULL AND payment.payment_method_id IN (?)
                 AND EXISTS (SELECT 1 FROM order_transaction_capture AS capture
                     INNER JOIN state_machine_state AS capture_state ON capture_state.id = capture.state_id
                     INNER JOIN order_transaction_capture_refund AS refund ON refund.capture_id = capture.id
@@ -309,7 +312,7 @@ final class OrderOutbox
     public function reference(string $orderId): ?array
     {
         $row = $this->database->fetchAssociative(
-            'SELECT sales_channel_id, plenty_order_id, queued_at, confirmed_at
+            'SELECT sales_channel_id, plenty_order_id, queued_at, confirmed_at, legacy_external_order_id
              FROM webwikinger_plenty_order_outbox WHERE order_id = ?',
             [Uuid::fromHexToBytes($orderId)],
             [ParameterType::BINARY]
@@ -325,7 +328,70 @@ final class OrderOutbox
             'plentyOrderId' => $row['plenty_order_id'],
             'queuedAt' => $row['queued_at'],
             'confirmedAt' => $row['confirmed_at'],
+            ...($row['legacy_external_order_id'] === null ? [] : ['legacyExternalOrderId' => $row['legacy_external_order_id']]),
         ];
+    }
+
+    public function adoptLegacy(string $orderId, string $channelId, int $plentyClientId, int $plentyOrderId, string $orderNumber): ?array
+    {
+        try {
+            $this->database->executeStatement(
+                'INSERT INTO webwikinger_plenty_order_outbox
+                    (order_id, sales_channel_id, plenty_order_id, legacy_external_order_id, confirmed_at)
+                 SELECT shop_order.id, shop_order.sales_channel_id, :orderId, shop_order.order_number, CURRENT_TIMESTAMP(3)
+                 FROM `order` AS shop_order
+                 WHERE shop_order.id = :shopOrder AND shop_order.version_id = :live AND shop_order.sales_channel_id = :channel
+                    AND BINARY shop_order.order_number = BINARY :orderNumber
+                    AND EXISTS (SELECT 1 FROM hashtages_orders AS legacy WHERE legacy.shopwareOrderId = :shopUuid
+                        AND legacy.plentyId = :client AND legacy.plentymarketsOrderId = :orderId)
+                    AND NOT EXISTS (SELECT 1 FROM hashtages_orders AS legacy WHERE legacy.shopwareOrderId = :shopUuid
+                        AND (legacy.plentyId <> :client OR legacy.plentymarketsOrderId <> :orderId))
+                 ON DUPLICATE KEY UPDATE
+                    legacy_external_order_id = IF(webwikinger_plenty_order_outbox.sales_channel_id = :channel
+                        AND (plenty_order_id IS NULL OR plenty_order_id = :orderId),
+                        COALESCE(legacy_external_order_id, :orderNumber), legacy_external_order_id),
+                    confirmed_at = IF(webwikinger_plenty_order_outbox.sales_channel_id = :channel AND plenty_order_id IS NULL,
+                        CURRENT_TIMESTAMP(3), confirmed_at),
+                    plenty_order_id = IF(webwikinger_plenty_order_outbox.sales_channel_id = :channel AND plenty_order_id IS NULL,
+                        :orderId, plenty_order_id)',
+                ['shopOrder' => Uuid::fromHexToBytes($orderId), 'live' => Uuid::fromHexToBytes(Defaults::LIVE_VERSION),
+                    'channel' => Uuid::fromHexToBytes($channelId), 'shopUuid' => $orderId, 'client' => $plentyClientId,
+                    'orderId' => $plentyOrderId, 'orderNumber' => $orderNumber],
+                ['shopOrder' => ParameterType::BINARY, 'live' => ParameterType::BINARY, 'channel' => ParameterType::BINARY,
+                    'shopUuid' => ParameterType::STRING, 'client' => ParameterType::INTEGER, 'orderId' => ParameterType::INTEGER,
+                    'orderNumber' => ParameterType::STRING]
+            );
+        } catch (TableNotFoundException) {
+            return null;
+        }
+        $saved = $this->reference($orderId);
+        if (($saved['salesChannelId'] ?? null) !== $channelId || ($saved['plentyOrderId'] ?? null) !== (string) $plentyOrderId
+            || ($saved['legacyExternalOrderId'] ?? null) !== $orderNumber) {
+            return null;
+        }
+
+        return $saved;
+    }
+
+    public function legacySource(string $orderId): ?array
+    {
+        try {
+            $matches = $this->database->fetchAllAssociative(
+                'SELECT DISTINCT legacy.plentyId, legacy.plentymarketsOrderId FROM hashtages_orders AS legacy
+                 INNER JOIN `order` AS shop_order ON shop_order.id = ? AND shop_order.version_id = ?
+                 WHERE legacy.shopwareOrderId = ? LIMIT 2',
+                [Uuid::fromHexToBytes($orderId), Uuid::fromHexToBytes(Defaults::LIVE_VERSION), $orderId],
+                [ParameterType::BINARY, ParameterType::BINARY, ParameterType::STRING]
+            );
+        } catch (TableNotFoundException) {
+            return null;
+        }
+        if (count($matches) !== 1) {
+            return $matches === [] ? null : ['conflict' => true];
+        }
+
+        return ['shopwareOrderId' => $orderId, 'plentyId' => (int) $matches[0]['plentyId'],
+            'plentymarketsOrderId' => (int) $matches[0]['plentymarketsOrderId']];
     }
 
     public function confirm(string $orderId, string $plentyOrderId): ?array

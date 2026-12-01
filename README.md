@@ -122,6 +122,8 @@ The authenticated Shopware API prefix is `/api/_action/webwikinger-plenty/v1`.
 | `GET /channels/{salesChannelId}/order-overview` | Order numbers, counts and confirmation references, with `status`, `limit` and a `before` cursor for older entries. |
 | `POST /orders/{orderId}/queue` | Queue an existing order for its enabled channel. `salesChannelId` optionally checks the expected channel before queueing. |
 | `GET /orders/{orderId}` | Read queue entry and mapped PlentyONE order ID |
+| `GET /orders/{orderId}/legacy-reference` | Read an unambiguous original receipt from the preserved Shopware connector table. Requires companion 0.1.18. |
+| `PUT /orders/{orderId}/legacy-reference` | Confirm a verified historical order reference while preserving the original Shopware order and any existing matching receipt. Requires companion 0.1.18. |
 | `PUT /orders/{orderId}/confirm` | Confirm a transferred order with its `plentyOrderId` string |
 | `PUT /orders/{orderId}/payments/{transactionId}/confirm` | Store the receipt for a verified payment against the existing `plentyOrderId`. The same receipt can be confirmed again. |
 | `PUT /orders/{orderId}/captures/{captureId}/confirm` | Store the receipt for a verified individual capture against the existing `plentyOrderId`. |
@@ -684,18 +686,31 @@ source and Shopware only receive read operations. Applying the review saves
 an inactive draft with the selected changes. Review the catalogue, order
 rules and schedules separately before releasing.
 
-## Review historical Shopware orders
+## Migrate historical Shopware orders
 
 Run `node relay/legacy-orders-review.mjs <connection-key> <sales-channel-id> <shopware-order-id> [...]`
 or use the read-only MCP tool `legacy_orders_preview`. Supply up to 100 order
-UUIDs for one sales channel. Keep the legacy Shopware companion active for
-the review so its original order receipts are available.
+UUIDs for one sales channel. Use PlentyONE plugin 0.2.42 and Shopware companion
+0.1.18 or later. Keep the original Shopware receipts when stopping the legacy
+companion. They remain readable from its preserved table.
 
 A verified match requires the original Shopware receipt, the same
 PlentyONE client and referrer, a unique legacy external order number and
 the same currency and gross total. An existing reference for the new
 connector that points at a different order blocks the review. The report
-contains identifiers and issues only. It makes no writes.
+contains identifiers, currency, gross amount in minor units and issues. It makes
+no writes. Pause the new connection and run the preview in that state to obtain
+its `reviewId`. Repeat the command with `--apply-review=<reviewId>` or use the MCP
+tool `legacy_orders_apply_review` with the same selection and review ID. The
+relay rechecks the match, saves the Shopware receipt and registers the reference
+in the PlentyONE connector. If the second step fails, repeat the same review
+while the connection remains paused. After the transfer is complete, release
+the connection to resume its jobs.
+
+Status, shipment and document jobs can use the migrated reference for future
+events. Historical Shopware captures, payments and refunds are excluded from
+automatic posting to PlentyONE. Reconcile those accounting records separately
+before changing how the affected payment method is handled.
 
 During a normal order import, an original receipt for the Shopware UUID or
 a matching legacy order number for that client and referrer stops automatic

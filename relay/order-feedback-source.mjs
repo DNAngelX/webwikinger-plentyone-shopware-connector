@@ -4,7 +4,7 @@ const uuid = /^[a-f0-9]{32}$/;
 const hash = /^[a-f0-9]{64}$/;
 const nativeId = value => Number.isSafeInteger(value) && value > 0;
 
-export async function readFeedbackOrders(job, assignment, configuration, request, types, errorPrefix, extraRelations = []) {
+export async function readFeedbackOrders(job, assignment, configuration, request, types, errorPrefix, extraRelations = [], shop) {
     if (!uuid.test(job.shopwareOrderId ?? '') || job.salesChannelId !== assignment.shopwareSalesChannelId
         || ![job.plentyOrderId, job.sourceOrderId].every(nativeId)) throw new Error(errorPrefix + '_request_invalid');
     const query = new URLSearchParams({ addOrderItems: 'false' });
@@ -16,10 +16,16 @@ export async function readFeedbackOrders(job, assignment, configuration, request
     const marker = sale?.properties?.filter(row => row.typeId === 7);
     const parents = child?.orderReferences?.filter(ref => ref.referenceType === 'parent' && ref.orderId === job.sourceOrderId);
     if (sale?.id !== job.plentyOrderId || sale.typeId !== 1 || sale.plentyId !== configuration.plentyClientId
-        || sale.referrerId !== assignment.plentyReferrerId || marker?.length !== 1 || marker[0].value !== 'ww-sw-' + job.shopwareOrderId
+        || sale.referrerId !== assignment.plentyReferrerId || marker?.length !== 1
         || source?.id !== job.sourceOrderId || source.plentyId !== configuration.plentyClientId || !types.includes(source.typeId)
         || (!sameOrder && (source.typeId === 1 || parents?.length !== 1 || parents[0].originOrderId !== sale.id))) {
         throw new Error(errorPrefix + '_source_unverified');
+    }
+    if (marker[0].value !== 'ww-sw-' + job.shopwareOrderId) {
+        const receipt = shop && await verifyFeedbackReceipt(job, shop, errorPrefix);
+        if (typeof receipt?.legacyExternalOrderId !== 'string' || receipt.legacyExternalOrderId !== marker[0].value) {
+            throw new Error(errorPrefix + '_source_unverified');
+        }
     }
     return { sale, source, sameOrder };
 }
@@ -29,6 +35,7 @@ export async function verifyFeedbackReceipt(job, shop, errorPrefix) {
     if (reference?.plentyOrderId !== String(job.plentyOrderId) || reference.salesChannelId !== job.salesChannelId) {
         throw new Error(errorPrefix + '_destination_unverified');
     }
+    return reference;
 }
 
 export async function feedbackPage(request, connection, channel, cursor, queue) {

@@ -2,7 +2,8 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { assertNoLegacyOrder, inspectLegacyOrder } from '../relay/legacy-orders.mjs';
+import { assertNoLegacyOrder, inspectLegacyOrder, reviewLegacyOrders } from '../relay/legacy-orders.mjs';
+import { readFeedbackOrders } from '../relay/order-feedback-source.mjs';
 import { ShopwareAdmin } from '../relay/shopware.mjs';
 
 const id = 'a'.repeat(32);
@@ -47,10 +48,10 @@ test('legacy order detection blocks duplicates in the same scope before a write'
 
 test('legacy order review requires a unique and independently confirmed order in both systems', async () => {
     const review = (request = nativeRequest(), target = shop) => inspectLegacyOrder(id, assignment, clientId, request, target);
-    const expected = { orderId: id, orderNumber: source.orderNumber, plentyOrderId: native.id, status: 'verified' };
+    const expected = { orderId: id, orderNumber: source.orderNumber, plentyOrderId: native.id, currency: 'EUR', grossMinor: 1315, status: 'verified' };
     assert.deepEqual(await review(), expected);
     assert.deepEqual(await review(nativeRequest(), { ...shop,
-        orderShipmentReference: async () => ({ salesChannelId: channelId, plentyOrderId: '21' }) }),
+        orderShipmentReference: async () => ({ salesChannelId: channelId, plentyOrderId: '21', legacyExternalOrderId: source.orderNumber }) }),
     { ...expected, status: 'already_referenced' });
     await assert.rejects(() => review(nativeRequest(), { ...shop, legacyOrderReference: async () => null }), /order_legacy_receipt_missing/);
     await assert.rejects(() => review(nativeRequest({ historical: [native, { ...native, id: 22 }] })), /order_legacy_receipt_conflict/);
@@ -81,6 +82,80 @@ test('legacy Shopware receipt accepts the original contract and treats an absent
         }
         globalThis.fetch = async () => Response.json({ shopwareOrderId: channelId, plentyId: clientId, plentymarketsOrderId: native.id });
         await assert.rejects(() => admin.legacyOrderReference(id), /order_legacy_receipt_invalid/);
+    } finally {
+        globalThis.fetch = originalFetch;
+    }
+});
+
+test('reviewed adoption resumes a partial write and enables only a feedback path with the exact receipt', async () => {
+    const originalFetch = globalThis.fetch;
+    const connectionKey = 'legacy-review';
+    const state = { connectionKey, status: 'paused', revision: '1'.repeat(64), stateVersion: '2'.repeat(64), targetIdentity: '3'.repeat(32) };
+    let shopReceipt = null;
+    let plentyReceipt = null;
+    let failPlentyWrite = true;
+    let shopWrites = 0;
+    const environment = { SHOPWARE_CONNECTOR_URL: 'https://shop.invalid', SHOPWARE_ACCESS_TOKEN: 'test' };
+    const referencePath = '/api/_action/webwikinger-plenty/v1/orders/' + id;
+    const config = { connectionKey, plentyClientId: clientId, shopwareUrl: environment.SHOPWARE_CONNECTOR_URL,
+        channelAssignments: [assignment] };
+    try {
+        globalThis.fetch = async (input, options) => {
+            const url = new URL(input);
+            assert.equal(url.origin, environment.SHOPWARE_CONNECTOR_URL);
+            if (url.pathname === '/api/_action/webwikinger-plenty/v1/installation') return Response.json({ installationId: state.targetIdentity });
+            if (url.pathname === '/api/search/order') return Response.json({ data: [source] });
+            if (url.pathname === '/api/hashtagesplentyconnector/check/' + id) {
+                return Response.json({ shopwareOrderId: id, plentyId: clientId, plentymarketsOrderId: native.id });
+            }
+            if (url.pathname === referencePath) return shopReceipt ? Response.json(shopReceipt) : new Response(null, { status: 404 });
+            assert.equal(url.pathname, referencePath + '/legacy-reference');
+            if (options.method === 'GET') return Response.json({ shopwareOrderId: id, plentyId: clientId, plentymarketsOrderId: native.id });
+            assert.equal(options.method, 'PUT');
+            assert.deepEqual(JSON.parse(options.body), { salesChannelId: channelId, plentyClientId: clientId,
+                plentyOrderId: native.id, orderNumber: source.orderNumber });
+            shopWrites++;
+            shopReceipt ??= { orderId: id, salesChannelId: channelId, plentyOrderId: String(native.id),
+                legacyExternalOrderId: source.orderNumber, confirmedAt: '2026-12-01 10:00:00.000' };
+            return Response.json(shopReceipt);
+        };
+        const request = async (path, body) => {
+            if (path.endsWith('/state')) return { ...state };
+            if (path.includes('/setup/drafts/')) return { revision: state.revision, configuration: config };
+            if (path.endsWith('/legacy-orders')) {
+                assert.equal(shopReceipt.orderId, body.shopwareOrderId);
+                assert.equal(shopReceipt.legacyExternalOrderId, body.orderNumber);
+                if (failPlentyWrite) throw new Error('test_plenty_interrupted');
+                plentyReceipt ??= { ...body, connectionKey };
+                return plentyReceipt;
+            }
+            return nativeRequest()(path, body);
+        };
+        const review = approval => reviewLegacyOrders(connectionKey, channelId, [id], request, environment, approval);
+        const preview = await review();
+        assert.match(preview.reviewId, /^[a-f0-9]{64}$/);
+        assert.equal(shopWrites, 0);
+        await assert.rejects(() => review('8'.repeat(64)), /order_legacy_review_changed/);
+        assert.equal(shopWrites, 0);
+        const partial = await review(preview.reviewId);
+        assert.equal(partial.entries[0].issue, 'test_plenty_interrupted');
+        const firstReceipt = shopReceipt;
+        assert.equal(plentyReceipt, null);
+        failPlentyWrite = false;
+        assert.equal((await review(preview.reviewId)).entries[0].status, 'migrated');
+        assert.equal(shopReceipt, firstReceipt);
+        assert.equal(plentyReceipt.plentyOrderId, native.id);
+        assert.equal((await review()).reviewId, preview.reviewId);
+        state.status = 'active';
+        await assert.rejects(() => review(preview.reviewId), /order_legacy_pause_required/);
+
+        const job = { shopwareOrderId: id, salesChannelId: channelId, plentyOrderId: native.id, sourceOrderId: native.id };
+        const fetchNative = async () => native;
+        const companion = new ShopwareAdmin(environment.SHOPWARE_CONNECTOR_URL, 'test');
+        assert.equal((await readFeedbackOrders(job, assignment, config, fetchNative, [1], 'test', [], companion)).sale, native);
+        await assert.rejects(() => readFeedbackOrders(job, assignment, config, fetchNative, [1], 'test', [], {
+            orderShipmentReference: async () => ({ ...shopReceipt, legacyExternalOrderId: 'other' }),
+        }), /test_source_unverified/);
     } finally {
         globalThis.fetch = originalFetch;
     }

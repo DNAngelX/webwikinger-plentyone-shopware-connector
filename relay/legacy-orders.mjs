@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+import { createHash } from 'node:crypto';
 import { cents, restRows, shopwareOrderId } from './order-plan.mjs';
 import { ShopwareAdmin, assertShopwareInstallation, shopwareAccessToken, shopwareOrigin } from './shopware.mjs';
 
 const prefix = 'webwikinger-shopware/v1/';
-const nativeId = id => Number.isSafeInteger(id) && id > 0;
+const nativeId = id => Number.isInteger(id) && id > 0 && id <= 2147483647;
+const hash = /^[a-f0-9]{64}$/;
 const orderNumber = value => typeof value === 'string' && value.trim() === value
-    && value.length > 0 && value.length <= 120 && !/[\x00-\x1f\x7f]/.test(value);
+    && value.length > 0 && Buffer.byteLength(value) <= 120 && !/[\x00-\x1f\x7f]/.test(value);
 
 function exactExternalReference(order, value) {
     if (!Array.isArray(order.properties)) return false;
@@ -34,19 +36,21 @@ export async function assertNoLegacyOrder(source, assignment, clientId, request)
 
 export async function inspectLegacyOrder(orderId, assignment, clientId, request, shop) {
     const [source, legacy, existing] = await Promise.all([
-        shop.orderLegacyMetadata(orderId), shop.legacyOrderReference(orderId), shop.orderShipmentReference(orderId),
+        shop.orderLegacyMetadata(orderId), shop.legacyOrderReference(orderId, true), shop.orderShipmentReference(orderId),
     ]);
     if (source.id !== orderId || source.salesChannelId !== assignment.shopwareSalesChannelId) {
         throw new Error('order_legacy_channel_mismatch');
     }
     if (!legacy) throw new Error('order_legacy_receipt_missing');
-    if (legacy.plentyId !== clientId || (existing !== null && (existing.salesChannelId !== source.salesChannelId
-        || (existing.plentyOrderId !== null && existing.plentyOrderId !== String(legacy.plentyOrderId))))) {
+    if (legacy.plentyId !== clientId || !nativeId(legacy.plentyOrderId) || (existing !== null && (existing.salesChannelId !== source.salesChannelId
+        || (existing.plentyOrderId !== null && existing.plentyOrderId !== String(legacy.plentyOrderId))
+        || (existing.legacyExternalOrderId !== undefined && existing.legacyExternalOrderId !== source.orderNumber)))) {
         throw new Error('order_legacy_receipt_conflict');
     }
     const query = new URLSearchParams({ addOrderItems: 'false' });
     for (const field of ['properties', 'amounts']) query.append('with[]', field);
     if (!orderNumber(source.orderNumber)) throw new Error('order_legacy_reference_unavailable');
+    if (/^ww-sw-[0-9a-f]{32}$/.test(source.orderNumber)) throw new Error('order_legacy_receipt_conflict');
     const [native, historical, current] = await Promise.all([
         request('orders/' + legacy.plentyOrderId + '?' + query),
         scopedOrders(source.orderNumber, assignment, clientId, request),
@@ -64,17 +68,23 @@ export async function inspectLegacyOrder(orderId, assignment, clientId, request,
         throw new Error('order_legacy_plenty_order_unverified');
     }
     return { orderId, orderNumber: source.orderNumber, plentyOrderId: legacy.plentyOrderId,
-        status: existing?.plentyOrderId ? 'already_referenced' : 'verified' };
+        currency: source.currency.isoCode, grossMinor: cents(source.amountTotal),
+        status: existing?.legacyExternalOrderId ? 'already_referenced' : 'verified' };
 }
 
-export async function reviewLegacyOrders(connectionKey, channel, ids, request, environment) {
+export async function reviewLegacyOrders(connectionKey, channel, ids, request, environment, approval) {
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(connectionKey ?? '') || !shopwareOrderId.test(channel ?? '')
         || !Array.isArray(ids) || !ids.length || ids.length > 100 || new Set(ids).size !== ids.length
-        || ids.some(id => !shopwareOrderId.test(id ?? ''))) throw new Error('order_legacy_selection_invalid');
+        || ids.some(id => !shopwareOrderId.test(id ?? '')) || (approval !== undefined && !hash.test(approval))) {
+        throw new Error('order_legacy_selection_invalid');
+    }
     const statePath = prefix + 'connections/' + encodeURIComponent(connectionKey) + '/state';
     const state = await request(statePath);
-    if (state.connectionKey !== connectionKey || !/^[a-f0-9]{64}$/.test(state.revision ?? '')
-        || !shopwareOrderId.test(state.targetIdentity ?? '')) throw new Error('order_legacy_connection_unverified');
+    if (state.connectionKey !== connectionKey || !hash.test(state.revision ?? '') || !hash.test(state.stateVersion ?? '')
+        || !shopwareOrderId.test(state.targetIdentity ?? '') || !['active', 'paused'].includes(state.status)) {
+        throw new Error('order_legacy_connection_unverified');
+    }
+    if (approval !== undefined && state.status !== 'paused') throw new Error('order_legacy_pause_required');
     const draft = await request(prefix + 'setup/drafts/' + state.revision);
     const configuration = draft.configuration;
     const assignment = configuration?.channelAssignments?.find(row => row.shopwareSalesChannelId === channel);
@@ -95,9 +105,39 @@ export async function reviewLegacyOrders(connectionKey, channel, ids, request, e
             entries.push({ orderId, status: 'blocked', issue });
         }
     }
-    const current = await request(statePath);
-    if (current.revision !== state.revision || current.targetIdentity !== state.targetIdentity) {
-        throw new Error('order_legacy_connection_changed');
+    const guard = async () => {
+        const current = await request(statePath);
+        if (current.revision !== state.revision || current.targetIdentity !== state.targetIdentity
+            || current.stateVersion !== state.stateVersion || current.status !== state.status) {
+            throw new Error('order_legacy_connection_changed');
+        }
+    };
+    await guard();
+    const proposals = entries.map(({ status, ...entry }) => entry);
+    const ready = state.status === 'paused' && !entries.some(row => row.status === 'blocked');
+    const reviewId = ready ? createHash('sha256').update(JSON.stringify([connectionKey, state.stateVersion, state.revision,
+        state.targetIdentity, channel, proposals])).digest('hex') : null;
+    if (approval !== undefined) {
+        if (approval !== reviewId) throw new Error('order_legacy_review_changed');
+        for (const entry of entries) {
+            try {
+                await guard();
+                await shop.adoptLegacyOrder(entry.orderId, channel, configuration.plentyClientId, entry.plentyOrderId, entry.orderNumber);
+                await guard();
+                const receipt = await request(prefix + 'connections/' + encodeURIComponent(connectionKey) + '/legacy-orders', {
+                    revision: state.revision, installationId: state.targetIdentity, salesChannelId: channel,
+                    orderNumber: entry.orderNumber, plentyOrderId: entry.plentyOrderId, shopwareOrderId: entry.orderId,
+                });
+                if (receipt?.connectionKey !== connectionKey || receipt.installationId !== state.targetIdentity || receipt.salesChannelId !== channel
+                    || receipt.orderNumber !== entry.orderNumber || receipt.plentyOrderId !== entry.plentyOrderId || receipt.shopwareOrderId !== entry.orderId) {
+                    throw new Error('plenty_legacy_confirmation_mismatch');
+                }
+                entry.status = 'migrated';
+            } catch (error) {
+                entry.status = 'blocked';
+                entry.issue = /^[a-zA-Z0-9_:.]{1,140}$/.test(error?.message ?? '') ? error.message : 'order_legacy_apply_failed';
+            }
+        }
     }
-    return { connectionKey, revision: state.revision, salesChannelId: channel, entries };
+    return { connectionKey, revision: state.revision, salesChannelId: channel, reviewId, entries };
 }

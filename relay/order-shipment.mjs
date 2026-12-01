@@ -23,7 +23,7 @@ function verifyUpdate(destination, job) {
 }
 
 export async function planOrderShipment(job, assignment, configuration, { request, shop }) {
-    const { sale, source, sameOrder } = await readFeedbackOrders(job, assignment, configuration, request, [1, 2, 13], 'shipment', ['dates']);
+    const { sale, source, sameOrder } = await readFeedbackOrders(job, assignment, configuration, request, [1, 2, 13], 'shipment', ['dates'], shop);
     if (!dispatched(source)) throw new Error('shipment_not_dispatched');
     await verifyFeedbackReceipt(job, shop, 'shipment');
     const destination = await shop.orderShipmentMetadata(job.shopwareOrderId);

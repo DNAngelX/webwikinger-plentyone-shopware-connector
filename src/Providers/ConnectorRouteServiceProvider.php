@@ -51,6 +51,8 @@ class ConnectorRouteServiceProvider extends RouteServiceProvider
                     ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}');
                 $router->get($base . '/connections/{connectionKey}/shipments', 'ShipmentController@list')
                     ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}');
+                $router->post($base . '/connections/{connectionKey}/legacy-orders', 'ShipmentController@adoptLegacy')
+                    ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}');
                 $router->post($base . '/connections/{connectionKey}/shipments', 'ShipmentController@queue')
                     ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}');
                 $router->post($base . '/connections/{connectionKey}/shipments/{shipmentId}/confirm', 'ShipmentController@confirm')

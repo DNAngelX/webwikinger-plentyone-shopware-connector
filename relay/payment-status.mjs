@@ -58,8 +58,8 @@ async function children(parent, type, request) {
     return ids;
 }
 
-async function nativeBalance(job, assignment, configuration, { request }) {
-    const { sale, source } = await readFeedbackOrders(job, assignment, configuration, request, [1, 4], 'payment_status', ['amounts']);
+async function nativeBalance(job, assignment, configuration, { request, shop }) {
+    const { sale, source } = await readFeedbackOrders(job, assignment, configuration, request, [1, 4], 'payment_status', ['amounts'], shop);
     const properties = sale.properties.filter(row => row.typeId === 3);
     const method = properties[0]?.value;
     const mapping = configuration.mappings.payment.find(row => row.plentyId === method && row.exportPaymentStatus === true);

@@ -39,7 +39,7 @@ export async function applyOrderDocument(job, assignment, configuration, context
     const type = types.get(job.documentType);
     if (!type || !nativeId(job.documentId) || !/^[a-f0-9]{64}$/.test(job.id ?? '')) throw new Error('document_request_invalid');
     if (!configuration.orderDocumentExports?.includes(job.documentType)) throw new Error('document_type_disabled');
-    await readFeedbackOrders(job, assignment, configuration, context.request, type.orderTypes, 'document');
+    await readFeedbackOrders(job, assignment, configuration, context.request, type.orderTypes, 'document', [], context.shop);
     await verifyFeedbackReceipt(job, context.shop, 'document');
     const path = 'webwikinger-shopware/v1/connections/' + encodeURIComponent(configuration.connectionKey) + '/order-documents/' + job.id + '/content';
     const source = await context.request(path);

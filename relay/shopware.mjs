@@ -407,14 +407,30 @@ export class ShopwareAdmin {
         }, false);
     }
 
-    async legacyOrderReference(id) {
+    async legacyOrderReference(id, preserved = false) {
         if (!shopwareId.test(id ?? '')) throw new Error('invalid_shopware_order_id');
-        const path = '/api/hashtagesplentyconnector/check/' + id;
-        const result = await this.#request(path, { allowNotFound: true });
+        const preservedReceipt = preserved ? await this.#request('/api/_action/webwikinger-plenty/v1/orders/' + id + '/legacy-reference',
+            { allowNotFound: true }) : null;
+        const result = preservedReceipt ?? await this.#request('/api/hashtagesplentyconnector/check/' + id, { allowNotFound: true });
         if (result === null) return null;
         if (result.shopwareOrderId !== id || ![result.plentyId, result.plentymarketsOrderId]
             .every(value => Number.isSafeInteger(value) && value > 0)) throw new Error('order_legacy_receipt_invalid');
         return { plentyId: result.plentyId, plentyOrderId: result.plentymarketsOrderId };
+    }
+
+    async adoptLegacyOrder(id, salesChannelId, plentyClientId, plentyOrderId, orderNumber) {
+        if (!shopwareId.test(id ?? '') || !shopwareId.test(salesChannelId ?? '')
+            || ![plentyClientId, plentyOrderId].every(value => Number.isInteger(value) && value > 0 && value <= 2147483647)
+            || typeof orderNumber !== 'string' || Buffer.byteLength(orderNumber) > 120 || !orderNumber) {
+            throw new Error('invalid_legacy_order_reference');
+        }
+        const path = '/api/_action/webwikinger-plenty/v1/orders/' + id + '/legacy-reference';
+        const receipt = await this.#request(path, { method: 'PUT', data: { salesChannelId, plentyClientId, plentyOrderId, orderNumber } });
+        if (receipt?.orderId !== id || receipt.salesChannelId !== salesChannelId || receipt.plentyOrderId !== String(plentyOrderId)
+            || receipt.legacyExternalOrderId !== orderNumber || typeof receipt.confirmedAt !== 'string') {
+            throw new Error('shopware_legacy_confirmation_mismatch');
+        }
+        return receipt;
     }
 
     async orderShipmentReference(id) {
@@ -423,7 +439,9 @@ export class ShopwareAdmin {
         const result = await this.#request(path, { allowNotFound: true });
         if (result === null) return null;
         if (result?.orderId !== id || !shopwareId.test(result.salesChannelId ?? '')
-            || (result.plentyOrderId !== null && !/^[1-9][0-9]{0,30}$/.test(result.plentyOrderId ?? ''))) {
+            || (result.plentyOrderId !== null && !/^[1-9][0-9]{0,30}$/.test(result.plentyOrderId ?? ''))
+            || (result.legacyExternalOrderId !== undefined && (typeof result.legacyExternalOrderId !== 'string'
+                || !result.legacyExternalOrderId || Buffer.byteLength(result.legacyExternalOrderId) > 120))) {
             throw new Error('shipment_destination_unverified');
         }
         return result;

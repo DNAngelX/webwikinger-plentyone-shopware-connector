@@ -9,6 +9,7 @@ use Plenty\Plugin\Controller;
 use Plenty\Plugin\Http\Request;
 use Plenty\Plugin\Http\Response;
 use RuntimeException;
+use WebwikingerShopware\Jobs\LegacyOrderRepository;
 use WebwikingerShopware\Jobs\ShipmentOrder;
 use WebwikingerShopware\Jobs\ShipmentRepository;
 use WebwikingerShopware\Setup\Administrator;
@@ -22,6 +23,24 @@ class ShipmentController extends Controller
     public function list(string $connectionKey, Request $request, Response $response)
     {
         return $this->pending($connectionKey, $request, $response, false);
+    }
+
+    public function adoptLegacy(string $connectionKey, Request $request, Response $response, LegacyOrderRepository $legacy)
+    {
+        if (!$this->administrator->allows($request)) {
+            return $response->json(['error' => 'administrator_required'], 403);
+        }
+        $receipt = json_decode($request->getContent(), true);
+        if (!is_array($receipt)) {
+            return $response->json(['error' => 'legacy_order_reference_invalid'], 422);
+        }
+        try {
+            return $response->json($legacy->adopt($connectionKey, $receipt));
+        } catch (InvalidArgumentException $exception) {
+            return $response->json(['error' => $exception->getMessage()], 422);
+        } catch (RuntimeException $exception) {
+            return $this->conflict($exception, $response);
+        }
     }
 
     public function listStatuses(string $connectionKey, Request $request, Response $response)
@@ -103,7 +122,8 @@ class ShipmentController extends Controller
     {
         $code = $exception->getMessage();
         if (!in_array($code, ['connection_update_in_progress', 'connection_key_mismatch', 'connection_detached',
-            'shipment_confirmation_conflict', 'shipment_save_failed'], true)) {
+            'shipment_confirmation_conflict', 'shipment_save_failed', 'legacy_order_connection_conflict',
+            'legacy_order_reference_conflict', 'legacy_order_update_in_progress', 'legacy_order_reference_save_failed'], true)) {
             $code = 'shipment_source_unavailable';
         }
 

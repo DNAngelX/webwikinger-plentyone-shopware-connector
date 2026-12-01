@@ -151,6 +151,46 @@ final class OrderOutboxController
             : new JsonResponse($reference);
     }
 
+    #[Route(path: '/orders/{orderId}/legacy-reference', name: 'api.action.webwikinger_plenty.legacy_order_source',
+        defaults: ['_acl' => ['order:read']], requirements: ['orderId' => self::ID_PATTERN], methods: ['GET'])]
+    public function legacySource(string $orderId): JsonResponse
+    {
+        $reference = $this->outbox->legacySource($orderId);
+        if ($reference === null) {
+            return new JsonResponse(['error' => 'legacy_order_reference_missing'], 404);
+        }
+
+        return isset($reference['conflict'])
+            ? new JsonResponse(['error' => 'legacy_order_reference_conflict'], 409)
+            : new JsonResponse($reference);
+    }
+
+    #[Route(path: '/orders/{orderId}/legacy-reference', name: 'api.action.webwikinger_plenty.adopt_legacy_order',
+        defaults: ['_acl' => ['order:read', 'order:update']], requirements: ['orderId' => self::ID_PATTERN], methods: ['PUT'])]
+    public function adoptLegacy(string $orderId, Request $request, Context $context): JsonResponse
+    {
+        if ($context->getVersionId() !== Defaults::LIVE_VERSION) {
+            return new JsonResponse(['error' => 'live_order_required'], 409);
+        }
+        $input = json_decode($request->getContent(), true);
+        $channel = $input['salesChannelId'] ?? null;
+        $client = $input['plentyClientId'] ?? null;
+        $plentyOrder = $input['plentyOrderId'] ?? null;
+        $number = $input['orderNumber'] ?? null;
+        if (!is_string($channel) || preg_match('/\A' . self::ID_PATTERN . '\z/', $channel) !== 1
+            || !is_int($client) || $client < 1 || $client > 2147483647
+            || !is_int($plentyOrder) || $plentyOrder < 1 || $plentyOrder > 2147483647
+            || !is_string($number) || strlen($number) > 120 || $number === '' || trim($number) !== $number
+            || preg_match('/[\x00-\x1f\x7f]/', $number) === 1) {
+            return new JsonResponse(['error' => 'invalid_legacy_order_reference'], 422);
+        }
+        $reference = $this->outbox->adoptLegacy($orderId, $channel, $client, $plentyOrder, $number);
+
+        return $reference === null
+            ? new JsonResponse(['error' => 'legacy_order_reference_conflict'], 409)
+            : new JsonResponse($reference);
+    }
+
     #[Route(path: '/orders/{orderId}/queue', name: 'api.action.webwikinger_plenty.queue_order',
         defaults: ['_acl' => ['order:read', 'order:update']], requirements: ['orderId' => self::ID_PATTERN], methods: ['POST'])]
     public function enqueue(string $orderId, Request $request, Context $context): JsonResponse

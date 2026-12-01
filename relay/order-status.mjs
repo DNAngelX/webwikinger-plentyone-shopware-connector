@@ -33,7 +33,7 @@ export async function applyOrderStatus(job, assignment, configuration, context) 
     if (mapped !== job.sourceStatus) throw new Error('order_status_mapping_changed');
 
     const verifySource = async () => {
-        const { source } = await readFeedbackOrders(job, assignment, configuration, context.request, update.types, 'order_status');
+        const { source } = await readFeedbackOrders(job, assignment, configuration, context.request, update.types, 'order_status', [], context.shop);
         if (typeof source.statusId !== 'number' || !Number.isFinite(source.statusId)) throw new Error('order_status_source_unverified');
         return source.statusId === mapped;
     };

@@ -30,6 +30,7 @@ const maintenanceLabels = {
     drafts: 'Entwürfe mit Zuordnungen', retries: 'Wiederholungen', shipments: 'Versandmeldungen', runs: 'Laufprotokolle',
     orderStatuses: 'Statusmeldungen',
     orderDocuments: 'Belegübertragungen',
+    legacyOrderReferences: 'Migrierte Bestellreferenzen',
 };
 const maintenanceStates = {
     unconfigured: 'Verbindung nicht eingerichtet', draft_only: 'Nur als Entwurf gespeichert', active: 'Verbindung aktiv',

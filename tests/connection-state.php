@@ -129,9 +129,13 @@ namespace {
     use WebwikingerShopware\Setup\ConnectionRepository;
     use WebwikingerShopware\Setup\ConnectionLifecycle;
     use WebwikingerShopware\Setup\DraftRepository;
+    use WebwikingerShopware\Jobs\ShipmentOrder;
+    use WebwikingerShopware\Models\LegacyOrderReference;
 
     require __DIR__ . '/../src/Models/ConnectionState.php';
     require __DIR__ . '/../src/Models/ConnectionCleanup.php';
+    require __DIR__ . '/../src/Models/LegacyOrderReference.php';
+    require __DIR__ . '/../src/Jobs/ShipmentOrder.php';
     require __DIR__ . '/../src/Models/SetupDraft.php';
     require __DIR__ . '/../src/Models/SyncRun.php';
     require __DIR__ . '/../src/Models/AutomationState.php';
@@ -175,6 +179,27 @@ namespace {
     $other->connectionKey = 'other-connection';
     $other->revision = str_repeat('b', 64);
     $database->save($other);
+    $historical = new LegacyOrderReference();
+    $historical->id = str_repeat('c', 64);
+    $historical->connectionKey = $draft->connectionKey;
+    $historical->shopwareOrderId = str_repeat('b', 32);
+    $historical->installationId = str_repeat('a', 32);
+    $historical->salesChannelId = str_repeat('c', 32);
+    $historical->plentyOrderId = 44;
+    $historical->orderNumber = 'LEGACY-7';
+    $database->save($historical);
+    $sale = ['id' => 44, 'typeId' => 1, 'plentyId' => 1, 'referrerId' => 7.25,
+        'properties' => [['typeId' => 7, 'value' => 'LEGACY-7']]];
+    $scope = ShipmentOrder::scope($sale, $sale, 'shipment', $historical);
+    expect($historical->connectionKey, $scope['legacyConnectionKey'], 'Historical order keeps its original connection scope');
+    expect($historical->shopwareOrderId, $scope['shopwareOrderId'], 'Historical order resolves the migrated Shopware UUID');
+    $sale['properties'][0]['value'] = 'LEGACY-8';
+    try {
+        ShipmentOrder::scope($sale, $sale, 'shipment', $historical);
+        throw new RuntimeException('An altered external order number should fail');
+    } catch (InvalidArgumentException $exception) {
+        expect('shipment_source_unverified', $exception->getMessage(), 'Historical order is checked again against the PlentyONE order');
+    }
     foreach ([$draft, $other] as $entry) {
         $run = new SyncRun();
         $run->runId = $entry->revision;
@@ -189,7 +214,7 @@ namespace {
     $plan = $cleanup->execute('domain-test', 'plan', [
         'groups' => ['runHistory', 'configuration'], 'expectedStateVersion' => $detached['stateVersion'],
     ])['plan'];
-    expect(['drafts' => 1, 'automation' => 0, 'runs' => 1], $plan['counts'], 'Preview counts records for the selected connection and groups');
+    expect(['drafts' => 1, 'automation' => 0, 'legacyOrderReferences' => 1, 'runs' => 1], $plan['counts'], 'Preview counts records for the selected connection and groups');
     $incorrect = $cleanup->execute('domain-test', 'purge', ['planId' => $plan['id'], 'confirmConnectionKey' => 'other-connection']);
     expect('cleanup_confirmation_required', $incorrect['error'], 'Confirmation is checked against the actual scope');
     expect(2, count($database->rows(SetupDraft::class)), 'Wrong confirmation performs no deletion');
@@ -208,6 +233,7 @@ namespace {
     expect($complete, $cleanup->execute('domain-test', 'purge', $confirmation), 'A repeated successful request is idempotent');
     expect([$other->revision], array_keys($database->rows(SetupDraft::class)), 'Other connection drafts survive');
     expect([$other->revision], array_keys($database->rows(SyncRun::class)), 'Other connection history survives');
+    expect([], $database->rows(LegacyOrderReference::class), 'Configuration cleanup removes the historical connector receipt');
     expect('draft_only', $cleanup->status('other-connection')['status'], 'A saved draft can be found before it has ever been released');
     $draftOnlyDetached = $cleanup->execute('other-connection', 'detach', ['expectedStateVersion' => null]);
     expect('detached', $draftOnlyDetached['status'], 'A never-released scope can be detached directly');

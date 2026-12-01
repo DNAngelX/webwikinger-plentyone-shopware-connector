@@ -5,6 +5,7 @@
 namespace WebwikingerShopware\Jobs;
 
 use InvalidArgumentException;
+use WebwikingerShopware\Models\LegacyOrderReference;
 
 final class ShipmentOrder
 {
@@ -38,22 +39,35 @@ final class ShipmentOrder
         return $saleId;
     }
 
-    public static function scope(array $source, array $sale, string $action = 'shipment'): array
+    public static function externalOrderNumber(array $sale): ?string
+    {
+        $references = array_values(array_filter($sale['properties'] ?? [], static fn (array $property): bool =>
+            ($property['typeId'] ?? null) === 7));
+
+        return count($references) === 1 && is_string($references[0]['value'] ?? null) ? $references[0]['value'] : null;
+    }
+
+    public static function scope(array $source, array $sale, string $action = 'shipment', ?LegacyOrderReference $legacy = null): array
     {
         $saleId = self::saleId($source, $action);
         $client = $sale['plentyId'] ?? null;
         $referrer = $sale['referrerId'] ?? null;
-        $references = array_values(array_filter($sale['properties'] ?? [], static fn (array $property): bool =>
-            ($property['typeId'] ?? null) === 7));
+        $reference = self::externalOrderNumber($sale);
         if (($sale['id'] ?? null) !== $saleId || ($sale['typeId'] ?? null) !== 1 || !self::validId($client)
             || ($source['plentyId'] ?? null) !== $client || (!is_int($referrer) && !is_float($referrer)) || $referrer <= 0
-            || count($references) !== 1 || !is_string($references[0]['value'] ?? null)
-            || preg_match('/\Aww-sw-([0-9a-f]{32})\z/', $references[0]['value'], $matches) !== 1) {
+            || $reference === null) {
             throw new InvalidArgumentException('shipment_source_unverified');
         }
-
-        $scope = ['plentyOrderId' => $saleId, 'sourceOrderId' => $source['id'], 'shopwareOrderId' => $matches[1],
+        $scope = ['plentyOrderId' => $saleId, 'sourceOrderId' => $source['id'],
             'clientId' => $client, 'referrerId' => (float) $referrer, 'sourceStatus' => $source['statusId'] ?? null];
+        if (preg_match('/\Aww-sw-([0-9a-f]{32})\z/', $reference, $matches) === 1) {
+            $scope['shopwareOrderId'] = $matches[1];
+        } elseif ($legacy !== null && $legacy->plentyOrderId === $saleId && $legacy->orderNumber === $reference) {
+            $scope += ['shopwareOrderId' => $legacy->shopwareOrderId, 'legacyConnectionKey' => $legacy->connectionKey,
+                'legacyInstallationId' => $legacy->installationId, 'legacySalesChannelId' => $legacy->salesChannelId];
+        } else {
+            throw new InvalidArgumentException('shipment_source_unverified');
+        }
         if ($action === 'payment') {
             $methods = array_values(array_filter($sale['properties'], static fn (array $property): bool => ($property['typeId'] ?? null) === 3));
             $method = $methods[0]['value'] ?? null;

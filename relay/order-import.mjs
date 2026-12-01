@@ -101,7 +101,7 @@ try {
                     const source = await shop.orderTransferMetadata(orderId, true);
                     const checkLegacy = async () => {
                         const [legacy] = await Promise.all([
-                            shop.legacyOrderReference(orderId), assertNoLegacyOrder(source, assignment, config.plentyClientId, request),
+                            shop.legacyOrderReference(orderId, true), assertNoLegacyOrder(source, assignment, config.plentyClientId, request),
                         ]);
                         if (legacy !== null) throw new Error('order_legacy_reference_requires_review');
                     };

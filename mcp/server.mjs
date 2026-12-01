@@ -507,12 +507,19 @@ server.registerTool("legacy_catalogue_apply_review", {
 }, ({ sourceId, reviewId, ...options }) => legacyTool(() => migrateLegacyCatalogue(readLegacy, sourceId, options, reviewId)));
 
 if (process.env.SHOPWARE_CONNECTOR_URL) {
+    const legacyOrderSelection = { connectionKey: key, salesChannelId: shopwareId, orderIds: z.array(shopwareId).min(1).max(100) };
     server.registerTool("legacy_orders_preview", {
         description: "Verify selected historical Shopware orders against their legacy receipts and existing PlentyONE orders. Creates no orders or payments.",
-        inputSchema: { connectionKey: key, salesChannelId: shopwareId, orderIds: z.array(shopwareId).min(1).max(100) },
+        inputSchema: legacyOrderSelection,
         annotations: { readOnlyHint: true },
     }, ({ connectionKey, salesChannelId, orderIds }) => legacyTool(() =>
         reviewLegacyOrders(connectionKey, salesChannelId, orderIds, readLegacy, process.env)));
+    server.registerTool("legacy_orders_apply_review", {
+        description: "Recheck the reviewed historical orders and adopt their references in both connectors while the connection is paused.",
+        inputSchema: { ...legacyOrderSelection, reviewId: issueId },
+        annotations: { destructiveHint: false, idempotentHint: true },
+    }, ({ connectionKey, salesChannelId, orderIds, reviewId }) => legacyTool(() =>
+        reviewLegacyOrders(connectionKey, salesChannelId, orderIds, readLegacy, process.env, reviewId)));
     const selection = { revision: issueId, legacyConnectionId: z.number().int().positive() };
     server.registerTool("legacy_settings_preview", {
         description: "Review legacy assistant mappings, price contexts and complete advanced price rules using verified PlentyONE and Shopware references.",

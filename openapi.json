@@ -376,6 +376,30 @@
         }
       }
     },
+    "/connections/{connectionKey}/legacy-orders": {
+      "parameters": [{"name": "connectionKey", "in": "path", "required": true, "schema": {"type": "string"}}],
+      "post": {
+        "operationId": "adoptLegacyOrderReference",
+        "summary": "Record a verified Shopware order reference on a paused connector connection",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object", "required": ["revision", "installationId", "salesChannelId", "shopwareOrderId", "orderNumber", "plentyOrderId"],
+          "properties": {
+            "revision": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+            "installationId": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+            "salesChannelId": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+            "shopwareOrderId": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+            "orderNumber": {"type": "string", "minLength": 1, "maxLength": 120},
+            "plentyOrderId": {"type": "integer", "minimum": 1, "maximum": 2147483647}
+          }
+        }}}},
+        "responses": {
+          "200": {"description": "The verified connection key, installation, channel and order references"},
+          "403": {"description": "Administrator required"},
+          "409": {"description": "Connection, revision or reference conflict"},
+          "422": {"description": "Order reference, client, referrer or channel could not be verified"}
+        }
+      }
+    },
     "/connections/{connectionKey}/shipments": {
       "parameters": [{"name": "connectionKey", "in": "path", "required": true, "schema": {"type": "string"}}],
       "get": {

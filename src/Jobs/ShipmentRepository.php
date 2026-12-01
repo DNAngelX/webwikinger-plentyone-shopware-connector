@@ -21,7 +21,8 @@ class ShipmentRepository
         private DataBase $database,
         private OrderRepositoryContract $orders,
         private DraftRepository $drafts,
-        private ConnectionLifecycle $lifecycle
+        private ConnectionLifecycle $lifecycle,
+        private LegacyOrderRepository $legacyOrders
     ) {
     }
 
@@ -139,7 +140,11 @@ class ShipmentRepository
         $saleId = ShipmentOrder::saleId($source, $action);
         $sale = $sourceOrderId === $saleId ? $source : $this->orders->findById($saleId, ['properties'])?->toArray();
 
-        return ShipmentOrder::scope($source, $sale ?? [], $action);
+        $reference = ShipmentOrder::externalOrderNumber($sale ?? []);
+        $legacy = $reference !== null && preg_match('/\Aww-sw-[0-9a-f]{32}\z/', $reference) !== 1
+            ? $this->legacyOrders->find($saleId) : null;
+
+        return ShipmentOrder::scope($source, $sale ?? [], $action, $legacy);
     }
 
     private static function model(string $kind): string
@@ -153,6 +158,11 @@ class ShipmentRepository
 
     private function connectionFor(array $scope, string $action): ?string
     {
+        if (isset($scope['legacyConnectionKey'])) {
+            $connection = $this->lifecycle->find($scope['legacyConnectionKey']);
+
+            return $connection !== null && $this->channel($scope, $connection, $action) !== null ? $connection->connectionKey : null;
+        }
         $key = null;
         foreach (['active', 'paused'] as $status) {
             for ($page = 1; ; $page++) {
@@ -182,7 +192,13 @@ class ShipmentRepository
         }
         $draft = $this->drafts->get($connection->revision);
 
-        return $draft === null ? null : ShipmentOrder::channel($scope, $draft->configuration, $action);
+        $channel = $draft === null ? null : ShipmentOrder::channel($scope, $draft->configuration, $action);
+        if (isset($scope['legacyConnectionKey']) && ($connection->connectionKey !== $scope['legacyConnectionKey']
+            || $connection->targetIdentity !== $scope['legacyInstallationId'] || $channel !== $scope['legacySalesChannelId'])) {
+            return null;
+        }
+
+        return $channel;
     }
 
     private function get(string $key, string $id, string $model): ?ShipmentExport
