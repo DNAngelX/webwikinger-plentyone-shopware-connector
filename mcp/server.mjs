@@ -10,6 +10,7 @@ import { inspectPaymentCaptures } from "../relay/order-plan.mjs";
 import { orderStatusActions } from "../relay/order-status.mjs";
 import { orderDocumentTypes } from "../relay/order-document.mjs";
 import { reviewLegacyProducts } from "../relay/legacy-product-preflight.mjs";
+import { legacyReferenceId } from "../relay/legacy-product-references.mjs";
 import { reviewLegacyVisibility } from "../relay/legacy-visibility.mjs";
 import { reviewLegacyOrders } from "../relay/legacy-orders.mjs";
 import { captureLegacyCatalogueFilters, listLegacyCatalogues, migrateLegacyCatalogue, previewLegacyCatalogue } from "../ui/legacy-catalogue.js";
@@ -577,7 +578,7 @@ if (process.env.SHOPWARE_CONNECTOR_URL) {
         description: "Recheck reviewed product, variant option and reference mappings and save selected proposals to an unpublished draft.",
         inputSchema: { ...productSelection, reviewId: issueId, variationIds: z.array(z.number().int().positive()).max(100).optional(),
             attributeValueIds: z.array(z.number().int().positive()).max(250).optional(),
-            referenceIds: z.array(z.string().regex(/^(?:category|manufacturer|deliveryTime|unit):[1-9][0-9]{0,9}$/)).max(250).optional() },
+            referenceIds: z.array(z.string().regex(legacyReferenceId)).max(250).optional() },
         annotations: { destructiveHint: false, idempotentHint: true },
     }, ({ revision, selection, ...review }) => legacyTool(() => reviewLegacyProducts(revision, selection, readLegacy, process.env, review)));
     const legacyVisibilitySelection = { revision: issueId, selection: z.strictObject(legacyProductSource) };

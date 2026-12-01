@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { legacySettingsApi } from './legacy-settings.mjs';
-import { inspectLegacyProductReferences } from './legacy-product-references.mjs';
+import { inspectLegacyProductReferences, legacyReferenceId } from './legacy-product-references.mjs';
 import { inspectLegacyVariantOptions } from './legacy-variant-options.mjs';
 import { ShopwareAdmin, shopwareOrigin, shopwareAccessToken } from './shopware.mjs';
 
@@ -115,7 +115,7 @@ export function withReviewedOverrides(draft, report, review) {
     const selectedReferences = review.referenceIds ?? [];
     if (!validSelection(selected, 100) || !validSelection(selectedValues, 250) || !Array.isArray(selectedReferences)
         || selectedReferences.length > 250 || new Set(selectedReferences).size !== selectedReferences.length
-        || selectedReferences.some(id => typeof id !== 'string' || !/^(?:category|manufacturer|deliveryTime|unit):[1-9][0-9]{0,9}$/.test(id))
+        || selectedReferences.some(id => typeof id !== 'string' || !legacyReferenceId.test(id))
         || selected.length + selectedValues.length + selectedReferences.length === 0) {
         throw new Error('invalid_legacy_product_review_selection');
     }
@@ -131,11 +131,25 @@ export function withReviewedOverrides(draft, report, review) {
     const variantOption = [...(config.mappings?.variantOption ?? []), ...selectedValues.map(id => optionProposals.get(id))];
     if (productOverrides.length > 250 || variantOption.length > 250) throw new Error('legacy_product_review_limit');
     const mappings = { ...config.mappings, ...(selectedValues.length ? { variantOption } : {}) };
+    const rules = new Map((config.dynamicProperties ?? []).map(row => [row.propertyId, { ...row, values: [...row.values] }]));
+    let updatedRules = false;
+    let updatedReferences = false;
     for (const id of selectedReferences) {
-        const { kind, plentyId, shopwareId } = referenceProposals.get(id);
+        const { kind, plentyId, shopwareId, propertyId, language, value } = referenceProposals.get(id);
+        if (kind === 'dynamicProperty') {
+            const rule = rules.get(propertyId) ?? { propertyId, language, values: [] };
+            rule.values.push({ value, shopwareId });
+            rules.set(propertyId, rule);
+            updatedRules = true;
+            continue;
+        }
         const rows = [...(mappings[kind] ?? []), { plentyId, shopwareId }];
         if (rows.length > 250) throw new Error('legacy_product_review_limit');
         mappings[kind] = rows;
+        updatedReferences = true;
+    }
+    if (rules.size > 100 || [...rules.values()].reduce((total, rule) => total + rule.values.length, 0) > 1000) {
+        throw new Error('legacy_product_review_limit');
     }
     const destinations = new Map(productOverrides.map(row => [row.variationId, row.shopwareId]));
     for (const row of report.variantOptions?.variants ?? []) {
@@ -147,7 +161,8 @@ export function withReviewedOverrides(draft, report, review) {
     return {
         ...config,
         ...(selected.length ? { productOverrides } : {}),
-        ...(selectedValues.length || selectedReferences.length ? { mappings } : {}),
+        ...(selectedValues.length || updatedReferences ? { mappings } : {}),
+        ...(updatedRules ? { dynamicProperties: [...rules.values()] } : {}),
     };
 }
 

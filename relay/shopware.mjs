@@ -601,13 +601,22 @@ export class ShopwareAdmin {
         const fields = entityFields(result);
         if (result.data?.id !== id || typeof fields?.productNumber !== 'string') throw new Error('unexpected_shopware_product');
         const scalar = value => value === null ? [] : shopwareId.test(value ?? '') ? [value] : null;
-        const categories = fields.categoryIds === null ? [] : fields.categoryIds;
+        const directIds = (value, limit) => value === null ? []
+            : Array.isArray(value) && value.length <= limit && value.every(id => shopwareId.test(id ?? '')) ? [...new Set(value)] : null;
+        let tags = fields.tagIds;
+        if (tags === undefined) {
+            const related = await this.#request('/api/product/' + id + '/tags?limit=101').catch(() => null);
+            if (Array.isArray(related?.data) && !(related.total > related.data.length)) {
+                tags = related.data.map(row => row?.id);
+            }
+        }
         return { productNumber: fields.productNumber, references: {
             manufacturer: scalar(fields.manufacturerId),
             deliveryTime: scalar(fields.deliveryTimeId),
             unit: scalar(fields.unitId),
-            category: Array.isArray(categories) && categories.length <= 100 && categories.every(value => shopwareId.test(value ?? ''))
-                ? [...new Set(categories)] : null,
+            category: directIds(fields.categoryIds, 100),
+            propertyOption: directIds(fields.propertyIds, 100),
+            tag: directIds(tags, 100),
         } };
     }
 
@@ -638,7 +647,7 @@ export class ShopwareAdmin {
     }
 
     async productReferenceNames(kind, ids) {
-        if (!['category', 'manufacturer', 'deliveryTime', 'unit'].includes(kind) || !Array.isArray(ids)
+        if (!['category', 'manufacturer', 'deliveryTime', 'unit', 'tag'].includes(kind) || !Array.isArray(ids)
             || ids.some(id => !shopwareId.test(id ?? ''))) throw new Error('shopware_reference_ids_invalid');
         const result = new Map();
         const endpoint = referenceEntities.get(kind);
@@ -647,8 +656,10 @@ export class ShopwareAdmin {
             const batch = ids.slice(offset, offset + 100);
             const response = await this.#request('/api/search/' + endpoint, { method: 'POST', data: {
                 limit: batch.length, filter: [{ type: 'equalsAny', field: 'id', value: batch }],
-                associations: { translations: {} },
-                includes: { [entity]: ['id', 'name', 'translated', 'translations'], [entity + '_translation']: ['name'] },
+                ...(kind === 'tag' ? { includes: { [entity]: ['id', 'name'] } } : {
+                    associations: { translations: {} },
+                    includes: { [entity]: ['id', 'name', 'translated', 'translations'], [entity + '_translation']: ['name'] },
+                }),
             } });
             if (!Array.isArray(response?.data)) throw new Error('shopware_reference_names_unavailable');
             for (const row of response.data) {

@@ -868,17 +868,22 @@ existing mappings. The proposals use the regular `mappings.variantOption`
 configuration.
 
 Set `includeProductReferences` to `true` to review existing category,
-manufacturer, delivery-time and unit mappings. A proposal requires a
-matching reference name and the same assignments across the verified product
-pairs. Category names are read for the PlentyONE client configured in the
-draft. Check `productReferences.products` for incomplete product evidence
-and `productReferences.entries` for ambiguous matches and mapping conflicts.
+manufacturer, delivery-time, unit, tag and property mappings. A proposal
+requires matching names and the same assignments across the verified product
+pairs. Property selections and free values also require matching property
+group names. Free values use the language of the configured rule or German
+for a new rule. They are saved as explicit value mappings. To enable the
+creation of options for other values, select a group in the resulting draft.
+Category names are read for the PlentyONE client configured in the draft.
+Check `productReferences.products` for incomplete product evidence and
+`productReferences.entries` for ambiguous matches and mapping conflicts.
 Inherited Shopware references without a direct assignment are left for
 separate review.
 
 To save a reviewed subset, create `review.json` with the report's `reviewId`
 and the selected `variationIds`, `attributeValueIds` or `referenceIds`.
-Use values such as `category:947` from `productReferences.proposedMappings`.
+Use the identifiers from `productReferences.proposedMappings`, such as
+`category:947`, `propertyOption:258` or the displayed ID for a free value.
 Run the same command with `--apply-review review.json` after the selection
 file. The relay repeats the verification and stops if the
 report has changed. A successful response gives the new draft revision. The
