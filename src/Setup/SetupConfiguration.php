@@ -21,7 +21,7 @@ final class SetupConfiguration
             'dynamicProperties', 'exportCrossSelling', 'exportProductVisibility', 'exportCategoryImages', 'exportCategoryOrder', 'exportShipments', 'priceContexts', 'advancedPrices',
             'purchasePriceCurrencyId', 'shopwareCategoryRootId', 'shopwareCategoryCmsPageId', 'variantAttributeGroups', 'incrementalProducts',
             'translationCatalogues', 'activateMainWithActiveVariants', 'exportMainVariationCopies', 'productCopyMappingSetId', 'importOrderAddressChanges',
-            'importOrderPaymentMethodChanges', 'exportAmazonPayReference'];
+            'importOrderPaymentMethodChanges', 'exportAmazonPayReference', 'orderCancellationImport'];
         self::assertKeys($input, $allowed);
         $transport = $input['transport'] ?? 'direct';
         if (!in_array($transport, ['direct', 'lanRelay'], true)) {
@@ -90,6 +90,9 @@ final class SetupConfiguration
         $orderStatusExports = self::orderStatusExports($input['orderStatusExports'] ?? []);
         if ($orderStatusExports !== []) {
             $configuration['orderStatusExports'] = $orderStatusExports;
+        }
+        if (array_key_exists('orderCancellationImport', $input)) {
+            $configuration['orderCancellationImport'] = self::orderCancellationImport($input['orderCancellationImport']);
         }
         $documentTypes = self::arrayValue($input['orderDocumentExports'] ?? [], 'orderDocumentExports');
         foreach ($documentTypes as $type) {
@@ -173,6 +176,9 @@ final class SetupConfiguration
         }
         if (isset($configuration['orderStatusExports']) && !$configuration['jobs']['orders']) {
             $warnings[] = 'order_status_job_required';
+        }
+        if (isset($configuration['orderCancellationImport']) && !$configuration['jobs']['orders']) {
+            $warnings[] = 'order_cancellation_job_required';
         }
         if (isset($configuration['orderDocumentExports']) && !$configuration['jobs']['orders']) {
             $warnings[] = 'order_document_job_required';
@@ -545,6 +551,24 @@ final class SetupConfiguration
         ksort($mapping, SORT_STRING);
 
         return array_map(static fn ($status): float => (float) $status, $mapping);
+    }
+
+    private static function orderCancellationImport($value): array
+    {
+        $field = 'orderCancellationImport';
+        $input = self::arrayValue($value, $field);
+        $keys = ['maxStatusId', 'customerStatusId', 'fallbackStatusId'];
+        self::assertKeys($input, $keys);
+        $settings = [];
+        foreach ($keys as $key) {
+            $status = $input[$key] ?? null;
+            if ((!is_int($status) && !is_float($status)) || !($status > 0 && $status <= PHP_FLOAT_MAX)) {
+                throw new InvalidArgumentException($field);
+            }
+            $settings[$key] = (float) $status;
+        }
+
+        return $settings;
     }
 
     private static function assertKeys(array $input, array $allowed): void

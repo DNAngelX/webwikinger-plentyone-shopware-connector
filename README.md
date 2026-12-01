@@ -302,6 +302,17 @@ these changes during scheduled order runs. The worker checks the source
 version and acknowledges it after reading the destination method back.
 `shopware_pending_order_payment_method_changes` reads the queue in MCP.
 
+Under **Bestellstatus und Stornos abgleichen**, configure the three status IDs
+for **Stornos aus Shopware übernehmen** (`orderCancellationImport`). With
+companion 0.1.32 or later and the **Bestellungen** job enabled, the worker
+imports cancellations for confirmed Shopware orders up to the configured
+PlentyONE status. It uses `customerStatusId` below status 5 and
+`fallbackStatusId` from 5 through `maxStatusId`. Booked dispatch, a higher
+status, or an already recorded cancellation leaves the PlentyONE order as it
+is. Shopware tracks the actual cancellation transition, so editing a cancelled
+order does not requeue it. Use `shopware_pending_order_cancellations` to view
+pending changes and `order_cancellation_preview` for one linked order in MCP.
+
 For shipping confirmation, enable **Versandstatus und Sendungsnummern an
 Shopware übertragen** (`exportShipments: true`) in the released connection,
 enable the **Bestellungen** job, and install companion 0.1.13 or later. In

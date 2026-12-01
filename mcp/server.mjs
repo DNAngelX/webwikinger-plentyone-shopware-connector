@@ -11,6 +11,7 @@ import { orderStatusActions } from "../relay/order-status.mjs";
 import { orderDocumentTypes } from "../relay/order-document.mjs";
 import { syncActiveOrderAddresses } from "../relay/order-address-change.mjs";
 import { syncActiveOrderPaymentMethod } from "../relay/order-payment-method.mjs";
+import { previewActiveOrderCancellation } from "../relay/order-cancellation.mjs";
 import { providerReferenceTypes } from "../relay/order-payment-reference.mjs";
 import { reviewLegacyProducts } from "../relay/legacy-product-preflight.mjs";
 import { legacyReferenceId } from "../relay/legacy-product-references.mjs";
@@ -87,6 +88,8 @@ const configuration = z.strictObject({
     importOrderPaymentMethodChanges: z.boolean().optional(),
     exportAmazonPayReference: z.boolean().optional(),
     orderStatusExports: z.partialRecord(orderStatusAction, z.number().positive()).optional(),
+    orderCancellationImport: z.strictObject({ maxStatusId: z.number().positive(), customerStatusId: z.number().positive(),
+        fallbackStatusId: z.number().positive() }).optional(),
     orderDocumentExports: z.array(orderDocumentType).max(4).optional(),
     channelAssignments: z.array(z.strictObject({
         shopwareSalesChannelId: key,
@@ -593,6 +596,20 @@ if (process.env.SHOPWARE_CONNECTOR_URL) {
             after: z.string().regex(/^[1-9]\d{0,18}$/).optional() },
         annotations: { readOnlyHint: true },
     }, ({ salesChannelId, limit, after }) => shopwareCall(shop => shop.pendingOrderPaymentMethodChanges(salesChannelId, limit, after)));
+
+    const orderCancellation = orderChange(previewActiveOrderCancellation, 'order_cancellation_preview_failed');
+    server.registerTool("order_cancellation_preview", {
+        description: "Check whether a confirmed Shopware cancellation would change the status of the linked PlentyONE order.",
+        inputSchema: orderChangeInput,
+        annotations: { readOnlyHint: true },
+    }, input => orderCancellation(input, false));
+
+    server.registerTool("shopware_pending_order_cancellations", {
+        description: "Read confirmed Shopware cancellations waiting for the PlentyONE order worker.",
+        inputSchema: { salesChannelId: shopwareId, limit: z.number().int().min(1).max(100).optional(),
+            after: z.string().regex(/^[1-9]\d{0,18}$/).optional() },
+        annotations: { readOnlyHint: true },
+    }, ({ salesChannelId, limit, after }) => shopwareCall(shop => shop.pendingOrderCancellations(salesChannelId, limit, after)));
 
     server.registerTool("shopware_pending_order_payments", {
         description: "Read fully paid Shopware transactions pending transfer for existing PlentyONE orders. Requires companion 0.1.9 or later.",

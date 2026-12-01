@@ -31,6 +31,7 @@ final class OrderOutboxController
         private readonly OrderOutbox $outbox,
         private readonly OrderAddressOutbox $addressChanges,
         private readonly OrderPaymentMethodOutbox $paymentMethodChanges,
+        private readonly OrderCancellationOutbox $cancellations,
     ) {
     }
 
@@ -39,7 +40,7 @@ final class OrderOutboxController
     public function health(): JsonResponse
     {
         return new JsonResponse(['protocol' => 1, 'orderOutbox' => true, 'orderPayments' => true, 'orderCaptures' => true, 'orderRefunds' => true,
-            'orderAddressChanges' => true, 'orderPaymentMethodChanges' => true]);
+            'orderAddressChanges' => true, 'orderPaymentMethodChanges' => true, 'orderCancellations' => true]);
     }
 
     #[Route(path: '/channels/{salesChannelId}/pending-payments', name: 'api.action.webwikinger_plenty.pending_payments',
@@ -77,6 +78,22 @@ final class OrderOutboxController
         return $this->pendingChanges($salesChannelId, $request, $this->paymentMethodChanges, 'order_payment_method');
     }
 
+    #[Route(path: '/channels/{salesChannelId}/pending-cancellation-changes', name: 'api.action.webwikinger_plenty.pending_cancellations',
+        defaults: ['_acl' => ['order:read']], requirements: ['salesChannelId' => self::ID_PATTERN], methods: ['GET'])]
+    public function pendingCancellations(string $salesChannelId, Request $request): JsonResponse
+    {
+        return $this->pendingChanges($salesChannelId, $request, $this->cancellations, 'order_cancellation');
+    }
+
+    #[Route(path: '/channels/{salesChannelId}/orders/{orderId}/cancellation-source', name: 'api.action.webwikinger_plenty.cancellation_source',
+        defaults: ['_acl' => ['order:read']], requirements: ['salesChannelId' => self::ID_PATTERN, 'orderId' => self::ID_PATTERN], methods: ['GET'])]
+    public function cancellationSource(string $salesChannelId, string $orderId): JsonResponse
+    {
+        $enabled = $this->configuration->getBool(OrderPlacedSubscriber::CONFIG_KEY, $salesChannelId);
+        return new JsonResponse(['orderId' => $orderId, 'salesChannelId' => $salesChannelId,
+            'sourceVersion' => $enabled ? $this->cancellations->sourceVersion($salesChannelId, $orderId) : null]);
+    }
+
     private function pendingChanges(string $salesChannelId, Request $request, OrderChangeOutbox $outbox, string $kind): JsonResponse
     {
         $limit = filter_var($request->query->get('limit', '50'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 100]]);
@@ -101,6 +118,13 @@ final class OrderOutboxController
     public function confirmPaymentMethodChange(string $orderId, Request $request, Context $context): JsonResponse
     {
         return $this->confirmChange($orderId, $request, $context, $this->paymentMethodChanges, 'order_payment_method');
+    }
+
+    #[Route(path: '/orders/{orderId}/cancellation-changes/confirm', name: 'api.action.webwikinger_plenty.confirm_cancellation',
+        defaults: ['_acl' => ['order:read', 'order:update']], requirements: ['orderId' => self::ID_PATTERN], methods: ['PUT'])]
+    public function confirmCancellation(string $orderId, Request $request, Context $context): JsonResponse
+    {
+        return $this->confirmChange($orderId, $request, $context, $this->cancellations, 'order_cancellation');
     }
 
     private function confirmChange(string $orderId, Request $request, Context $context, OrderChangeOutbox $outbox, string $kind): JsonResponse

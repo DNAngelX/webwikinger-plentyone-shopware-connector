@@ -11,6 +11,7 @@ import { applyOrderStatus } from './order-status.mjs';
 import { applyOrderDocument } from './order-document.mjs';
 import { syncOrderAddresses } from './order-address-change.mjs';
 import { syncOrderPaymentMethod } from './order-payment-method.mjs';
+import { syncOrderCancellation } from './order-cancellation.mjs';
 import { sendAmazonPayReference } from './amazon-pay-reference.mjs';
 import { feedbackPage } from './order-feedback-source.mjs';
 import { plentyAccessToken } from './plenty-session.mjs';
@@ -107,6 +108,9 @@ try {
             { enabled: config.importOrderPaymentMethodChanges, kind: 'paymentMethod', supported: () => shop.supportsOrderPaymentMethodChanges(),
                 unavailable: 'shopware_payment_method_change_queue_unavailable', pending: cursor => shop.pendingOrderPaymentMethodChanges(channel, 25, cursor),
                 process: syncOrderPaymentMethod, confirm: entry => shop.confirmOrderPaymentMethodChange(entry, channel) },
+            { enabled: config.orderCancellationImport, kind: 'orderCancellation', supported: () => shop.supportsOrderCancellations(),
+                unavailable: 'shopware_order_cancellation_queue_unavailable', pending: cursor => shop.pendingOrderCancellations(channel, 25, cursor),
+                process: syncOrderCancellation, confirm: entry => shop.confirmOrderCancellation(entry, channel) },
         ].filter(mode => mode.enabled);
         for (const mode of orderChanges) {
             if (!await mode.supported()) throw new Error(mode.unavailable);
@@ -234,17 +238,22 @@ try {
                 for (const entry of changes.entries) {
                     const prior = entries.find(row => row.orderId === entry.orderId);
                     try {
-                        await mode.process(entry.orderId, assignment, config, { apply, shop, request, journal, beforeWrite,
+                        const { superseded = false } = await mode.process(entry.orderId, assignment, config, { apply, shop, request, journal, beforeWrite,
                             instance: origin.origin, expectedOrderId: entry.plentyOrderId, sourceVersion: entry.sourceVersion });
                         if (apply) {
                             await beforeWrite();
                             await mode.confirm(entry);
                         }
-                        if (!prior) entries.push({ orderId: entry.orderId, kind: mode.kind, status: apply ? 'confirmed' : 'ready' });
+                        if (!prior) entries.push({ orderId: entry.orderId, kind: mode.kind, status: apply ? 'confirmed' : 'ready',
+                            ...(apply && superseded ? { superseded } : {}) });
+                        else if (!superseded) delete prior.superseded;
                     } catch (error) {
                         const blocked = { kind: mode.kind, status: 'blocked', issue: safeError(error) };
                         if (!prior) entries.push({ orderId: entry.orderId, ...blocked });
-                        else if (prior.status !== 'blocked') Object.assign(prior, blocked);
+                        else if (prior.status !== 'blocked') {
+                            delete prior.superseded;
+                            Object.assign(prior, blocked);
+                        }
                     }
                 }
                 changeCursor = changes.nextCursor;

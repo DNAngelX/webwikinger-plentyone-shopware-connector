@@ -145,6 +145,14 @@ rejected(fn () => ShipmentOrder::scope(array_replace($shipmentDelivery, ['plenty
 $statusDraft = SetupConfiguration::normalize($shipmentDraft + ['orderStatusExports' => ['returnDelivery' => 9.1, 'process' => 6]]);
 same(['process' => 6.0, 'returnDelivery' => 9.1], $statusDraft['orderStatusExports'], 'Normalize status mappings and revisions');
 rejected(fn () => SetupConfiguration::normalize($shipmentDraft + ['orderStatusExports' => ['process' => 7, 'cancel' => 7]]), 'orderStatusExports');
+$cancellation = ['maxStatusId' => 6.1, 'customerStatusId' => 8, 'fallbackStatusId' => 8.2];
+$cancellationDraft = SetupConfiguration::normalize($draft + ['orderCancellationImport' => $cancellation]);
+same(['maxStatusId' => 6.1, 'customerStatusId' => 8.0, 'fallbackStatusId' => 8.2], $cancellationDraft['orderCancellationImport'],
+    'Normalize the status limit and both cancellation targets');
+same(true, in_array('order_cancellation_job_required', SetupConfiguration::warnings($cancellationDraft), true),
+    'Cancellation import requires the order job');
+rejected(fn () => SetupConfiguration::normalize($draft + ['orderCancellationImport' => ['maxStatusId' => 6]]), 'orderCancellationImport');
+rejected(fn () => SetupConfiguration::normalize($draft + ['orderCancellationImport' => array_replace($cancellation, ['fallbackStatusId' => 0])]), 'orderCancellationImport');
 $returnOrder = array_replace($shipmentDelivery, ['typeId' => 3, 'statusId' => 9.1]);
 $returnScope = ShipmentOrder::scope($returnOrder, $shipmentSale, 'returnDelivery');
 same($shipmentChannel, ShipmentOrder::channel($returnScope, $statusDraft, 'returnDelivery'), 'Match a return order to the configured status');

@@ -300,12 +300,32 @@ export class ShopwareAdmin {
         return result?.protocol === 1 && result.orderPaymentMethodChanges === true;
     }
 
+    async supportsOrderCancellations() {
+        const result = await this.#request('/api/_action/webwikinger-plenty/v1/health');
+        return result?.protocol === 1 && result.orderCancellations === true;
+    }
+
     async pendingOrderAddressChanges(salesChannelId, limit = 50, cursor = null) {
         return this.#pendingOrderChanges(salesChannelId, limit, cursor, 'address', 'order_address');
     }
 
     async pendingOrderPaymentMethodChanges(salesChannelId, limit = 50, cursor = null) {
         return this.#pendingOrderChanges(salesChannelId, limit, cursor, 'payment-method', 'order_payment_method');
+    }
+
+    async pendingOrderCancellations(salesChannelId, limit = 50, cursor = null) {
+        return this.#pendingOrderChanges(salesChannelId, limit, cursor, 'cancellation', 'order_cancellation');
+    }
+
+    async orderCancellationSource(salesChannelId, orderId) {
+        if (![salesChannelId, orderId].every(value => shopwareId.test(value ?? ''))) throw new Error('order_cancellation_request_invalid');
+        const path = '/api/_action/webwikinger-plenty/v1/channels/' + salesChannelId + '/orders/' + orderId + '/cancellation-source';
+        const result = await this.#request(path);
+        if (result?.orderId !== orderId || result.salesChannelId !== salesChannelId
+            || (result.sourceVersion !== null && !/^[a-f0-9]{64}$/.test(result.sourceVersion ?? ''))) {
+            throw new Error('order_cancellation_source_invalid');
+        }
+        return result.sourceVersion;
     }
 
     async #pendingOrderChanges(salesChannelId, limit, cursor, suffix, kind) {
@@ -322,6 +342,10 @@ export class ShopwareAdmin {
 
     async confirmOrderPaymentMethodChange(entry, salesChannelId) {
         return this.#confirmOrderChange(entry, salesChannelId, 'payment-method', 'order_payment_method');
+    }
+
+    async confirmOrderCancellation(entry, salesChannelId) {
+        return this.#confirmOrderChange(entry, salesChannelId, 'cancellation', 'order_cancellation');
     }
 
     async #confirmOrderChange({ orderId, plentyOrderId, sourceVersion }, salesChannelId, suffix, kind) {

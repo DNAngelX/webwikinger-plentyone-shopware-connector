@@ -103,7 +103,8 @@
             <p>Die Flow-Aktion benötigt eine Amazon-Pay-Zahlungszuordnung und einen HTTPS-Endpunkt mit Schlüssel im Relay.</p>
           </details>
           <details id="order-status-exports">
-            <summary>Status an Shopware melden</summary>
+            <summary>Bestellstatus und Stornos abgleichen</summary>
+            <h4>Status an Shopware melden</h4>
             <p>Trage für jede gewünschte Aktion die auslösende PlentyONE-Status-ID ein und verwende denselben Status im Flow. Leere Felder lassen die Aktion ausgeschaltet.</p>
             <div class="fields">
               <label>Bestellung in Bearbeitung<input name="orderStatus_process" type="number" min="0.01" step="any" list="order-status-reference"></label>
@@ -111,6 +112,13 @@
               <label>Bestellung stornieren<input name="orderStatus_cancel" type="number" min="0.01" step="any" list="order-status-reference"></label>
               <label>Lieferung stornieren<input name="orderStatus_cancelDelivery" type="number" min="0.01" step="any" list="order-status-reference"></label>
               <label>Lieferung als retourniert melden<input name="orderStatus_returnDelivery" type="number" min="0.01" step="any" list="order-status-reference"></label>
+            </div>
+            <h4>Stornos aus Shopware übernehmen</h4>
+            <p>Fülle alle drei Felder aus, um den Import zu aktivieren. Der Bestelljob berücksichtigt bestätigte Aufträge ohne gebuchten Warenausgang.</p>
+            <div class="fields">
+              <label>Höchster Status für Stornoübernahme<input name="orderCancellation_maxStatusId" type="number" min="0.01" step="any" list="order-status-reference"></label>
+              <label>Storno-Zielstatus bei Status unter 5<input name="orderCancellation_customerStatusId" type="number" min="0.01" step="any" list="order-status-reference"></label>
+              <label>Storno-Zielstatus ab Status 5<input name="orderCancellation_fallbackStatusId" type="number" min="0.01" step="any" list="order-status-reference"></label>
             </div>
             <datalist id="order-status-reference"></datalist>
             <p id="order-status-reference-notice" role="status" hidden></p>

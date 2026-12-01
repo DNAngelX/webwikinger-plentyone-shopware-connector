@@ -18,7 +18,7 @@ abstract class OrderChangeOutbox
     protected const SOURCE_VERSION = '';
     protected const RECEIPT_TABLE = '';
 
-    public function __construct(private readonly Connection $database)
+    public function __construct(protected readonly Connection $database)
     {
     }
 

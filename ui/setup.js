@@ -100,6 +100,7 @@ const warningLabels = {
     order_payment_method_job_required: 'Aktiviere für geänderte Zahlungsarten den Job Bestellungen.',
     amazon_pay_reference_setup_required: 'Aktiviere den Job Bestellungen und wähle Amazon Pay als Anbieterreferenz einer Zahlungszuordnung.',
     order_status_job_required: 'Aktiviere für Statusmeldungen den Job Bestellungen.',
+    order_cancellation_job_required: 'Aktiviere für Stornos aus Shopware den Job Bestellungen.',
     order_document_job_required: 'Aktiviere für die Belegübertragung den Job Bestellungen.',
     payment_export_order_job_required: 'Aktiviere für den Zahlungsstatusabgleich den Job Bestellungen.',
     price_currency_required: 'Für den Preisabgleich fehlt die Shopware-Währungs-ID.',
@@ -176,6 +177,13 @@ const orderFailureLabels = {
     order_payment_method_target_unsupported: 'Der PlentyONE-Auftrag erfüllt die Voraussetzungen zum Ändern der Zahlungsart nicht. Prüfe Buchungen, Belege und Versandstatus.',
     order_payment_method_has_payments: 'Zum PlentyONE-Auftrag sind bereits Zahlungen erfasst. Prüfe die Zahlungsart im Auftrag.',
     order_payment_method_state_changed: 'Die Zahlungstransaktion oder der Auftrag wurde beim Abgleich geändert. Der nächste Lauf prüft den aktuellen Stand.',
+    order_cancellation_state_changed: 'Der Shopware-Storno oder der PlentyONE-Auftrag hat sich geändert. Der nächste Lauf prüft den aktuellen Stand.',
+    order_cancellation_target_unsupported: 'Prüfe den Status, die Versanddaten und die Sperre des PlentyONE-Auftrags.',
+    order_cancellation_source_unverified: 'Der PlentyONE-Auftrag konnte der stornierten Shopware-Bestellung nicht eindeutig zugeordnet werden.',
+    order_cancellation_shipments_unverified: 'Die Lieferaufträge konnten nicht vollständig geprüft werden. Der Storno bleibt offen.',
+    order_cancellation_destination_unverified: 'Die bestätigte Bestellzuordnung für den Shopware-Storno stimmt nicht überein.',
+    order_cancellation_confirmation_mismatch: 'Der Zielstatus wurde in PlentyONE nach dem Speichern nicht bestätigt.',
+    shopware_order_cancellation_queue_unavailable: 'Aktualisiere das Shopware-Plugin, damit der Bestelljob Stornos abrufen kann.',
     order_provider_reference_missing: 'Die erwartete Referenz des Zahlungsanbieters fehlt in der Shopware-Bestellung.',
     order_provider_reference_invalid: 'Die Anbieterreferenz hat ein ungültiges Format. Prüfe die Zahlungszuordnung.',
     order_provider_reference_conflict: 'Bestellung und Zahlungstransaktion enthalten unterschiedliche Anbieterreferenzen.',
@@ -423,6 +431,10 @@ async function api(path, body) {
         }
         if (data.field === 'orderStatusExports') {
             throw new Error('Prüfe die PlentyONE-Status-IDs. Bearbeitung, Abschluss und Bestellstorno brauchen unterschiedliche Status.');
+        }
+        if (data.field === 'orderCancellationImport') {
+            document.getElementById('order-status-exports').open = true;
+            throw new Error('Trage für den Stornoimport alle drei positiven Status-IDs ein oder leere alle Felder.');
         }
         if (data.field === 'orderImport') {
             throw new Error('Prüfe Standort-ID, Lager-ID, Startstatus und den dreistelligen Währungscode.');
@@ -1163,6 +1175,9 @@ function configuration() {
     const orderStatusExports = Object.fromEntries([...fields]
         .filter(([name, value]) => name.startsWith('orderStatus_') && value !== '')
         .map(([name, value]) => [name.slice('orderStatus_'.length), Number(value)]));
+    const orderCancellationImport = Object.fromEntries([...fields]
+        .filter(([name, value]) => name.startsWith('orderCancellation_') && value !== '')
+        .map(([name, value]) => [name.slice('orderCancellation_'.length), Number(value)]));
     const orderDocumentExports = fields.getAll('orderDocumentExports');
     const normalized = {};
     for (const [kind, entries] of Object.entries(mappings)) {
@@ -1217,6 +1232,7 @@ function configuration() {
         ...(fields.has('importOrderPaymentMethodChanges') ? { importOrderPaymentMethodChanges: true } : {}),
         ...(fields.has('exportAmazonPayReference') ? { exportAmazonPayReference: true } : {}),
         ...(Object.keys(orderStatusExports).length ? { orderStatusExports } : {}),
+        ...(Object.keys(orderCancellationImport).length ? { orderCancellationImport } : {}),
         ...(orderDocumentExports.length ? { orderDocumentExports } : {}),
         channelAssignments: channel.map(row => ({ plentyReferrerId: Number(row.plentyId), shopwareSalesChannelId: row.shopwareId })),
         mappings: typedMappings,
@@ -1381,6 +1397,9 @@ async function openDraft(revision) {
         form.elements.namedItem('exportAmazonPayReference').checked = config.exportAmazonPayReference === true;
         for (const input of form.querySelectorAll('input[name^=orderStatus_]')) {
             input.value = config.orderStatusExports?.[input.name.slice('orderStatus_'.length)] ?? '';
+        }
+        for (const input of form.querySelectorAll('input[name^=orderCancellation_]')) {
+            input.value = config.orderCancellationImport?.[input.name.slice('orderCancellation_'.length)] ?? '';
         }
         for (const input of form.querySelectorAll('input[name=orderDocumentExports]')) {
             input.checked = config.orderDocumentExports?.includes(input.value) === true;
