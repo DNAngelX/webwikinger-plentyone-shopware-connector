@@ -1192,6 +1192,22 @@ async function loadRunHistory(runId = null) {
                 }
                 outcome.append(details);
             }
+            if (entry.referenceFailures?.length) {
+                const details = document.createElement('details');
+                const summary = document.createElement('summary');
+                summary.textContent = entry.counts.failed === 1 ? '1 Stammdatensatz blockiert' : entry.counts.failed + ' Stammdatensätze blockiert';
+                const failures = document.createElement('ul');
+                for (const { kind, plentyId, code } of entry.referenceFailures) {
+                    const item = document.createElement('li');
+                    const reference = document.createElement('code');
+                    reference.textContent = 'PlentyONE ' + plentyId + ' · ' + code;
+                    item.textContent = (productReferenceLabels[kind] ?? 'Stammdaten') + ' · ' + referenceFailureMessage(code);
+                    item.append(document.createElement('br'), reference);
+                    failures.append(item);
+                }
+                details.append(summary, failures);
+                outcome.append(details);
+            }
             row.insertCell().textContent = entry.counts.confirmed + ' von ' + entry.counts.scanned
                 + (entry.counts.unchanged ? ' · ' + entry.counts.unchanged + ' unverändert' : '')
                 + (entry.job === 'orders' && entry.counts.skipped ? ' · ' + entry.counts.skipped + ' überholt' : '');
@@ -1208,6 +1224,14 @@ async function loadRunHistory(runId = null) {
     }
 }
 runsButton.addEventListener('click', () => loadRunHistory());
+
+function referenceFailureMessage(code) {
+    if (code === 'reference_source_unavailable') return 'Der Datensatz fehlt in PlentyONE oder enthält unvollständige Angaben.';
+    if (code.endsWith(':catalogue_reference_manual_conflict')) return 'Die Ziel-ID gehört in Shopware zu einem manuell gepflegten Datensatz.';
+    if (code.endsWith(':catalogue_reference_scope_conflict')) return 'Eine andere Verbindung verwaltet die Ziel-ID in Shopware.';
+    if (code.startsWith('catalogue_reference_unconfirmed')) return 'Shopware hat die aktualisierten Stammdaten nicht bestätigt.';
+    return 'Die Stammdaten konnten nicht übertragen werden.';
+}
 
 async function loadReference(page, search = referenceSearch.value.trim()) {
     const kind = referenceKind.value;

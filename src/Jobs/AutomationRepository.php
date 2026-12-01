@@ -115,6 +115,7 @@ class AutomationRepository
             'price-stock' => ($jobs['prices'] ?? false) || ($jobs['stocks'] ?? false),
             'images' => $jobs['images'] ?? false,
             'orders' => $jobs['orders'] ?? false,
+            'reference-data' => $jobs['referenceData'] ?? false,
             'exportShipments' => $draft?->configuration['exportShipments'] ?? false,
             'orderStatusExports' => array_merge(array_keys($draft?->configuration['orderStatusExports'] ?? []),
                 ShipmentOrder::paymentStatusEnabled($draft?->configuration ?? []) ? ['payment'] : []),

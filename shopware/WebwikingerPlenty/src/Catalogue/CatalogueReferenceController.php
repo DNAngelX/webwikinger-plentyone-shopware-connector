@@ -1,0 +1,102 @@
+<?php
+// SPDX-License-Identifier: GPL-3.0-only
+
+declare(strict_types=1);
+
+namespace Webwikinger\Plenty\Catalogue;
+
+use Shopware\Core\Defaults;
+use Shopware\Core\Framework\Context;
+use Shopware\Core\Framework\Routing\ApiRouteScope;
+use Shopware\Core\PlatformRequest;
+use Symfony\Component\HttpFoundation\JsonResponse;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\Routing\Attribute\Route;
+
+#[Route(path: '/api/_action/webwikinger-plenty/v1/catalogue-references', defaults: [PlatformRequest::ATTRIBUTE_ROUTE_SCOPE => [ApiRouteScope::ID]])]
+final class CatalogueReferenceController
+{
+    private const ID = '[a-f0-9]{32}';
+
+    public function __construct(private readonly CatalogueReferences $references)
+    {
+    }
+
+    #[Route(path: '/manufacturer/{id}', name: 'api.action.webwikinger_plenty.managed_manufacturer', methods: ['PUT'],
+        requirements: ['id' => self::ID], defaults: ['kind' => 'manufacturer', '_acl' => ['product_manufacturer:read', 'product_manufacturer:create', 'product_manufacturer:update']])]
+    #[Route(path: '/unit/{id}', name: 'api.action.webwikinger_plenty.managed_unit', methods: ['PUT'],
+        requirements: ['id' => self::ID], defaults: ['kind' => 'unit', '_acl' => ['unit:read', 'unit:create', 'unit:update']])]
+    #[Route(path: '/deliveryTime/{id}', name: 'api.action.webwikinger_plenty.managed_delivery_time', methods: ['PUT'],
+        requirements: ['id' => self::ID], defaults: ['kind' => 'deliveryTime', '_acl' => ['delivery_time:read', 'delivery_time:create', 'delivery_time:update']])]
+    #[Route(path: '/tag/{id}', name: 'api.action.webwikinger_plenty.managed_tag', methods: ['PUT'],
+        requirements: ['id' => self::ID], defaults: ['kind' => 'tag', '_acl' => ['tag:read', 'tag:create', 'tag:update']])]
+    public function update(string $id, string $kind, Request $request, Context $context): JsonResponse
+    {
+        if ($context->getVersionId() !== Defaults::LIVE_VERSION || $context->getLanguageId() !== Defaults::LANGUAGE_SYSTEM) {
+            return new JsonResponse(['error' => 'catalogue_reference_context_invalid'], 409);
+        }
+        $body = json_decode($request->getContent(), true);
+        $scope = $body['scope'] ?? null;
+        $fields = $body['fields'] ?? null;
+        if (!is_string($scope) || preg_match('/\A[a-f0-9]{64}\z/', $scope) !== 1 || !self::validFields($kind, $fields)) {
+            return new JsonResponse(['error' => 'catalogue_reference_input_invalid'], 422);
+        }
+
+        $result = $this->references->apply($kind, $id, $scope, $fields, $context);
+
+        return new JsonResponse($result, isset($result['error']) ? 409 : 200);
+    }
+
+    private static function validFields(string $kind, $fields): bool
+    {
+        if (!is_array($fields) || !self::text($fields['name'] ?? null, 255)) {
+            return false;
+        }
+        $allowed = match ($kind) {
+            'manufacturer' => ['description', 'link'],
+            'unit' => ['shortCode', 'translations'],
+            'deliveryTime' => ['min', 'max', 'unit', 'translations'],
+            default => [],
+        };
+        if (array_diff(array_keys($fields), ['name', ...$allowed]) !== []) {
+            return false;
+        }
+        $translations = $fields['translations'] ?? [];
+        if (!is_array($translations) || count($translations) > 100) {
+            return false;
+        }
+        foreach ($translations as $language => $translation) {
+            if (!is_string($language) || $language === Defaults::LANGUAGE_SYSTEM || preg_match('/\A' . self::ID . '\z/', $language) !== 1
+                || !is_array($translation) || array_keys($translation) !== ['name'] || !self::text($translation['name'], 255)) {
+                return false;
+            }
+        }
+
+        return match ($kind) {
+            'manufacturer' => self::validManufacturer($fields),
+            'unit' => self::text($fields['shortCode'] ?? null, 255),
+            'deliveryTime' => is_int($fields['min'] ?? null) && $fields['min'] >= 0
+                && ($fields['max'] ?? null) === $fields['min'] && ($fields['unit'] ?? null) === 'day',
+            default => true,
+        };
+    }
+
+    private static function validManufacturer(array $fields): bool
+    {
+        $description = $fields['description'] ?? null;
+        $link = $fields['link'] ?? null;
+        if (($description !== null && !self::text($description, 16000, true)) || ($link !== null && !self::text($link, 255))) {
+            return false;
+        }
+        $url = $link === null ? false : parse_url($link);
+
+        return $link === null || (is_array($url) && in_array(strtolower($url['scheme'] ?? ''), ['http', 'https'], true)
+            && !empty($url['host']) && !isset($url['user']) && !isset($url['pass']));
+    }
+
+    private static function text($value, int $max, bool $multiline = false): bool
+    {
+        return is_string($value) && $value !== '' && trim($value) === $value && strlen($value) <= $max
+            && preg_match($multiline ? '/[\x00\x7f]/' : '/[\x00-\x1f\x7f]/', $value) === 0;
+    }
+}

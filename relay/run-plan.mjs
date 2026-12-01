@@ -8,6 +8,7 @@ import { catalogueObservations, publishObservations } from './catalogue-diagnost
 import { retryOutcomes } from './catalogue-retry-outcomes.mjs';
 import { automationGuard } from './automation-guard.mjs';
 import { applyCrossSelling, catalogueOwnershipScope } from './cross-selling.mjs';
+import { referenceDataPlans, referencesForProduct } from './reference-data.mjs';
 
 const revisionPattern = /^[a-f0-9]{64}$/;
 const shopwareId = /^[a-f0-9]{32}$/;
@@ -179,17 +180,19 @@ try {
     if (priceStock) query.set('job', 'price-stock');
     const exportCrossSelling = draft.configuration.exportCrossSelling === true;
     const exportVisibility = !priceStock && !imagesOnly && draft.configuration.exportProductVisibility === true;
+    const provisionReferences = !priceStock && !imagesOnly && jobs.referenceData === true;
     const attributeGroups = new Map((draft.configuration.variantAttributeGroups ?? []).map(row => [row.attributeId, row.shopwareGroupId]));
     const nativeOptions = draft.configuration.mappings?.variantOption?.length > 0 || attributeGroups.size > 0;
     const provisionOptions = !priceStock && !imagesOnly && attributeGroups.size > 0;
     if (imagesOnly && (draft.configuration.dynamicProperties?.length || exportCrossSelling || draft.configuration.exportProductVisibility || priceContexts.length
-        || nativeOptions || Array.isArray(advancedPrices) || purchaseCurrency)) {
+        || nativeOptions || Array.isArray(advancedPrices) || purchaseCurrency || jobs.referenceData)) {
         query.set('job', 'images');
     }
     if (targeted) query.set('variationIds', variationIds.join(','));
     if (page !== null) query.set('page', String(page));
     const previewPath = api + 'setup/drafts/' + revision + '/catalogue-preview?' + query;
     const expectedSources = [
+        ...(provisionReferences ? [['referenceDataSource', 'catalogue', 'catalogue_reference_source_unavailable']] : []),
         ...(exportVisibility ? [['productVisibilitySource', 'variationMarkets', 'product_visibility_source_unavailable']] : []),
         ...(!priceStock && !imagesOnly && exportCrossSelling ? [['exportCrossSelling', true, 'cross_selling_source_unavailable']] : []),
         ...(!priceStock && !imagesOnly && nativeOptions ? [['variantOptionSource', 'attributes', 'variant_option_source_unavailable']] : []),
@@ -234,7 +237,8 @@ try {
             || product.purchasePrices[0]?.currencyId !== purchaseCurrency))) {
         throw new Error('purchase_price_source_unavailable');
     }
-    if (apply && (contextual || advanced || purchasePrices || provisionOptions || (!priceStock && !imagesOnly && (exportCrossSelling
+    const referencePlans = provisionReferences ? referenceDataPlans(preview, draft.configuration) : new Map();
+    if (apply && (contextual || advanced || purchasePrices || provisionOptions || provisionReferences || (!priceStock && !imagesOnly && (exportCrossSelling
         || preview.products.some(product => Object.hasOwn(product, 'catalogueAssociations')))))) {
         guard = true;
         await beforeWrite();
@@ -307,6 +311,7 @@ try {
         const mappedIds = new Set([...overrides.values()].filter(Boolean));
         const propertyOptions = new Map();
         const variantOptions = new Map();
+        const referenceWrites = new Map();
         const products = new Map(preview.products.map(product => [product.id, product]));
         const targets = new Set([...products.keys(), ...plans.keys()]);
         const crossSellingPlans = [];
@@ -355,6 +360,14 @@ try {
                     await shopware.confirmImageProduct(id, productNumber);
                     summary.confirmed.push({ id, productNumber });
                 } else {
+                    for (const target of referencesForProduct(product, referencePlans)) {
+                        if (!referenceWrites.has(target)) {
+                            const plan = referencePlans.get(target);
+                            referenceWrites.set(target, plan.issue ? Promise.reject(new Error(plan.issue + ':' + plan.kind))
+                                : shopware.syncCatalogueReference(plan, associationScope, beforeWrite));
+                        }
+                        await referenceWrites.get(target);
+                    }
                     const { catalogueAssociations, dynamicPropertyOptions, crossSelling, attributeOptions, optionProvisioning,
                         advancedPrices: priceTiers, ...shopwareProduct } = product;
                     if (nativeOptions && mappedIds.has(product.id)) delete shopwareProduct.configuratorSettings;

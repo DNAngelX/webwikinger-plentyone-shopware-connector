@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { referenceDataPlans, referencesForProduct } from '../relay/reference-data.mjs';
+import { ShopwareAdmin } from '../relay/shopware.mjs';
+
+const config = { catalogueId: 'native', mappings: { unit: [{ plentyId: '7', shopwareId: 'c'.repeat(32) }] } };
+const tag = { kind: 'tag', plentyId: 7, shopwareId: 'a'.repeat(32), name: 'Example', translations: [] };
+const unit = { kind: 'unit', plentyId: 8, shopwareId: 'b'.repeat(32), name: 'Pieces', translations: [], fields: { shortCode: 'PCE' } };
+const preview = referenceData => ({ catalogueId: config.catalogueId, referenceDataSource: 'catalogue', referenceData });
+
+test('reference plans protect manual mappings and match each product only to relevant generated IDs', () => {
+    const plans = referenceDataPlans(preview([tag, unit]), config);
+    assert.deepEqual(referencesForProduct({ unitId: unit.shopwareId, catalogueAssociations: { tag: [tag.shopwareId, tag.shopwareId] },
+        manufacturerId: 'c'.repeat(32) }, plans), [unit.shopwareId, tag.shopwareId]);
+    assert.throws(() => referenceDataPlans(preview([{ ...unit, plentyId: 7 }]), config), /catalogue_reference_plan_invalid/);
+    assert.throws(() => referenceDataPlans(preview([tag, { ...tag, shopwareId: 'd'.repeat(32) }]), config), /catalogue_reference_plan_invalid/);
+    assert.throws(() => referenceDataPlans(preview([{ ...unit, fields: { shortCode: 'PCE', mediaId: 'e'.repeat(32) } }]), config), /catalogue_reference_plan_invalid/);
+    assert.equal(referenceDataPlans(preview([{ ...tag, issue: 'reference_source_unavailable' }]), config).size, 1);
+});
+
+test('Shopware reference writes obey the final guard and require a scoped confirmation', async () => {
+    const origin = 'https://shop.invalid';
+    const scope = 'd'.repeat(64);
+    const savedFetch = globalThis.fetch;
+    const shop = new ShopwareAdmin(origin, 'test');
+    let writes = 0;
+    let badReceipt = false;
+    try {
+        globalThis.fetch = async (target, options) => {
+            assert.equal(target, origin + '/api/_action/webwikinger-plenty/v1/catalogue-references/unit/' + unit.shopwareId);
+            assert.equal(options.method, 'PUT');
+            assert.deepEqual(JSON.parse(options.body), { scope, fields: { name: unit.name, shortCode: 'PCE' } });
+            writes++;
+            return Response.json({ kind: unit.kind, id: unit.shopwareId, scope: badReceipt ? 'e'.repeat(64) : scope, changed: false });
+        };
+        await assert.rejects(() => shop.syncCatalogueReference(unit, scope, async () => { throw new Error('connection_revision_not_active'); }),
+            /connection_revision_not_active/);
+        assert.equal(writes, 0);
+        assert.equal((await shop.syncCatalogueReference(unit, scope, async () => {})).changed, false);
+        badReceipt = true;
+        await assert.rejects(() => shop.syncCatalogueReference(unit, scope, async () => {}), /catalogue_reference_unconfirmed:unit/);
+    } finally {
+        globalThis.fetch = savedFetch;
+    }
+});

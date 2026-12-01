@@ -634,7 +634,7 @@ export class ShopwareAdmin {
         }
         const targetGroup = shopwareGroupId ?? this.#id('variant-attribute-group', scope, attributeId);
         if (shopwareGroupId === null) {
-            const labels = await this.#variantLabels(group);
+            const labels = await this.#referenceLabels(group);
             if (!allowChanges || !this.#automaticVariantGroups.has(targetGroup)) {
                 const existing = await this.#variantReference('property_group', targetGroup);
                 if (!allowChanges && existing === null) throw new Error('mapped_variant_option_conflict');
@@ -646,7 +646,7 @@ export class ShopwareAdmin {
             }
         }
 
-        const labels = await this.#variantLabels(option);
+        const labels = await this.#referenceLabels(option);
         const id = shopwareGroupId === null ? this.#id('variant-attribute-option', scope, attributeId, valueId, targetGroup)
             : this.#id('property-option', targetGroup, labels.name);
         const existing = await this.#variantReference('property_group_option', id);
@@ -679,7 +679,7 @@ export class ShopwareAdmin {
         return id;
     }
 
-    async #variantLabels(descriptor) {
+    async #referenceLabels(descriptor) {
         const name = value => typeof value === 'string' && value === value.trim() && value !== '' && Buffer.byteLength(value) <= 255;
         if (!name(descriptor?.name) || !Array.isArray(descriptor.translations) || descriptor.translations.length > 100
             || descriptor.translations.some(row => !/^[a-z]{2}$/.test(row?.language ?? '') || !name(row?.name))) {
@@ -737,6 +737,22 @@ export class ShopwareAdmin {
         if (!this.#variantLabelsMatch(saved, labels) || (fields.groupId !== undefined && saved.groupId !== fields.groupId)) {
             throw new Error('variant_option_provisioning_unconfirmed');
         }
+    }
+
+    async syncCatalogueReference(plan, scope, beforeWrite) {
+        const { kind, shopwareId: id } = plan;
+        if (!['manufacturer', 'deliveryTime', 'unit', 'tag'].includes(kind) || !shopwareId.test(id ?? '')
+            || !/^[a-f0-9]{64}$/.test(scope ?? '')) throw new Error('catalogue_reference_input_invalid');
+        const labels = await this.#referenceLabels(plan);
+        const fields = { name: labels.name, ...plan.fields,
+            ...(Object.keys(labels.translations).length ? { translations: labels.translations } : {}) };
+        await beforeWrite();
+        const path = '/api/_action/webwikinger-plenty/v1/catalogue-references/' + kind + '/' + id;
+        const receipt = await this.#request(path, { method: 'PUT', data: { scope, fields } });
+        if (receipt?.kind !== kind || receipt.id !== id || receipt.scope !== scope || typeof receipt.changed !== 'boolean') {
+            throw new Error('catalogue_reference_unconfirmed:' + kind);
+        }
+        return receipt;
     }
 
     async confirmTransferredOrder(id, plentyOrderId) {

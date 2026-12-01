@@ -38,7 +38,7 @@ final class ProductLinks
         return ['groups' => $groups, 'issues' => $issues];
     }
 
-    private static function ids($raw): ?array
+    public static function ids($raw): ?array
     {
         if (is_string($raw)) {
             $raw = trim($raw);

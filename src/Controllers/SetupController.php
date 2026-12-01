@@ -226,6 +226,30 @@ class SetupController extends Controller
         }
     }
 
+    public function referenceDataPreview(string $revision, Request $request, CatalogueService $catalogues, Application $application, Response $response)
+    {
+        if (!$this->administrator->allows($request)) {
+            return $this->forbidden($response);
+        }
+        $draft = $this->drafts->get($revision);
+        if ($draft === null) {
+            return $response->json(['error' => 'draft_not_found'], 404);
+        }
+        $page = filter_var($request->get('page', 1), FILTER_VALIDATE_INT);
+        if ($page === false || $page < 1 || $page > 10000) {
+            return $response->json(['error' => 'invalid_catalogue_page'], 422);
+        }
+        try {
+            $sourceKey = $application->getPlentyId() . ':' . $draft->connectionKey;
+
+            return $response->json($catalogues->referenceData($request, $draft->configuration, $sourceKey, $page));
+        } catch (InvalidArgumentException $exception) {
+            return $response->json(['error' => $exception->getMessage()], 422);
+        } catch (Throwable $exception) {
+            return $response->json(['error' => 'catalogue_reference_source_unavailable'], 502);
+        }
+    }
+
     public function saveRun(string $revision, Request $request, Response $response, RunRepository $runs)
     {
         if (!$this->administrator->allows($request)) {

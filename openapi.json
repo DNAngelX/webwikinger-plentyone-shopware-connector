@@ -638,7 +638,7 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "job": {"enum": ["catalogue", "price-stock", "images", "orders"]},
+                  "job": {"enum": ["catalogue", "price-stock", "images", "orders", "reference-data"]},
                   "expectedVersion": {"anyOf": [{"type": "string", "pattern": "^[a-f0-9]{64}$"}, {"type": "null"}]},
                   "intervalMinutes": {"type": ["integer", "null"], "minimum": 1, "maximum": 10080}
                 },
@@ -677,7 +677,7 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "job": {"enum": ["catalogue", "price-stock", "images", "orders"]},
+                  "job": {"enum": ["catalogue", "price-stock", "images", "orders", "reference-data"]},
                   "expectedVersion": {"anyOf": [{"type": "string", "pattern": "^[a-f0-9]{64}$"}, {"type": "null"}]},
                   "requestKey": {"type": "string", "pattern": "^[a-f0-9]{32}$"}
                 },
@@ -1583,6 +1583,30 @@
         ]
       }
     },
+    "/setup/drafts/{revision}/reference-data-preview": {
+      "get": {
+        "operationId": "previewCatalogueReferenceData",
+        "summary": "Plan unmapped catalogue manufacturers, delivery times, units and tags",
+        "parameters": [
+          {"name": "revision", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"}},
+          {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000, "default": 1}}
+        ],
+        "responses": {
+          "200": {"description": "Reference data from one native catalogue page", "content": {"application/json": {"schema": {
+            "type": "object", "required": ["catalogueId", "page", "nextPage", "referenceDataSource", "referenceData"],
+            "properties": {
+              "catalogueId": {"type": "string"}, "page": {"type": "integer"}, "nextPage": {"type": ["integer", "null"]},
+              "referenceDataSource": {"const": "catalogue"},
+              "referenceData": {"type": "array", "items": {"$ref": "#/components/schemas/CatalogueReferencePlan"}}
+            }
+          }}}},
+          "403": {"description": "Administrator required"},
+          "404": {"description": "Draft not found"},
+          "422": {"description": "Invalid catalogue or reference data job disabled"},
+          "502": {"description": "The reference data source is unavailable"}
+        }
+      }
+    },
     "/setup/drafts/{revision}/catalogue-preview": {
       "get": {
         "operationId": "previewCatalogue",
@@ -1652,6 +1676,8 @@
                     "variantOptionProvisioning": { "const": true, "description": "The preview can plan missing Shopware variant options." },
                     "exportCrossSelling": { "const": true, "description": "This plan includes Cross-Selling for main variations." },
                     "productVisibilitySource": { "const": "variationMarkets", "description": "Product sales channels were planned from PlentyONE variation markets and the connection assignments." },
+                    "referenceDataSource": {"const": "catalogue"},
+                    "referenceData": {"type": "array", "items": {"$ref": "#/components/schemas/CatalogueReferencePlan"}},
                     "job": { "const": "price-stock" },
                     "selected": { "type": "object", "properties": {
                       "stocks": { "type": "boolean" }, "prices": { "type": "boolean" }
@@ -1942,7 +1968,7 @@
                 "type": "object",
                 "properties": {
                   "id": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
-                  "job": {"enum": ["catalogue", "price-stock", "images", "orders", "catalogue-retry"]},
+                  "job": {"enum": ["catalogue", "price-stock", "images", "orders", "reference-data", "catalogue-retry"]},
                   "trigger": {"enum": ["manual", "schedule", "queue"]},
                   "revision": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
                   "startedAt": {"type": "integer", "minimum": 1},
@@ -1957,7 +1983,7 @@
             "items": {
               "type": "object",
               "properties": {
-                "job": {"enum": ["catalogue", "price-stock", "images", "orders"]},
+                "job": {"enum": ["catalogue", "price-stock", "images", "orders", "reference-data"]},
                 "available": {"type": "boolean"},
                 "version": {"anyOf": [{"type": "string", "pattern": "^[a-f0-9]{64}$"}, {"type": "null"}]},
                 "intervalMinutes": {"type": ["integer", "null"], "minimum": 1, "maximum": 10080},
@@ -1979,7 +2005,7 @@
         "type": "object",
         "properties": {
           "id": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
-          "job": {"enum": ["catalogue", "price-stock", "images", "orders", "catalogue-retry"]},
+          "job": {"enum": ["catalogue", "price-stock", "images", "orders", "reference-data", "catalogue-retry"]},
           "trigger": {"enum": ["manual", "schedule", "queue"]},
           "revision": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
           "startedAt": {"type": "integer", "minimum": 1}
@@ -1990,7 +2016,7 @@
         "type": "object",
         "properties": {
           "id": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
-          "job": {"enum": ["catalogue", "price-stock", "images", "orders", "catalogue-retry"]},
+          "job": {"enum": ["catalogue", "price-stock", "images", "orders", "reference-data", "catalogue-retry"]},
           "trigger": {"enum": ["manual", "schedule", "queue"]},
           "revision": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
           "startedAt": {"anyOf": [{"type": "integer", "minimum": 1}, {"type": "null"}]},
@@ -2109,7 +2135,7 @@
           "runKey": { "type": "string", "pattern": "^[a-f0-9]{32}$" },
           "automationId": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
           "retryId": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-          "job": { "enum": ["catalogue", "price-stock", "images", "orders"], "default": "catalogue" },
+          "job": { "enum": ["catalogue", "price-stock", "images", "orders", "reference-data"], "default": "catalogue" },
           "startedAt": { "type": "integer", "minimum": 1, "description": "Unix timestamp in seconds" },
           "finishedAt": { "type": "integer", "minimum": 1, "description": "Unix timestamp in seconds" },
           "interruption": { "type": ["string", "null"], "pattern": "^[a-zA-Z0-9_:.]{1,140}$" },
@@ -2125,6 +2151,15 @@
               },
               "required": ["orderId", "code"]
             }
+          },
+          "referenceFailures": {
+            "description": "First blocked records in a reference data run. Compare with counts.failed for the total.",
+            "type": "array", "maxItems": 25,
+            "items": {"type": "object", "required": ["kind", "plentyId", "code"], "properties": {
+              "kind": {"enum": ["manufacturer", "deliveryTime", "unit", "tag"]},
+              "plentyId": {"type": "integer", "minimum": 1},
+              "code": {"type": "string", "pattern": "^[a-zA-Z0-9_:.]{1,140}$"}
+            }}
           },
           "counts": {
             "type": "object",
@@ -2465,6 +2500,20 @@
       "ShopwareAssociationIds": {
         "type": "array", "maxItems": 100, "uniqueItems": true,
         "items": {"type": "string", "pattern": "^[a-f0-9]{32}$"}
+      },
+      "CatalogueReferencePlan": {
+        "type": "object", "required": ["kind", "plentyId", "shopwareId"],
+        "properties": {
+          "kind": {"enum": ["manufacturer", "deliveryTime", "unit", "tag"]},
+          "plentyId": {"type": "integer", "minimum": 1},
+          "shopwareId": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+          "issue": {"const": "reference_source_unavailable"},
+          "name": {"type": "string"},
+          "translations": {"type": "array", "items": {"type": "object", "required": ["language", "name"],
+            "properties": {"language": {"type": "string", "pattern": "^[a-z]{2}$"}, "name": {"type": "string"}}}},
+          "fields": {"type": "object"}
+        },
+        "oneOf": [{"required": ["issue"]}, {"required": ["name", "translations"]}]
       },
       "ProductReferenceMapping": {
         "type": "object",

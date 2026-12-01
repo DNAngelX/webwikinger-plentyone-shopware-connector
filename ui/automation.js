@@ -37,7 +37,7 @@ const automationErrors = {
     automation_lease_expired: 'Der Relay hat seinen Laufstatus nicht rechtzeitig erneuert.',
 };
 const automationJobLabels = {
-    catalogue: 'Produkte', 'price-stock': 'Preise und Bestände', images: 'Bilder', orders: 'Bestellungen',
+    catalogue: 'Produkte', 'price-stock': 'Preise und Bestände', images: 'Bilder', orders: 'Bestellungen', 'reference-data': 'Stammdaten',
     'catalogue-retry': 'Katalogwiederholung',
 };
 const automationRunLabels = {

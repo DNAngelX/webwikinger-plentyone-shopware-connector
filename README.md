@@ -80,6 +80,17 @@ including manufacturers, delivery times, units, categories, property selections
 and tags. Adding, editing or bulk-removing assignments updates the
 draft. Save it and release its revision to apply those changes to the relay.
 
+Enable **Stammdaten** to create and refresh manufacturers, availability-based
+delivery times, units and tags referenced in the native catalogue. Existing
+explicit mappings take precedence. The product relay prepares any required
+connector-owned references before writing the product. A separate reference
+data job can refresh those records without touching products via the
+Automation tab or `node relay/run-reference-data.mjs --apply`. The job keeps
+stable IDs and protects existing manual Shopware entities from overwrite.
+Preview its entries with `catalogue_reference_data_preview` via MCP or
+`GET /setup/drafts/{revision}/reference-data-preview` via REST.
+This requires PlentyONE 0.2.44 and companion 0.1.20.
+
 Enable **Sichtbarkeit in Shopware** in the connection or set
 `exportProductVisibility` through REST or MCP to publish products in mapped
 sales channels. The product preview shows the channels selected from the

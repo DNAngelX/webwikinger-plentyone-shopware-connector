@@ -8,6 +8,7 @@ use WebwikingerShopware\Setup\SetupConfiguration;
 use WebwikingerShopware\Setup\DomainChange;
 use WebwikingerShopware\Catalogue\ProductPreview;
 use WebwikingerShopware\Catalogue\ProductVisibilitySource;
+use WebwikingerShopware\Catalogue\ProductReferenceSource;
 use WebwikingerShopware\Catalogue\IssueInput;
 use WebwikingerShopware\Catalogue\RetryInput;
 use WebwikingerShopware\Jobs\AutomationInput;
@@ -19,6 +20,7 @@ require __DIR__ . '/../src/Setup/DomainChange.php';
 require __DIR__ . '/../src/Media/ImageWork.php';
 require __DIR__ . '/../src/Catalogue/ProductPreview.php';
 require __DIR__ . '/../src/Catalogue/ProductVisibilitySource.php';
+require __DIR__ . '/../src/Catalogue/ProductReferenceSource.php';
 require __DIR__ . '/../src/Catalogue/ProductDetails.php';
 require __DIR__ . '/../src/Catalogue/ProductLinks.php';
 require __DIR__ . '/../src/Catalogue/PropertyValues.php';
@@ -115,6 +117,24 @@ $costRow = ['variationId' => 91, 'productNumber' => 'COST-91', 'name' => 'Fixtur
     'priceGross' => '14.00', 'priceNet' => '12.00', 'purchasePriceGross' => '4.20', 'purchasePriceNet' => '3.50', 'stock' => 0];
 $costTaxes = [1 => str_repeat('a', 32)];
 $costReferences = ['purchasePriceCurrencyId' => $purchaseCurrency];
+$referenceRows = [
+    $costRow + ['plentyUnitId' => 3, 'plentyManufacturerId' => 8, 'plentyAvailabilityId' => 1, 'plentyTagIds' => '[4, 17]'],
+    ['variationId' => 92, 'plentyManufacturerId' => 77],
+    ['variationId' => 93, 'parentVariationId' => 92, 'plentyManufacturerId' => 99],
+];
+same(['manufacturer' => [], 'unit' => [3], 'deliveryTime' => [1], 'tag' => [4]],
+    ProductReferenceSource::used($referenceRows, ['manufacturer' => [8 => str_repeat('a', 32)], 'tag' => [17 => str_repeat('b', 32)]], [92 => null], null),
+    'Use only unmapped references from eligible catalogue rows');
+same(['name' => 'Stück', 'translations' => [['language' => 'de', 'name' => 'Stück'], ['language' => 'en', 'name' => 'Pieces']],
+    'fields' => ['shortCode' => 'PCE']], ProductReferenceSource::fields('unit', ['unitOfMeasurement' => 'PCE', 'names' => [
+        ['lang' => 'en', 'name' => 'Pieces'], ['lang' => 'de', 'name' => 'Stück'],
+    ]]), 'Preserve unit code and translated names');
+same(['name' => 'Sofort', 'translations' => [['language' => 'de', 'name' => 'Sofort']],
+    'fields' => ['min' => 0, 'max' => 0, 'unit' => 'day']], ProductReferenceSource::fields('deliveryTime',
+    ['averageDays' => 0, 'names' => [(object) ['lang' => 'de', 'name' => 'Sofort']]]), 'Allow immediate availability and SDK name objects');
+same(null, ProductReferenceSource::fields('manufacturer', ['name' => '']), 'A missing manufacturer name cannot generate a reference');
+same(['description' => 'Fixture', 'link' => null], ProductReferenceSource::fields('manufacturer',
+    ['name' => 'Fixture', 'comment' => 'Fixture', 'url' => 'https://user:password@example.invalid'])['fields'], 'Skip credentials in a manufacturer URL');
 $visibilityAssignments = [
     ['plentyReferrerId' => 6.1, 'shopwareSalesChannelId' => $shipmentChannel],
     ['plentyReferrerId' => 8, 'shopwareSalesChannelId' => str_repeat('c', 32)],
@@ -445,7 +465,7 @@ same($complete['retryId'], RunReport::normalize($complete)['retryId'], 'Run hist
 
 $schedule = new AutomationSchedule([]);
 $automationConnection = ['status' => 'active', 'revision' => str_repeat('c', 64), 'stateVersion' => str_repeat('d', 64)];
-$available = ['catalogue' => true, 'price-stock' => true, 'images' => true, 'orders' => true];
+$available = ['catalogue' => true, 'price-stock' => true, 'images' => true, 'orders' => true, 'reference-data' => true];
 $w1 = str_repeat('a', 32);
 $w2 = str_repeat('b', 32);
 $interval = AutomationInput::settings(['job' => 'catalogue', 'intervalMinutes' => 1, 'expectedVersion' => null]);

@@ -94,7 +94,8 @@ async function completeJob(claim, key, request, env) {
     }
 
     const report = claim.job === 'orders' ? await runOrderJob(claim, key, request, guard, env)
-        : await child('./run-released.mjs', ['--apply', modes[claim.job]], env);
+        : claim.job === 'reference-data' ? await child('./run-reference-data.mjs', ['--apply'], env)
+            : await child('./run-released.mjs', ['--apply', modes[claim.job]], env);
     const expectedJob = claim.job === 'catalogue' ? undefined : claim.job;
     if (!outcomes.includes(report.status) || !hash.test(report.runId ?? '') || report.job !== expectedJob
         || report.automationId !== claim.id || !report.counts) {
@@ -141,7 +142,7 @@ try {
         console.log(JSON.stringify({ connectionKey: key, claim: null }));
     } else {
         if (!hash.test(claim?.id ?? '') || !hash.test(claim.revision ?? '') || !Number.isInteger(claim.startedAt)
-            || (!Object.hasOwn(modes, claim.job) && !['orders', 'catalogue-retry'].includes(claim.job))
+            || (!Object.hasOwn(modes, claim.job) && !['orders', 'reference-data', 'catalogue-retry'].includes(claim.job))
             || (claim.job === 'orders' && !orderWrites)) {
             throw new Error('automation_claim_invalid');
         }

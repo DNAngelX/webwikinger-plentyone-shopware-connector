@@ -14,7 +14,7 @@ final class RunReport
     public static function normalize(array $input): array
     {
         $job = $input['job'] ?? 'catalogue';
-        if (!in_array($job, ['catalogue', 'price-stock', 'images', 'orders'], true)) {
+        if (!in_array($job, AutomationSchedule::JOBS, true)) {
             throw new InvalidArgumentException('run_job_invalid');
         }
         $runKey = $input['runKey'] ?? null;
@@ -100,6 +100,15 @@ final class RunReport
                 $report['orderFailures'] = $failures;
             }
         }
+        if (array_key_exists('referenceFailures', $input)) {
+            if ($job !== 'reference-data') {
+                throw new InvalidArgumentException('run_reference_failures_invalid');
+            }
+            $failures = self::referenceFailures($input['referenceFailures'], $counts['failed']);
+            if ($failures !== []) {
+                $report['referenceFailures'] = $failures;
+            }
+        }
         $retryId = $input['retryId'] ?? null;
         if ($retryId !== null) {
             if (!is_string($retryId) || preg_match('/\A[a-f0-9]{64}\z/', $retryId) !== 1) {
@@ -135,6 +144,27 @@ final class RunReport
                 throw new InvalidArgumentException('run_order_failures_invalid');
             }
             $failures[$orderId] = ['orderId' => $orderId, 'code' => $code];
+        }
+
+        return array_values($failures);
+    }
+
+    private static function referenceFailures($value, int $failedCount): array
+    {
+        if (!is_array($value) || array_values($value) !== $value || count($value) > min($failedCount, self::ORDER_FAILURE_LIMIT)) {
+            throw new InvalidArgumentException('run_reference_failures_invalid');
+        }
+        $failures = [];
+        foreach ($value as $failure) {
+            $kind = $failure['kind'] ?? null;
+            $id = $failure['plentyId'] ?? null;
+            $code = $failure['code'] ?? null;
+            if (!in_array($kind, ['manufacturer', 'deliveryTime', 'unit', 'tag'], true) || !is_int($id) || $id < 1
+                || !is_string($code) || preg_match('/\A[a-zA-Z0-9_:.]{1,140}\z/', $code) !== 1
+                || isset($failures[$kind . ':' . $id])) {
+                throw new InvalidArgumentException('run_reference_failures_invalid');
+            }
+            $failures[$kind . ':' . $id] = ['kind' => $kind, 'plentyId' => $id, 'code' => $code];
         }
 
         return array_values($failures);

@@ -6,7 +6,7 @@ namespace WebwikingerShopware\Jobs;
 
 final class AutomationSchedule
 {
-    public const JOBS = ['catalogue', 'price-stock', 'images', 'orders'];
+    public const JOBS = ['catalogue', 'price-stock', 'images', 'orders', 'reference-data'];
     private const LEASE_SECONDS = 180;
     private array $data;
 

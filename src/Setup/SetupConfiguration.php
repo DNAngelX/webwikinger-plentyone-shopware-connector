@@ -108,7 +108,7 @@ final class SetupConfiguration
     {
         $warnings = [];
         if (($configuration['jobs']['products'] || $configuration['jobs']['stocks'] || $configuration['jobs']['prices']
-            || $configuration['jobs']['images'])
+            || $configuration['jobs']['images'] || $configuration['jobs']['referenceData'])
             && $configuration['catalogueId'] === null) {
             $warnings[] = 'catalogue_required';
         }

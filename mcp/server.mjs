@@ -171,6 +171,12 @@ server.registerTool("catalogue_template", {
     annotations: { readOnlyHint: true },
 }, () => call("catalogue/template"));
 
+server.registerTool("catalogue_reference_data_preview", {
+    description: "Preview the manufacturers, delivery times, units and tags needed on one native catalogue page.",
+    inputSchema: { revision: issueId, page: z.number().int().min(1).max(10000).optional() },
+    annotations: { readOnlyHint: true },
+}, ({ revision, page }) => call("setup/drafts/" + revision + "/reference-data-preview?page=" + (page ?? 1)));
+
 server.registerTool("catalogue_preview", {
     description: "Check the first 25 records or a specific native catalogue page referenced by a setup draft.",
     inputSchema: { revision: z.string().regex(/^[a-f0-9]{64}$/), page: z.number().int().min(1).max(10000).optional(),
@@ -224,7 +230,7 @@ server.registerTool("sync_list_runs", {
 
 const automationSelection = {
     connectionKey: key,
-    job: z.enum(['catalogue', 'price-stock', 'images', 'orders']),
+    job: z.enum(['catalogue', 'price-stock', 'images', 'orders', 'reference-data']),
     expectedVersion: issueId.nullable(),
 };
 

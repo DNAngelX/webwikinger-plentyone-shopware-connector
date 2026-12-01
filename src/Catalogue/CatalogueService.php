@@ -22,6 +22,7 @@ class CatalogueService
     private VariantOptionSource $variantOptions;
     private AdvancedPriceSource $advancedPrices;
     private ProductVisibilitySource $visibility;
+    private ProductReferenceSource $referenceData;
 
     public function __construct(
         CatalogRepositoryContract $catalogues,
@@ -32,7 +33,8 @@ class CatalogueService
         ContextualPrices $contextualPrices,
         VariantOptionSource $variantOptions,
         AdvancedPriceSource $advancedPrices,
-        ProductVisibilitySource $visibility
+        ProductVisibilitySource $visibility,
+        ProductReferenceSource $referenceData
     ) {
         $this->catalogues = $catalogues;
         $this->exports = $exports;
@@ -43,6 +45,7 @@ class CatalogueService
         $this->variantOptions = $variantOptions;
         $this->advancedPrices = $advancedPrices;
         $this->visibility = $visibility;
+        $this->referenceData = $referenceData;
     }
 
     public function preview(
@@ -56,34 +59,16 @@ class CatalogueService
     ): array
     {
         $id = $configuration['catalogueId'];
-        $export = $this->export($id, 25);
+        [$rows, $nextPage] = $this->pageRows($id, $pageNumber);
         $selected = $this->priceFields($configuration, $priceStock);
         $taxes = array_column($configuration['mappings']['tax'], 'shopwareId', 'plentyId');
-        $rows = [];
-        $position = 0;
-        $nextPage = null;
-        foreach ($export->getResult() as $page) {
-            // The SDK iterator starts at the first page even when setPage() is supplied.
-            ++$position;
-            if ($pageNumber !== null && $position < $pageNumber) {
-                continue;
-            }
-            if ($pageNumber !== null && $position > $pageNumber) {
-                $nextPage = $position;
-                break;
-            }
-            foreach ($page as $row) {
-                if (is_array($row)) {
-                    $rows[] = $row;
-                }
-                if ($pageNumber === null && count($rows) >= 25) {
-                    break 2;
-                }
-            }
-        }
-
         $overrides = array_column($configuration['productOverrides'] ?? [], 'shopwareId', 'variationId');
         $references = $this->productReferences($configuration);
+        $referencePlan = null;
+        if (!$priceStock && !$imagesOnly && $sourceKey !== null && ($configuration['jobs']['referenceData'] ?? false)) {
+            $referencePlan = $this->referenceData->plan($request, $rows, $sourceKey, $references, $overrides);
+            $references = $referencePlan['references'];
+        }
         $contextPrices = !$imagesOnly && ($selected === null || $selected['prices']) && !empty($configuration['priceContexts']);
         if ($contextPrices) {
             $rows = $this->contextualPrices->enrich($rows, $configuration, $overrides);
@@ -106,6 +91,10 @@ class CatalogueService
             }
         }
         $result = ['catalogueId' => $id] + ProductPreview::batch($rows, $taxes, $currencyId, $sourceKey, $overrides, $selected, $references);
+        if ($referencePlan !== null) {
+            $result['referenceDataSource'] = 'catalogue';
+            $result['referenceData'] = $referencePlan['entries'];
+        }
         if ($contextPrices) {
             $result['priceSource'] = 'contextual';
         }
@@ -148,6 +137,8 @@ class CatalogueService
         $taxes = array_column($configuration['mappings']['tax'], 'shopwareId', 'plentyId');
         $overrides = array_column($configuration['productOverrides'] ?? [], 'shopwareId', 'variationId');
         $references = $this->productReferences($configuration);
+        $referencePlans = [];
+        $manageReferences = !$priceStock && !$imagesOnly && ($configuration['jobs']['referenceData'] ?? false);
         $targets = array_fill_keys($variationIds, true);
         $contextPrices = !$imagesOnly && ($selected === null || $selected['prices']) && !empty($configuration['priceContexts']);
         $advancedPrices = !$imagesOnly && ($selected === null || $selected['prices']) && isset($configuration['advancedPrices']);
@@ -186,7 +177,13 @@ class CatalogueService
                 }
             }
 
-            $batch = ProductPreview::batch($rows, $taxes, $currencyId, $sourceKey, $overrides, $selected, $references);
+            $pageReferences = $references;
+            if ($manageReferences) {
+                $referencePlan = $this->referenceData->plan($request, $rows, $sourceKey, $references, $overrides, $targets);
+                $pageReferences = $referencePlan['references'];
+                $referencePlans += array_column($referencePlan['entries'], null, 'shopwareId');
+            }
+            $batch = ProductPreview::batch($rows, $taxes, $currencyId, $sourceKey, $overrides, $selected, $pageReferences);
             $pageProducts = array_column($batch['products'], null, 'id');
             foreach ($batch['entries'] as $entry) {
                 $variation = $entry['variationId'];
@@ -248,6 +245,10 @@ class CatalogueService
             $result['entries'][] = $entry;
         }
         $result['products'] = array_merge($result['products'], $variants);
+        if ($manageReferences) {
+            $result['referenceDataSource'] = 'catalogue';
+            $result['referenceData'] = array_values($referencePlans);
+        }
         if ($contextPrices) {
             $result['priceSource'] = 'contextual';
         }
@@ -275,6 +276,50 @@ class CatalogueService
         }
 
         return $result;
+    }
+
+    public function referenceData(Request $request, array $configuration, string $sourceKey, ?int $page): array
+    {
+        if (!($configuration['jobs']['referenceData'] ?? false)) {
+            throw new InvalidArgumentException('reference_job_disabled');
+        }
+        $page = $page ?? 1;
+        $id = $configuration['catalogueId'];
+        [$rows, $nextPage] = $this->pageRows($id, $page);
+        $references = $this->productReferences($configuration);
+        $overrides = array_column($configuration['productOverrides'] ?? [], 'shopwareId', 'variationId');
+        $plan = $this->referenceData->plan($request, $rows, $sourceKey, $references, $overrides);
+
+        return ['catalogueId' => $id, 'page' => $page, 'nextPage' => $nextPage, 'referenceDataSource' => 'catalogue',
+            'referenceData' => $plan['entries']];
+    }
+
+    private function pageRows(?string $catalogueId, ?int $pageNumber): array
+    {
+        $rows = [];
+        $position = 0;
+        $nextPage = null;
+        foreach ($this->export($catalogueId, 25)->getResult() as $page) {
+            // The SDK iterator starts at the first page even when setPage() is supplied.
+            ++$position;
+            if ($pageNumber !== null && $position < $pageNumber) {
+                continue;
+            }
+            if ($pageNumber !== null && $position > $pageNumber) {
+                $nextPage = $position;
+                break;
+            }
+            foreach ($page as $row) {
+                if (is_array($row)) {
+                    $rows[] = $row;
+                }
+                if ($pageNumber === null && count($rows) >= 25) {
+                    break 2;
+                }
+            }
+        }
+
+        return [$rows, $nextPage];
     }
 
     private function productReferences(array $configuration): array
