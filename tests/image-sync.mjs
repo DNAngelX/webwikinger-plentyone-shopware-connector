@@ -32,6 +32,39 @@ const incomplete = await collectImagePlans([candidate], config, async path => pa
 assert.equal(incomplete.get(product.id).sourceError, 'incomplete_plenty_image_list');
 assert.equal(incomplete.get(product.id).images, undefined);
 
+const child = { ...candidate, variationId: 91, shopwareProductId: 'b'.repeat(32), parentVariationId: 90 };
+const sibling = { ...child, variationId: 92, shopwareProductId: 'c'.repeat(32) };
+const thirdVariant = { ...child, variationId: 93, shopwareProductId: 'd'.repeat(32) };
+const itemImages = [
+    { ...mediaSource, hasVariationLink: 0 },
+    { ...mediaSource, id: 2, position: 2, hasLinkedVariations: true },
+    { ...mediaSource, id: 3, position: 1, hasVariationLink: '1', availabilities: [{ type: 'mandant', value: 456 }] },
+];
+let itemReads = 0;
+const readImages = async path => {
+    if (path.startsWith('pim/')) {
+        return { entries: [candidate, child, sibling, thirdVariant].map(row => ({ id: row.variationId, base: { itemId: 9 } })) };
+    }
+    if (path === 'items/9/images') {
+        itemReads++;
+        return itemImages;
+    }
+    if (path.endsWith('/92/images')) return [itemImages[1]];
+    if (path.endsWith('/93/images')) return [itemImages[2]];
+    return [];
+};
+async function selectedImages(options) {
+    itemReads = 0;
+    const plans = await collectImagePlans([candidate, child, sibling, thirdVariant], { ...config, ...options }, readImages);
+    assert.equal(itemReads, 1, 'Image fallback reuses the loaded image list for sibling variations');
+    return [...plans.values()].map(plan => plan.images.map(image => image.id));
+}
+assert.deepEqual(await selectedImages({}), [[1], [], [2], []]);
+assert.deepEqual(await selectedImages({ fallbackToAllItemImages: true }), [[1, 2], [1, 2], [2], []]);
+assert.deepEqual(await selectedImages({ ignoreProductImageAvailability: true }), [[1], [], [2], [3]]);
+assert.deepEqual(await selectedImages({ ignoreProductImageAvailability: true, fallbackToAllItemImages: true }),
+    [[1, 3, 2], [1, 3, 2], [2], [3]]);
+
 const redirectOrigin = 'https://storage.example.invalid';
 const allowed = new Set([new URL(source).origin, redirectOrigin]);
 const redirectHistory = [];

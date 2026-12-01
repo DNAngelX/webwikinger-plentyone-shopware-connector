@@ -22,7 +22,8 @@ final class SetupConfiguration
             'dynamicProperties', 'exportCrossSelling', 'exportProductVisibility', 'exportCategoryImages', 'exportCategoryOrder', 'exportShipments', 'priceContexts', 'advancedPrices',
             'purchasePriceCurrencyId', 'shopwareCategoryRootId', 'shopwareCategoryCmsPageId', 'categoryCustomFields', 'variantAttributeGroups', 'incrementalProducts',
             'translationCatalogues', 'activateMainWithActiveVariants', 'exportMainVariationCopies', 'productCopyMappingSetId', 'importOrderAddressChanges',
-            'importOrderPaymentMethodChanges', 'exportAmazonPayReference', 'orderCancellationImport'];
+            'importOrderPaymentMethodChanges', 'exportAmazonPayReference', 'orderCancellationImport',
+            'ignoreProductImageAvailability', 'fallbackToAllItemImages'];
         self::assertKeys($input, $allowed);
         $transport = $input['transport'] ?? 'direct';
         if (!in_array($transport, ['direct', 'lanRelay'], true)) {
@@ -66,7 +67,7 @@ final class SetupConfiguration
         }
         foreach (['exportCrossSelling', 'exportProductVisibility', 'exportCategoryImages', 'exportCategoryOrder', 'exportShipments',
             'incrementalProducts', 'activateMainWithActiveVariants', 'exportMainVariationCopies', 'importOrderAddressChanges',
-            'importOrderPaymentMethodChanges', 'exportAmazonPayReference'] as $field) {
+            'importOrderPaymentMethodChanges', 'exportAmazonPayReference', 'ignoreProductImageAvailability', 'fallbackToAllItemImages'] as $field) {
             $enabled = array_key_exists($field, $input) ? $input[$field] : false;
             if (!is_bool($enabled)) {
                 throw new InvalidArgumentException($field);

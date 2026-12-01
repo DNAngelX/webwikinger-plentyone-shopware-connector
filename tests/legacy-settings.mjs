@@ -47,6 +47,8 @@ const source = {
     cancellation_status_fallback: 8.2,
     item_cross_selling: 'true',
     variation_overwrite: true,
+    import_all_images: '1',
+    import_all_no_active_images: true,
     client_secret: 'fixture-not-to-be-exported',
 };
 const refs = { referrer: ['8.0200'], payment: ['4', '5', '6'], shipping: ['8', '9'], customerGroup: ['7', '8'],
@@ -140,6 +142,14 @@ const activationReview = withReviewedLegacySettings(draft, preview, { reviewId: 
     ids: [id('option', 'activateMainWithActiveVariants'), id('mediaFolder', 'productFiles')] });
 assert.equal(activationReview.activateMainWithActiveVariants, true);
 assert.deepEqual(activationReview.mappings.mediaFolder, [{ plentyId: 'productFiles', shopwareId: uid(23) }]);
+const imageOptions = ['ignoreProductImageAvailability', 'fallbackToAllItemImages'];
+const imageReview = withReviewedLegacySettings(draft, preview, { reviewId: preview.reviewId,
+    ids: imageOptions.map(option => id('option', option)) });
+for (const option of imageOptions) {
+    assert.equal(status('option', option), 'matched');
+    assert.equal(imageReview[option], true);
+    assert.equal(activationReview[option], undefined);
+}
 assert.equal(status('priceContext', '8.02'), 'matched');
 assert.equal(preview.records.find(row => row.kind === 'priceContext' && row.shopwareId === uid(4)).status,
     'legacy_price_channel_unverified');

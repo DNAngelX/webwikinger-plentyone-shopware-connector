@@ -22,7 +22,8 @@ const mappings = {
 };
 const controls = { products: 'catalog_controls', images: 'images_controls', stocks: 'stock_controls', prices: 'price_controls' };
 const options = { item_cross_selling: 'exportCrossSelling', variation_overwrite: 'activateMainWithActiveVariants',
-    variation_copy: 'exportMainVariationCopies' };
+    variation_copy: 'exportMainVariationCopies', import_all_images: 'ignoreProductImageAvailability',
+    import_all_no_active_images: 'fallbackToAllItemImages' };
 const cancellationFields = { maxStatusId: 'cancellation_status_block', customerStatusId: 'cancellation_status_by_customer',
     fallbackStatusId: 'cancellation_status_fallback' };
 const mediaKeys = new Map([['product', 'default'], ['file_type_properties', 'productFiles']]);

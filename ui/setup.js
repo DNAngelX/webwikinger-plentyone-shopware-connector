@@ -1482,6 +1482,8 @@ function configuration() {
         ...(fields.has('exportMainVariationCopies') ? { exportMainVariationCopies: true } : {}),
         ...(fields.has('exportCategoryImages') ? { exportCategoryImages: true } : {}),
         ...(fields.has('exportCategoryOrder') ? { exportCategoryOrder: true } : {}),
+        ...(fields.has('ignoreProductImageAvailability') ? { ignoreProductImageAvailability: true } : {}),
+        ...(fields.has('fallbackToAllItemImages') ? { fallbackToAllItemImages: true } : {}),
         ...(fields.has('incrementalProducts') ? { incrementalProducts: true } : {}),
         ...(fields.has('exportShipments') ? { exportShipments: true } : {}),
         ...(fields.has('importOrderAddressChanges') ? { importOrderAddressChanges: true } : {}),
@@ -1651,6 +1653,8 @@ async function openDraft(revision) {
         form.elements.namedItem('exportMainVariationCopies').checked = config.exportMainVariationCopies === true;
         form.elements.namedItem('exportCategoryImages').checked = config.exportCategoryImages === true;
         form.elements.namedItem('exportCategoryOrder').checked = config.exportCategoryOrder === true;
+        form.elements.namedItem('ignoreProductImageAvailability').checked = config.ignoreProductImageAvailability === true;
+        form.elements.namedItem('fallbackToAllItemImages').checked = config.fallbackToAllItemImages === true;
         form.elements.namedItem('incrementalProducts').checked = config.incrementalProducts === true;
         form.elements.namedItem('exportShipments').checked = config.exportShipments === true;
         form.elements.namedItem('importOrderAddressChanges').checked = config.importOrderAddressChanges === true;

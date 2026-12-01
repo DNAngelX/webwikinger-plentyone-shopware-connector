@@ -53,6 +53,13 @@
             <label><input name="exportCategoryImages" type="checkbox"> Kategoriebilder im Stammdatenlauf übertragen</label>
             <label><input name="exportCategoryOrder" type="checkbox"> Kategoriesortierung aus PlentyONE übernehmen</label>
           </fieldset>
+          <fieldset>
+            <legend>Produktbilder</legend>
+            <label><input name="ignoreProductImageAvailability" type="checkbox" aria-describedby="image-availability-help"> Bildfreigaben beim Export ignorieren</label>
+            <p id="image-availability-help">Damit können auch Bilder in Shopware erscheinen, die in PlentyONE für diesen Mandanten oder seine Auftragsherkünfte nicht freigegeben sind.</p>
+            <label><input name="fallbackToAllItemImages" type="checkbox" aria-describedby="image-fallback-help"> Artikelbilder übernehmen, wenn die Variante keine eigenen Bilder hat</label>
+            <p id="image-fallback-help">Der Bilderjob prüft dann alle Bilder des Artikels, auch wenn sie einer anderen Variante zugeordnet sind.</p>
+          </fieldset>
           <details id="category-custom-fields">
             <summary>Zusatzfelder für Kategorien</summary>
             <p>Übertrage die PlentyONE-Kategorie-ID in ein Ganzzahlfeld oder Kategorieinhalte in ein Text- oder HTML-Feld. Verwende den technischen Namen eines aktiven Shopware-Zusatzfelds, das Kategorien zugewiesen ist.</p>

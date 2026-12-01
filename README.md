@@ -600,6 +600,15 @@ records image needs before the product write and waits for the matching
 Shopware product ID and number before downloading files. An incomplete
 PlentyONE image response cannot remove an existing assignment.
 
+Under **Produktbilder**, **Artikelbilder übernehmen, wenn die Variante keine
+eigenen Bilder hat** enables item-level fallback for a variant with no linked
+images, including images linked to other variants. By default, only the main
+variation can fall back to unlinked item images. **Bildfreigaben beim Export
+ignorieren** includes images outside the configured client or origins. These
+settings can be applied independently and are off by default. REST and MCP
+setup accept `fallbackToAllItemImages` and `ignoreProductImageAvailability`.
+The legacy settings review can carry over either option into the new draft.
+
 Run `node relay/run-released.mjs --apply --images-only` for a separate media
 run against the active draft. This mode requires the same journal and can
 process a pending list without rewriting product fields. To inspect waiting,

@@ -224,6 +224,11 @@ rejected(fn () => SetupConfiguration::normalize($categoryDraft + ['categoryCusto
 rejected(fn () => SetupConfiguration::normalize($categoryDraft + ['categoryCustomFields' => [['field' => 'ww_summary', 'source' => 'previewUrl']]]),
     'categoryCustomFields');
 same($normalized, SetupConfiguration::normalize($draft + ['exportCategoryImages' => false]), 'False preserves the existing setup revision');
+foreach (['ignoreProductImageAvailability', 'fallbackToAllItemImages'] as $imageOption) {
+    same($normalized, SetupConfiguration::normalize($draft + [$imageOption => false]), 'Existing image settings are the default');
+    same(true, SetupConfiguration::normalize($draft + [$imageOption => true])[$imageOption], 'Enable an explicit image option');
+    rejected(fn () => SetupConfiguration::normalize($draft + [$imageOption => 'true']), $imageOption);
+}
 same(true, in_array('category_image_setup_required', SetupConfiguration::warnings(SetupConfiguration::normalize($draft + ['exportCategoryImages' => true])), true),
     'Category image synchronization needs both reference data and a root');
 $costRow = ['variationId' => 91, 'productNumber' => 'COST-91', 'name' => 'Fixture cost', 'plentyTaxId' => 1,
