@@ -38,33 +38,25 @@ class CatalogueRetryController extends Controller
 
     public function enqueue(string $connectionKey, Request $request, Response $response)
     {
-        return $this->write($request, $response, fn (array $body): array => $this->retries->enqueue(
-            $connectionKey, RetryInput::key($body, 'requestKey'), RetryInput::issueIds($body)
-        ));
+        return $this->write($request, $response, $connectionKey, 'enqueue');
     }
 
     public function claim(string $connectionKey, Request $request, Response $response)
     {
-        return $this->write($request, $response, fn (array $body): array => $this->retries->claim(
-            $connectionKey, RetryInput::key($body, 'leaseKey')
-        ));
+        return $this->write($request, $response, $connectionKey, 'claim');
     }
 
     public function renew(string $connectionKey, string $retryId, Request $request, Response $response)
     {
-        return $this->write($request, $response, fn (array $body): array => $this->retries->renew(
-            $connectionKey, $retryId, RetryInput::key($body, 'leaseKey')
-        ));
+        return $this->write($request, $response, $connectionKey, 'renew', $retryId);
     }
 
     public function finish(string $connectionKey, string $retryId, Request $request, Response $response)
     {
-        return $this->write($request, $response, fn (array $body): array => $this->retries->finish(
-            $connectionKey, $retryId, RetryInput::key($body, 'leaseKey'), $body
-        ));
+        return $this->write($request, $response, $connectionKey, 'finish', $retryId);
     }
 
-    private function write(Request $request, Response $response, callable $action)
+    private function write(Request $request, Response $response, string $connectionKey, string $operation, string $retryId = '')
     {
         if (!$this->administrator->allows($request)) {
             return $response->json(['error' => 'administrator_required'], 403);
@@ -74,7 +66,12 @@ class CatalogueRetryController extends Controller
             if (!is_array($body)) {
                 throw new InvalidArgumentException('invalid_json_object');
             }
-            $result = $action($body);
+            $result = match ($operation) {
+                'enqueue' => $this->retries->enqueue($connectionKey, RetryInput::key($body, 'requestKey'), RetryInput::issueIds($body)),
+                'claim' => $this->retries->claim($connectionKey, RetryInput::key($body, 'leaseKey')),
+                'renew' => $this->retries->renew($connectionKey, $retryId, RetryInput::key($body, 'leaseKey')),
+                'finish' => $this->retries->finish($connectionKey, $retryId, RetryInput::key($body, 'leaseKey'), $body),
+            };
         } catch (InvalidArgumentException $exception) {
             return $response->json(['error' => $exception->getMessage()], 422);
         }

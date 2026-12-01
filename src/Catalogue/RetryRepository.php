@@ -37,7 +37,11 @@ class RetryRepository
 
     public function enqueue(string $key, string $requestKey, array $issueIds): array
     {
-        return $this->withLock($key, function () use ($key, $requestKey, $issueIds): array {
+        $owner = $this->acquire($key);
+        if ($owner === null) {
+            return ['error' => 'retry_update_in_progress'];
+        }
+        try {
             $id = hash('sha256', $key . ':' . $requestKey);
             $prior = $this->find($key, $id);
             if ($prior !== null) {
@@ -75,7 +79,9 @@ class RetryRepository
             $this->save($retry);
 
             return $this->entry($retry);
-        });
+        } finally {
+            $this->release($key, $owner);
+        }
     }
 
     public function list(string $key, int $page): array
@@ -87,7 +93,11 @@ class RetryRepository
 
     public function claim(string $key, string $leaseKey): array
     {
-        return $this->withLock($key, function () use ($key, $leaseKey): array {
+        $owner = $this->acquire($key);
+        if ($owner === null) {
+            return ['error' => 'retry_update_in_progress'];
+        }
+        try {
             $now = time();
             $running = $this->query($key)->where('status', '=', 'running')->orderBy('createdAt', 'asc')->limit(1)->get()[0] ?? null;
             if ($running instanceof CatalogueRetry && $running->leaseUntil > $now) {
@@ -119,12 +129,18 @@ class RetryRepository
             }
 
             return ['retry' => null];
-        });
+        } finally {
+            $this->release($key, $owner);
+        }
     }
 
     public function renew(string $key, string $id, string $leaseKey): array
     {
-        return $this->withLock($key, function () use ($key, $id, $leaseKey): array {
+        $owner = $this->acquire($key);
+        if ($owner === null) {
+            return ['error' => 'retry_update_in_progress'];
+        }
+        try {
             $retry = $this->find($key, $id);
             if (!$this->holds($retry, $leaseKey)) {
                 return ['error' => 'retry_lease_lost'];
@@ -137,12 +153,18 @@ class RetryRepository
             $this->save($retry);
 
             return ['retry' => $this->entry($retry)];
-        });
+        } finally {
+            $this->release($key, $owner);
+        }
     }
 
     public function finish(string $key, string $id, string $leaseKey, array $input): array
     {
-        return $this->withLock($key, function () use ($key, $id, $leaseKey, $input): array {
+        $owner = $this->acquire($key);
+        if ($owner === null) {
+            return ['error' => 'retry_update_in_progress'];
+        }
+        try {
             $retry = $this->find($key, $id);
             if ($retry !== null && $retry->leaseKey === $leaseKey && !in_array($retry->status, ['queued', 'running'], true)) {
                 return $this->entry($retry);
@@ -163,7 +185,9 @@ class RetryRepository
             $this->save($retry);
 
             return $this->entry($retry);
-        });
+        } finally {
+            $this->release($key, $owner);
+        }
     }
 
     private function jobEnabled(array $jobs, string $job): bool
@@ -214,19 +238,19 @@ class RetryRepository
         }
     }
 
-    private function withLock(string $key, callable $action): array
+    private function acquire(string $key): ?string
     {
         $lock = 'WebwikingerShopware:catalogue-retries:' . $key;
         $owner = hash('sha256', uniqid($lock, true));
-        if (!$this->cache->add($lock, $owner, 2)) {
-            return ['error' => 'retry_update_in_progress'];
-        }
-        try {
-            return $action();
-        } finally {
-            if ($this->cache->get($lock) === $owner) {
-                $this->cache->forget($lock);
-            }
+
+        return $this->cache->add($lock, $owner, 2) ? $owner : null;
+    }
+
+    private function release(string $key, string $owner): void
+    {
+        $lock = 'WebwikingerShopware:catalogue-retries:' . $key;
+        if ($this->cache->get($lock) === $owner) {
+            $this->cache->forget($lock);
         }
     }
 }
