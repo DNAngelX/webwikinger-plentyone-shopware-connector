@@ -6,10 +6,12 @@ use WebwikingerShopware\Media\ImageWork;
 use WebwikingerShopware\Jobs\RunReport;
 use WebwikingerShopware\Setup\SetupConfiguration;
 use WebwikingerShopware\Catalogue\ProductPreview;
+use WebwikingerShopware\Catalogue\IssueInput;
 
 require __DIR__ . '/../src/Setup/SetupConfiguration.php';
 require __DIR__ . '/../src/Media/ImageWork.php';
 require __DIR__ . '/../src/Catalogue/ProductPreview.php';
+require __DIR__ . '/../src/Catalogue/IssueInput.php';
 require __DIR__ . '/../src/Jobs/RunReport.php';
 
 function same($expected, $actual, string $test): void
@@ -184,5 +186,29 @@ $excludedRun['counts']['scanned'] = $excludedRun['counts']['skipped'] = 1;
 same('no_work', RunReport::normalize($excludedRun)['status'], 'An intentionally excluded row is not a failure');
 $interrupted = $complete + ['interruption' => 'catalogue_page_repeated'];
 same('interrupted', RunReport::normalize($interrupted)['status'], 'Interrupted multi-page runs retain actual counters');
+
+$issueObservation = [
+    'runKey' => str_repeat('d', 32), 'page' => 1, 'observedAt' => 110,
+    'entries' => [[
+        'job' => 'images', 'phase' => 'media', 'variationId' => 13623, 'productNumber' => 'TEST-DIAGNOSTIC',
+        'row' => 1, 'errors' => [
+            ['code' => 'shopware_http_503', 'imageId' => 24],
+            ['code' => 'image_assignment_conflict', 'imageId' => 15],
+            ['code' => 'shopware_http_503', 'imageId' => 24],
+        ],
+    ]],
+];
+$observed = IssueInput::batch($issueObservation, 111);
+same('variation:13623', $observed['entries'][0]['subject'], 'Variation ID anchors the observation across runs');
+same([['code' => 'image_assignment_conflict', 'imageId' => 15], ['code' => 'shopware_http_503', 'imageId' => 24]],
+    $observed['entries'][0]['errors'], 'Issue errors are deduplicated and have a stable order');
+$issueObservation['entries'][0]['errors'][0]['code'] = 'https://example.test/shopware/raw';
+rejected(fn () => IssueInput::batch($issueObservation, 111), 'invalid_issue_error');
+same(['state' => 'open', 'variationId' => 13623], IssueInput::filters(['variationId' => '13623', 'state' => 'open']),
+    'Query filters normalize numeric IDs');
+rejected(fn () => IssueInput::filters(['since' => 100, 'until' => 50]), 'invalid_issue_filter');
+rejected(fn () => IssueInput::selection([]), 'invalid_issue_selection');
+rejected(fn () => IssueInput::selection(['ids' => [], 'filters' => []]), 'invalid_issue_selection');
+same(['filters' => [], 'ids' => []], IssueInput::selection(['filters' => []]), 'All records requires explicit empty filters');
 
 echo "Setup, catalogue and image domain tests passed.\n";

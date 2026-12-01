@@ -144,6 +144,10 @@ async function api(path, body) {
         if (data.error === 'connection_scope_change_required') {
             throw new Error('Für einen anderen PlentyONE-Mandanten ist eine eigene Verbindung erforderlich.');
         }
+        if (typeof data.error === 'string' && Object.hasOwn(issueRequestErrors, data.error)) {
+            const removed = Number.isInteger(data.removed) && data.removed > 0 ? ' Bereits gelöscht: ' + data.removed + '.' : '';
+            throw new Error(issueRequestErrors[data.error] + removed);
+        }
         if (data.field === 'orderImport') {
             throw new Error('Prüfe Standort-ID, Lager-ID, Startstatus und den dreistelligen Währungscode.');
         }
@@ -279,6 +283,7 @@ function showReport(report, message, saved = false) {
     priceStockButton.hidden = !report.configuration?.jobs?.prices && !report.configuration?.jobs?.stocks;
     catalogueResults.hidden = true;
     runConnection = saved ? report.configuration?.connectionKey ?? null : null;
+    showIssuesConnection(runConnection);
     runsStatus.textContent = '';
     runsPanel.hidden = runConnection === null;
     runsResults.hidden = true;

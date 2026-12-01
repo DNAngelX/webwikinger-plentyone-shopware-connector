@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { ShopwareAdmin, shopwareOrigin, shopwareAccessToken } from './shopware.mjs';
 import { collectImagePlans, mediaOrigins } from './plenty-media.mjs';
 import { imageFailure, imageScope, syncImages } from './image-sync.mjs';
+import { catalogueObservations, publishObservations } from './catalogue-diagnostics.mjs';
 
 const revisionPattern = /^[a-f0-9]{64}$/;
 const shopwareId = /^[a-f0-9]{32}$/;
@@ -17,12 +18,16 @@ const images = flags.has('--images') || imagesOnly;
 const priceStock = flags.has('--price-stock');
 const record = flags.has('--record-run');
 const requireActive = flags.has('--require-active');
+const diagnosticOptions = options.filter(option => option.startsWith('--diagnostic-run='));
+const diagnosticRun = diagnosticOptions[0]?.slice(17);
 if (!revisionPattern.test(revision ?? '') || flags.size !== options.length
     || ((record || requireActive) && !apply)
     || (priceStock && images)
     || (imagesOnly && flags.has('--images'))
+    || diagnosticOptions.length > 1 || (diagnosticRun !== undefined && (!/^[a-f0-9]{32}$/.test(diagnosticRun) || !apply || record))
     || pages.length > 1 || (page !== null && (!/^[1-9][0-9]{0,4}$/.test(pages[0].slice(7)) || page > 10000))
     || options.some(option => !option.startsWith('--page=')
+        && !option.startsWith('--diagnostic-run=')
         && !['--apply', '--images', '--images-only', '--price-stock', '--record-run', '--require-active'].includes(option))) {
     process.stderr.write('Usage: node relay/run-plan.mjs <draft-revision> [--apply [--record-run] [--require-active]] [--images | --images-only | --price-stock] [--page=N]\n');
     process.exit(2);
@@ -57,13 +62,16 @@ async function plenty(base, token, path, body) {
 let imageJournal;
 try {
     const startedAt = Math.floor(Date.now() / 1000);
-    const runKey = record ? randomUUID().replaceAll('-', '') : null;
+    const runKey = record ? randomUUID().replaceAll('-', '') : diagnosticRun;
     const plentyBase = origin('PLENTY_CONNECTOR_URL');
     const plentyAccess = required('PLENTY_CONNECTOR_TOKEN');
     const request = (path, body) => plenty(plentyBase, plentyAccess, path, body);
     const api = 'webwikinger-shopware/v1/';
-    if (record && !(await request(api + 'health')).operations.includes('run.report')) {
-        throw new Error('run_reporting_unavailable');
+    let diagnostics = false;
+    if (runKey) {
+        const { operations } = await request(api + 'health');
+        if (record && !operations.includes('run.report')) throw new Error('run_reporting_unavailable');
+        diagnostics = operations.includes('catalogue.issues');
     }
     const draft = await request(api + 'setup/drafts/' + revision);
     const jobs = draft.configuration?.jobs;
@@ -129,6 +137,7 @@ try {
             .digest('hex');
     }
     let origins;
+    const mediaObserved = new Set();
     let plans = new Map();
     let mediaFolderId;
     if (images) {
@@ -166,7 +175,7 @@ try {
             let confirmed = false;
             const sync = async progress => {
                 if (progress && plan.images) progress.observe(plan.images);
-                if (plan?.sourceError) summary.images.failed.push({ productNumber, code: plan.sourceError });
+                if (plan?.sourceError) summary.images.failed.push({ productNumber, productId: id, code: plan.sourceError });
                 if (!writeProduct) return;
                 const shopware = await shopwareClient();
                 if (journalPath) await beforeWrite();
@@ -189,9 +198,10 @@ try {
                 progress?.productConfirmed();
                 summary.images.waitingForProduct -= plan.images.length;
                 const result = await syncImages({ plan, progress, shopware, origins, mediaFolderId, beforeWrite });
+                mediaObserved.add(id);
                 summary.images.confirmed += result.confirmed;
                 summary.images.detached += result.detached;
-                summary.images.failed.push(...result.failed);
+                summary.images.failed.push(...result.failed.map(error => ({ ...error, productId: id })));
             };
             try {
                 if (imageJournal && plan?.images) {
@@ -200,14 +210,14 @@ try {
                     await sync();
                 }
             } catch (error) {
-                const failure = { productNumber, code: imageFailure(error) };
+                const failure = { productNumber, id, code: imageFailure(error) };
                 if (imagesOnly && failure.code === 'image_product_missing') {
                     summary.valid--;
                     summary.skipped++;
                 } else if (writeProduct && !confirmed) {
                     summary.failed.push(failure);
                 } else if (plan) {
-                    summary.images.failed.push(failure);
+                    summary.images.failed.push({ productNumber, productId: id, code: failure.code });
                 }
             }
         }
@@ -215,6 +225,16 @@ try {
     if (priceStock) {
         summary.job = 'price-stock';
         summary.unchanged = summary.confirmed.filter(product => !product.changed).length;
+    }
+    if (diagnostics) {
+        try {
+            summary.diagnostics = await publishObservations(request, api + 'setup/drafts/' + revision + '/catalogue-diagnostics', {
+                runKey, page: page ?? 1, observedAt: startedAt, entries: catalogueObservations(preview.entries, summary, mediaObserved),
+            });
+        } catch {
+            summary.diagnostics = { failed: true };
+            process.exitCode = 1;
+        }
     }
     if (apply && (summary.valid + summary.skipped < summary.scanned || summary.failed.length > 0 || summary.images?.failed.length)) {
         process.exitCode = 1;

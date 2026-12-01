@@ -24,8 +24,8 @@ function safeError(error) {
         ? error.message : 'released_run_failed';
 }
 
-function runPage(revision, page, withImages, token) {
-    const args = [runner, revision, '--apply', '--require-active', '--page=' + page];
+function runPage(revision, page, withImages, token, runKey) {
+    const args = [runner, revision, '--apply', '--require-active', '--page=' + page, '--diagnostic-run=' + runKey];
     if (priceStock) args.push('--price-stock');
     else if (imagesOnly) args.push('--images-only');
     else if (withImages) args.push('--images');
@@ -97,7 +97,7 @@ try {
         let interruption = null;
         try {
             while (page !== null) {
-                const batch = await runPage(revision, page, jobs.images === true, token);
+                const batch = await runPage(revision, page, jobs.images === true, token, runKey);
                 if (batch.scanned > 0 && seen.has(batch.pageFingerprint)) throw new Error('catalogue_page_repeated');
                 seen.add(batch.pageFingerprint);
                 if (batch.scanned > 0) pages++;
@@ -111,6 +111,7 @@ try {
                 counts.imagesFailed += batch.images?.failed.length ?? 0;
                 if (batch.images?.detached) counts.imagesDetached = (counts.imagesDetached ?? 0) + batch.images.detached;
                 if (priceStock) counts.unchanged += batch.unchanged;
+                if (batch.diagnostics?.failed) throw new Error('catalogue_diagnostic_reporting_failed');
                 page = batch.nextPage;
             }
         } catch (error) {

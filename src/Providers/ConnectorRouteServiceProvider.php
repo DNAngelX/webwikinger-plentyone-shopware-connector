@@ -25,6 +25,14 @@ class ConnectorRouteServiceProvider extends RouteServiceProvider
                 $router->post($base . '/setup/drafts', 'SetupController@saveDraft');
                 $router->post($base . '/setup/drafts/{revision}/runs', 'SetupController@saveRun')
                     ->where('revision', '[0-9a-f]{64}');
+                $router->post($base . '/setup/drafts/{revision}/catalogue-diagnostics', 'CatalogueIssueController@observe')
+                    ->where('revision', '[0-9a-f]{64}');
+                $router->get($base . '/connections/{connectionKey}/issues', 'CatalogueIssueController@list')
+                    ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}');
+                $router->post($base . '/connections/{connectionKey}/issues/delete-preview', 'CatalogueIssueController@previewDelete')
+                    ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}');
+                $router->post($base . '/connections/{connectionKey}/issues/delete', 'CatalogueIssueController@delete')
+                    ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}');
                 $router->get($base . '/connections/{connectionKey}/runs', 'SetupController@listRuns')
                     ->where('connectionKey', '[A-Za-z0-9][A-Za-z0-9._-]{0,79}');
                 $router->get($base . '/connections/{connectionKey}/state', 'SetupController@connectionState')

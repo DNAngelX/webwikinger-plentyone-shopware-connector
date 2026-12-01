@@ -15,6 +15,187 @@
     }
   ],
   "paths": {
+    "/connections/{connectionKey}/issues": {
+      "parameters": [
+        {
+          "name": "connectionKey",
+          "in": "path",
+          "schema": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"},
+          "required": true
+        }
+      ],
+      "get": {
+        "operationId": "listCatalogueIssues",
+        "summary": "List catalogue diagnostics for a connection",
+        "parameters": [
+          {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000, "default": 1}},
+          {"name": "job", "in": "query", "schema": {"enum": ["catalogue", "price-stock", "images"]}},
+          {"name": "phase", "in": "query", "schema": {"enum": ["validation", "product", "media"]}},
+          {"name": "state", "in": "query", "schema": {"enum": ["all", "open", "resolved"]}},
+          {"name": "severity", "in": "query", "schema": {"enum": ["warning", "error"]}},
+          {"name": "variationId", "in": "query", "schema": {"type": "integer", "minimum": 1}},
+          {"name": "productNumber", "in": "query", "schema": {"type": "string", "minLength": 1, "maxLength": 64}},
+          {"name": "reason", "in": "query", "schema": {"type": "string", "pattern": "^[a-zA-Z0-9_:.]{1,140}$"}},
+          {
+            "name": "since",
+            "in": "query",
+            "schema": {"type": "integer", "minimum": 1, "description": "Earliest last occurrence, Unix seconds"}
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "schema": {"type": "integer", "minimum": 1, "description": "Latest last occurrence, Unix seconds"}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Issue page, 25 records per page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "connectionKey": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"},
+                    "page": {"type": "integer", "minimum": 1, "maximum": 10000, "default": 1},
+                    "total": {"type": "integer", "minimum": 0},
+                    "entries": {"type": "array", "items": {"$ref": "#/components/schemas/CatalogueIssue"}}
+                  },
+                  "required": ["connectionKey", "page", "total", "entries"]
+                }
+              }
+            }
+          },
+          "403": {"description": "Administrator required"},
+          "422": {"description": "Invalid input"}
+        }
+      }
+    },
+    "/connections/{connectionKey}/issues/delete-preview": {
+      "parameters": [
+        {
+          "name": "connectionKey",
+          "in": "path",
+          "schema": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"},
+          "required": true
+        }
+      ],
+      "post": {
+        "operationId": "previewCatalogueIssueDeletion",
+        "summary": "Count selected diagnostics and obtain a confirmation",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IssueSelection"}}}},
+        "responses": {
+          "200": {
+            "description": "Selection count and confirmation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {"count": {"type": "integer", "minimum": 0}, "confirmation": {"type": "string", "pattern": "^[a-f0-9]{64}$"}},
+                  "required": ["count", "confirmation"]
+                }
+              }
+            }
+          },
+          "403": {"description": "Administrator required"},
+          "422": {"description": "Invalid input"}
+        }
+      }
+    },
+    "/connections/{connectionKey}/issues/delete": {
+      "parameters": [
+        {
+          "name": "connectionKey",
+          "in": "path",
+          "schema": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"},
+          "required": true
+        }
+      ],
+      "post": {
+        "operationId": "deleteCatalogueIssues",
+        "summary": "Delete the previously reviewed issue records",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {"$ref": "#/components/schemas/IssueSelection"},
+                  {
+                    "type": "object",
+                    "properties": {"confirmation": {"type": "string", "pattern": "^[a-f0-9]{64}$"}},
+                    "required": ["confirmation"]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Removed issue count",
+            "content": {
+              "application/json": {"schema": {"type": "object", "properties": {"removed": {"type": "integer", "minimum": 0}}, "required": ["removed"]}}
+            }
+          },
+          "403": {"description": "Administrator required"},
+          "422": {"description": "Invalid input"},
+          "409": {"description": "Selection changed, deletion was interrupted, or an update is in progress"}
+        }
+      }
+    },
+    "/setup/drafts/{revision}/catalogue-diagnostics": {
+      "parameters": [{"name": "revision", "in": "path", "schema": {"type": "string", "pattern": "^[a-f0-9]{64}$"}, "required": true}],
+      "post": {
+        "operationId": "observeCatalogueIssues",
+        "summary": "Record a segment of relay diagnostics",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "runKey": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+                  "page": {"type": "integer", "minimum": 1, "maximum": 10000},
+                  "segment": {"type": "integer", "minimum": 1, "maximum": 100},
+                  "observedAt": {"type": "integer", "minimum": 1},
+                  "entries": {
+                    "type": "array",
+                    "maxItems": 250,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "job": {"enum": ["catalogue", "price-stock", "images"]},
+                        "phase": {"enum": ["validation", "product", "media"]},
+                        "variationId": {"type": "integer", "minimum": 0},
+                        "productNumber": {"type": "string", "maxLength": 64},
+                        "shopwareProductId": {"type": "string", "pattern": "^([a-f0-9]{32})?$"},
+                        "row": {"type": "integer", "minimum": 1, "maximum": 10000},
+                        "errors": {"type": "array", "maxItems": 50, "items": {"$ref": "#/components/schemas/IssueError"}}
+                      },
+                      "required": ["job", "phase", "row", "errors"]
+                    }
+                  }
+                },
+                "required": ["runKey", "page", "observedAt", "entries"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Count of changed issue records",
+            "content": {
+              "application/json": {"schema": {"type": "object", "properties": {"updated": {"type": "integer", "minimum": 0}}, "required": ["updated"]}}
+            }
+          },
+          "403": {"description": "Administrator required"},
+          "422": {"description": "Invalid input"},
+          "404": {"description": "Draft not found"},
+          "409": {"description": "Conflicting observation or update in progress"}
+        }
+      }
+    },
     "/connections/{connectionKey}/state": {
       "parameters": [{ "name": "connectionKey", "in": "path", "required": true, "schema": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$" } }],
       "get": {
@@ -510,6 +691,54 @@
       }
     },
     "schemas": {
+      "IssueFilters": {
+        "type": "object",
+        "properties": {
+          "job": {"enum": ["catalogue", "price-stock", "images"]},
+          "phase": {"enum": ["validation", "product", "media"]},
+          "state": {"enum": ["all", "open", "resolved"]},
+          "severity": {"enum": ["warning", "error"]},
+          "variationId": {"type": "integer", "minimum": 1},
+          "productNumber": {"type": "string", "minLength": 1, "maxLength": 64},
+          "reason": {"type": "string", "pattern": "^[a-zA-Z0-9_:.]{1,140}$"},
+          "since": {"type": "integer", "minimum": 1, "description": "Earliest last occurrence, Unix seconds"},
+          "until": {"type": "integer", "minimum": 1, "description": "Latest last occurrence, Unix seconds"}
+        },
+        "additionalProperties": false
+      },
+      "IssueSelection": {
+        "type": "object",
+        "properties": {
+          "filters": {"$ref": "#/components/schemas/IssueFilters"},
+          "ids": {"type": "array", "minItems": 1, "maxItems": 500, "items": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}
+        },
+        "anyOf": [{"required": ["filters"]}, {"required": ["ids"]}]
+      },
+      "IssueError": {
+        "type": "object",
+        "properties": {"code": {"type": "string", "pattern": "^[a-zA-Z0-9_:.]{1,140}$"}, "imageId": {"type": "integer", "minimum": 0}},
+        "required": ["code"]
+      },
+      "CatalogueIssue": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "revision": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "runKey": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+          "variationId": {"type": "integer", "minimum": 0},
+          "productNumber": {"type": "string", "maxLength": 64},
+          "shopwareProductId": {"type": "string", "pattern": "^([a-f0-9]{32})?$"},
+          "state": {"enum": ["open", "resolved"]},
+          "reason": {"type": "string", "pattern": "^[a-zA-Z0-9_:.]{1,140}$"},
+          "job": {"enum": ["catalogue", "price-stock", "images"]},
+          "phase": {"enum": ["validation", "product", "media"]},
+          "severity": {"enum": ["warning", "error"]},
+          "errors": {"type": "array", "maxItems": 50, "items": {"$ref": "#/components/schemas/IssueError"}},
+          "firstSeenAt": {"type": "integer", "minimum": 1},
+          "lastSeenAt": {"type": "integer", "minimum": 1}
+        },
+        "required": ["id", "state", "job", "phase", "severity", "errors", "lastSeenAt"]
+      },
       "ConnectionState": {
         "type": "object",
         "properties": {

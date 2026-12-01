@@ -6,6 +6,7 @@
   <meta name="referrer" content="no-referrer">
   <title>Shopware · Webwikinger</title>
   <link rel="stylesheet" href="style.css">
+  <script src="issues.js" defer></script>
   <script src="setup.js" defer></script>
 </head>
 <body>
@@ -138,6 +139,53 @@
             <thead><tr><th scope="col">Start</th><th scope="col">Job</th><th scope="col">Ergebnis</th><th scope="col">Produkte bestätigt</th><th scope="col">Bilder bestätigt</th><th scope="col">Bilder warten</th></tr></thead>
             <tbody id="runs-rows"></tbody>
           </table>
+        </div>
+      </section>
+      <section id="issues" class="panel issues" aria-labelledby="issues-heading" hidden>
+        <h2 id="issues-heading">Katalogfehler</h2>
+        <form id="issue-filters">
+          <div class="fields">
+            <label>Status<select name="state"><option value="open">Offen</option><option value="all">Alle</option><option value="resolved">Behoben</option></select></label>
+            <label>Job<select name="job"><option value="">Alle Jobs</option><option value="catalogue">Katalog</option><option value="price-stock">Preise und Bestände</option><option value="images">Bilder</option></select></label>
+            <label>Varianten-ID<input name="variationId" type="number" min="1" step="1"></label>
+            <label>Artikelnummer<input name="productNumber" maxlength="64"></label>
+          </div>
+          <details class="issue-more-filters">
+            <summary>Weitere Filter</summary>
+            <div class="fields">
+              <label>Schweregrad<select name="severity"><option value="">Alle</option><option value="error">Fehler</option><option value="warning">Warnung</option></select></label>
+              <label>Schritt<select name="phase"><option value="">Alle</option><option value="validation">Katalogprüfung</option><option value="product">Produktabgleich</option><option value="media">Bildabgleich</option></select></label>
+              <label>Zuletzt aufgetreten ab<input name="since" type="date"></label>
+              <label>Zuletzt aufgetreten bis<input name="until" type="date"></label>
+              <label>Primärer Fehlercode<input name="reason" maxlength="140" spellcheck="false"></label>
+            </div>
+          </details>
+          <button type="submit" class="primary">Fehler anzeigen</button>
+        </form>
+        <p id="issue-status" class="issue-status" role="status"></p>
+        <div id="issue-results" hidden>
+          <div class="table-scroll">
+            <table aria-labelledby="issues-heading">
+              <thead><tr><th scope="col">Auswahl</th><th scope="col">Produkt</th><th scope="col">Fehler und nächster Schritt</th><th scope="col">Job und Status</th><th scope="col">Zuletzt aufgetreten</th></tr></thead>
+              <tbody id="issue-rows"></tbody>
+            </table>
+          </div>
+          <nav class="pagination issue-actions" aria-label="Katalogfehlerseiten">
+            <button type="button" id="issue-prev">Zurück</button>
+            <span id="issue-page"></span>
+            <button type="button" id="issue-next">Weiter</button>
+          </nav>
+          <div class="actions issue-actions">
+            <button type="button" id="issue-selected">Ausgewählte löschen</button>
+            <button type="button" id="issue-filtered">Alle Treffer löschen</button>
+          </div>
+          <div id="issue-confirmation" class="issue-confirmation" hidden>
+            <p id="issue-delete-count" role="status"></p>
+            <div class="actions">
+              <button type="button" id="issue-delete">Löschen bestätigen</button>
+              <button type="button" id="issue-cancel">Abbrechen</button>
+            </div>
+          </div>
         </div>
       </section>
     </div>

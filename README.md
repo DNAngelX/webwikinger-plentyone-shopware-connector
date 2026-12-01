@@ -38,6 +38,9 @@ and verifies the deployed manifest version after the build.
 | `GET /setup/drafts/{revision}/catalogue-preview` | Check the first 25 products of the linked catalogue |
 | `POST /setup/drafts/{revision}/runs` | Store an immutable report for a relay run |
 | `GET /connections/{connectionKey}/runs` | Paginated history of finished runs |
+| `GET /connections/{connectionKey}/issues` | Filter and page through stored catalogue, product and image issues |
+| `POST /connections/{connectionKey}/issues/delete-preview` | Count selected issue records and obtain a confirmation |
+| `POST /connections/{connectionKey}/issues/delete` | Remove the previously reviewed issue records |
 | `GET` / `POST /connections/{connectionKey}/state` | Read, release or pause a configuration revision |
 | `GET /reference/{kind}` | Look up PlentyONE clients, origins, payment methods, shipping profiles, customer classes or sales prices |
 
@@ -231,6 +234,28 @@ Use `--apply --record-run` to store the finished run in PlentyONE. The UI
 shows the latest runs for the selected connection and MCP exposes them through
 `sync_list_runs`. Reports distinguish catalogues without matches, completed
 runs, partially completed runs and failed runs.
+
+### Catalogue diagnostics
+
+Scheduled runs and manual runs with `--apply --record-run` publish row-level
+diagnostics to PlentyONE. The **Katalogfehler** panel lists them by connection,
+with open issues first and the most recently seen first within each state. A
+successful observation resolves an existing issue for the same product, job
+and step. Errors from earlier connector versions stay in their original store.
+The new issue records keep the technical code and relevant IDs. A pending
+image without an exportable target remains in the relay journal.
+
+The issue list accepts `state`, `job`, `phase`, `severity`, `variationId`,
+`productNumber`, the primary `reason`, `since` and `until`. Dates are Unix
+seconds. For deletion, send either selected `ids` or an explicit `filters`
+object to `delete-preview`. An empty filters object selects every record
+within that connection. Send the same selection and the returned
+`confirmation` to `delete` after reviewing the count. If matching records
+have changed, the API returns `409` and requires a fresh preview. Deleting
+records leaves products and run history intact. A later run can report a
+recurring error again. MCP exposes the same operations through
+`catalogue_list_issues`, `catalogue_preview_issue_deletion` and
+`catalogue_delete_issues`.
 
 Release or pause the saved configuration in the UI, through REST or over
 MCP. Scheduled invocations can use `--apply --require-active` to check the

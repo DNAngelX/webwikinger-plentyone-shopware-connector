@@ -44,7 +44,7 @@ class SetupController extends Controller
             'api' => 'v1',
             'operations' => ['setup.preview', 'setup.draft.list', 'setup.draft.get', 'setup.draft.save',
                 'catalogue.template', 'catalogue.preview', 'run.report', 'run.list', 'reference.list',
-                'connection.state', 'connection.change'],
+                'connection.state', 'connection.change', 'catalogue.issues'],
         ]);
     }
 

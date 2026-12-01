@@ -16,6 +16,23 @@ const server = new McpServer({ name: "webwikinger-plentyone-shopware", version: 
 const key = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/);
 const mapping = z.strictObject({ plentyId: key, shopwareId: key });
 const mappingList = z.array(mapping).max(250).optional();
+const issueId = z.string().regex(/^[a-f0-9]{64}$/);
+const issueFilters = z.strictObject({
+    job: z.enum(['catalogue', 'price-stock', 'images']).optional(),
+    phase: z.enum(['validation', 'product', 'media']).optional(),
+    state: z.enum(['all', 'open', 'resolved']).optional(),
+    severity: z.enum(['warning', 'error']).optional(),
+    variationId: z.number().int().positive().optional(),
+    productNumber: z.string().min(1).max(64).optional(),
+    reason: z.string().regex(/^[a-zA-Z0-9_:.]{1,140}$/).optional(),
+    since: z.number().int().positive().optional(),
+    until: z.number().int().positive().optional(),
+});
+const issueSelection = {
+    connectionKey: key,
+    filters: issueFilters.optional(),
+    ids: z.array(issueId).min(1).max(500).optional(),
+};
 const configuration = z.strictObject({
     connectionKey: key,
     label: z.string().trim().min(1).max(120),
@@ -118,6 +135,27 @@ server.registerTool("catalogue_preview", {
     if (job) query.set('job', job);
     return call("setup/drafts/" + revision + "/catalogue-preview" + (query.size ? '?' + query : ''));
 });
+
+server.registerTool("catalogue_list_issues", {
+    description: "List stored catalogue, product and image issues for one connection. Dates are Unix seconds.",
+    inputSchema: { connectionKey: key, filters: issueFilters.optional(), page: z.number().int().min(1).max(10000).optional() },
+    annotations: { readOnlyHint: true },
+}, ({ connectionKey, filters, page }) => {
+    const query = new URLSearchParams({ ...filters, page: String(page ?? 1) });
+    return call("connections/" + encodeURIComponent(connectionKey) + "/issues?" + query);
+});
+
+server.registerTool("catalogue_preview_issue_deletion", {
+    description: "Preview the exact issue count and obtain a confirmation for the selected IDs or filters. Empty filters explicitly select all issues in the connection.",
+    inputSchema: issueSelection,
+    annotations: { readOnlyHint: true },
+}, ({ connectionKey, ...selection }) => call("connections/" + encodeURIComponent(connectionKey) + "/issues/delete-preview", selection));
+
+server.registerTool("catalogue_delete_issues", {
+    description: "Delete catalogue issue records using an approved preview and the same selection. Review the preview before calling this tool.",
+    inputSchema: { ...issueSelection, confirmation: issueId },
+    annotations: { destructiveHint: true },
+}, ({ connectionKey, ...selection }) => call("connections/" + encodeURIComponent(connectionKey) + "/issues/delete", selection));
 
 server.registerTool("sync_list_runs", {
     description: "List completed connector runs and their confirmed product and image counts.",

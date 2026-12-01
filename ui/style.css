@@ -38,7 +38,7 @@ button:disabled { opacity: .58; }
 #drafts { display: grid; gap: 8px; list-style: none; padding: 0; overflow-wrap: anywhere; }
 #drafts button { width: 100%; text-align: left; }
 #drafts button span { display: block; color: var(--muted); font-size: .9rem; }
-.catalogue, .runs, .connection-state { grid-column: 1 / -1; }
+.catalogue, .runs, .connection-state, .issues { grid-column: 1 / -1; }
 .table-scroll { overflow-x: auto; margin-top: 16px; }
 table { width: 100%; border-collapse: collapse; }
 th, td { padding: 9px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
@@ -48,6 +48,16 @@ th { color: var(--muted); font-size: .9rem; }
 #mapping-rows select { min-width: 180px; margin: 0 0 6px; }
 .catalogue td { overflow-wrap: anywhere; }
 .catalogue-ok { color: var(--accent); }
+.issue-status, .issue-actions, .issue-more-filters { margin-top: 12px; }
+.issues table { min-width: 700px; }
+.issues td:first-child { width: 65px; }
+.issues td:nth-child(3) { min-width: 260px; }
+.issues td p, .issues td small { display: block; overflow-wrap: anywhere; }
+.issues td small { color: var(--muted); }
+.issues td details { margin: 6px 0 0; }
+.issues td ul { margin: 4px 0; padding-left: 18px; overflow-wrap: anywhere; }
+.issue-confirmation { margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 6px; }
+.issue-confirmation .actions { margin-top: 8px; }
 [hidden] { display: none !important; }
 @media (max-width: 700px) { .workspace { grid-template-columns: 1fr; } }
 @media (max-width: 390px) { .fields, .checks { grid-template-columns: 1fr; } }
