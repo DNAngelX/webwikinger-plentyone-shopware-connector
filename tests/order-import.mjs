@@ -123,6 +123,12 @@ const paidSource = { ...discountedSource, transactions: [paidTransaction] };
 const paidConfiguration = { ...config, mappings: { ...config.mappings,
     payment: [{ ...config.mappings.payment[0], importPaid: true }] } };
 const paidPlan = await planOrder(paidSource, assignment, paidConfiguration, read);
+const referencedConfiguration = { ...paidConfiguration, mappings: { ...paidConfiguration.mappings,
+    payment: [{ ...paidConfiguration.mappings.payment[0], providerReferenceType: 'paypal' }] } };
+await assert.rejects(() => planOrder(paidSource, assignment, referencedConfiguration, read), /order_provider_reference_missing/);
+const referencedPlan = await planOrder({ ...paidSource, customFields: { swag_paypal_order_id: 'PAYPAL-TEST-ORDER' } },
+    assignment, referencedConfiguration, read);
+assert.deepEqual(referencedPlan.payment, { ...paidPlan.payment, providerReference: 'PAYPAL-TEST-ORDER' });
 const partialSource = { ...paidSource, transactions: [{ ...paidTransaction, stateMachineState: { technicalName: 'paid_partially' },
     captures: [{ id: uuid('9'), stateMachineState: { technicalName: 'completed' }, amount: { totalPrice: 5 }, refunds: [] }] }] };
 const captureConfiguration = { ...paidConfiguration, mappings: { ...paidConfiguration.mappings,

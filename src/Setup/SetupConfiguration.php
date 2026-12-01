@@ -296,7 +296,8 @@ final class SetupConfiguration
             foreach (self::arrayValue($map[$type] ?? [], 'mappings') as $entry) {
                 $entry = self::arrayValue($entry, 'mappings');
                 self::assertKeys($entry, $type === 'payment'
-                    ? ['plentyId', 'shopwareId', 'importPaid', 'importCaptures', 'importRefunds', 'exportPaymentStatus'] : ['plentyId', 'shopwareId']);
+                    ? ['plentyId', 'shopwareId', 'importPaid', 'importCaptures', 'importRefunds', 'exportPaymentStatus', 'providerReferenceType']
+                    : ['plentyId', 'shopwareId']);
                 $plenty = self::key($entry['plentyId'] ?? null, 'plentyId');
                 $shopware = self::key($entry['shopwareId'] ?? null, 'shopwareId');
                 if ($productType && (filter_var($plenty, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 2147483647]]) === false
@@ -334,6 +335,13 @@ final class SetupConfiguration
                     if ($entry['importRefunds']) {
                         $entries[$plenty]['importRefunds'] = true;
                     }
+                }
+                if ($type === 'payment' && array_key_exists('providerReferenceType', $entry)) {
+                    if (!isset($entries[$plenty]['importPaid'])
+                        || !in_array($entry['providerReferenceType'], ['amazonPay', 'klarna', 'mollie', 'paypal', 'stripe'], true)) {
+                        throw new InvalidArgumentException('payment_provider_reference_mapping_invalid');
+                    }
+                    $entries[$plenty]['providerReferenceType'] = $entry['providerReferenceType'];
                 }
                 if ($type === 'payment' && array_key_exists('exportPaymentStatus', $entry)) {
                     if (!is_bool($entry['exportPaymentStatus']) || ($entry['exportPaymentStatus'] && (!self::isShopwareId($shopware)

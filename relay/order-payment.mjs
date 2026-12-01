@@ -4,6 +4,7 @@ import { planLateOrderPayment, planOrderCaptures, restRows } from './order-plan.
 
 const transactionProperty = 1;
 const paymentReferenceProperty = 2;
+const bookingTextProperty = 3;
 const bookedPayment = 2;
 const captured = 3;
 const positiveInt = value => Number.isSafeInteger(value) && value > 0;
@@ -20,6 +21,22 @@ function matchesPayment(row, plan) {
 
 export function existingPayments(orderId, request) {
     return request('payments/orders/' + orderId + '?itemsPerPage=100').then(restRows);
+}
+
+async function ensurePaymentProperty(paymentId, typeId, value, step, scope, journal, request, beforeWrite) {
+    const confirmedProperty = () => readMatchingPaymentProperty(paymentId, typeId, value, request);
+    await journal.ensure(scope, step, confirmedProperty, async () => {
+        const response = await request('payments/properties', { paymentId, typeId, value });
+        return response?.id;
+    }, beforeWrite);
+    if (await confirmedProperty() === null) throw new Error('order_payment_reference_unverified');
+}
+
+async function ensureProviderReference(plan, paymentId, scope, journal, request, beforeWrite) {
+    if (!plan.providerReference) return;
+    // Both fields identify the provider's source while property 1 identifies this connector's booking.
+    await ensurePaymentProperty(paymentId, paymentReferenceProperty, plan.providerReference, 'provider_reference', scope, journal, request, beforeWrite);
+    await ensurePaymentProperty(paymentId, bookingTextProperty, plan.providerReference, 'provider_booking_text', scope, journal, request, beforeWrite);
 }
 
 export async function writeOrderPayment(plan, orderId, scope, journal, request, beforeWrite, otherPayments = null) {
@@ -41,7 +58,10 @@ export async function writeOrderPayment(plan, orderId, scope, journal, request, 
     const identifiedPayment = await byReference();
     if (linkedBeforeWrite.length > 0) {
         if (linkedBeforeWrite.length === 1 && linkedBeforeWrite[0].id === identifiedPayment
-            && matchesPayment(linkedBeforeWrite[0], plan)) return identifiedPayment;
+            && matchesPayment(linkedBeforeWrite[0], plan)) {
+            await ensureProviderReference(plan, identifiedPayment, scope, journal, request, beforeWrite);
+            return identifiedPayment;
+        }
         throw new Error('order_existing_payment_conflict');
     }
     if (plan.requireExisting) throw new Error('order_refund_credit_note_balance_conflict');
@@ -57,17 +77,11 @@ export async function writeOrderPayment(plan, orderId, scope, journal, request, 
     const payment = await request('payments/' + paymentId);
     if (payment.id !== paymentId || !matchesPayment(payment, plan)) throw new Error('order_payment_confirmation_mismatch');
 
-    const ensureProperty = async (typeId, value, step) => {
-        const confirmedProperty = () => readMatchingPaymentProperty(paymentId, typeId, value, request);
-        await journal.ensure(scope, step, confirmedProperty, async () => {
-            const response = await request('payments/properties', { paymentId, typeId, value });
-            return response?.id;
-        }, beforeWrite);
-        if (await confirmedProperty() === null) throw new Error('order_payment_reference_unverified');
-    };
-    await ensureProperty(transactionProperty, plan.reference, 'payment_reference');
+    await ensurePaymentProperty(paymentId, transactionProperty, plan.reference, 'payment_reference', scope, journal, request, beforeWrite);
     if (await byReference() !== paymentId) throw new Error('order_payment_reference_unverified');
-    if (plan.sourceReference) await ensureProperty(paymentReferenceProperty, plan.sourceReference, 'payment_source_reference');
+    if (plan.sourceReference) await ensurePaymentProperty(paymentId, paymentReferenceProperty, plan.sourceReference,
+        'payment_source_reference', scope, journal, request, beforeWrite);
+    await ensureProviderReference(plan, paymentId, scope, journal, request, beforeWrite);
 
     const confirmedLink = async () => {
         const rows = await linked();
@@ -201,8 +215,12 @@ export async function syncOrderCaptures(entry, assignment, configuration, { inst
         const others = new Set(existing.observed.values());
         const scope = instance + '/' + configuration.plentyClientId + '/ww-sw-' + entry.orderId;
         for (const payment of plan.payments) {
-            if (existing.observed.has(payment.reference)) continue;
-            const id = await writeOrderPayment(payment, orderId, scope + '/capture/' + payment.id, journal, request, guard, others);
+            const paymentScope = scope + '/capture/' + payment.id;
+            if (existing.observed.has(payment.reference)) {
+                await ensureProviderReference(payment, existing.observed.get(payment.reference), paymentScope, journal, request, guard);
+                continue;
+            }
+            const id = await writeOrderPayment(payment, orderId, paymentScope, journal, request, guard, others);
             others.add(id);
         }
     }

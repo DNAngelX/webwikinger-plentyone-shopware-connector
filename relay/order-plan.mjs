@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import { createHash } from 'node:crypto';
+import { providerPaymentReference } from './order-payment-reference.mjs';
 
 export const shopwareOrderId = /^[a-f0-9]{32}$/;
 const positiveInt = value => Number.isSafeInteger(value) && value > 0;
@@ -176,7 +177,9 @@ function planPayment(order, transaction, assignment, configuration, paymentId, g
     }
     const reference = 'ww-sw-pay-' + createHash('sha256')
         .update([configuration.plentyClientId, assignment.shopwareSalesChannelId, order.id, transaction.id].join(':')).digest('hex').slice(0, 40);
-    return { reference, shopwareTransactionId: transaction.id, methodId: Number(paymentId), currency: configuration.orderImport.currency, gross };
+    const providerReference = providerPaymentReference(order, transaction, mapping.providerReferenceType);
+    return { reference, shopwareTransactionId: transaction.id, methodId: Number(paymentId), currency: configuration.orderImport.currency,
+        gross, ...(providerReference ? { providerReference } : {}) };
 }
 
 function exactMinor(value) {
@@ -251,8 +254,10 @@ export function planOrderCaptures(order, expected, assignment, configuration) {
     const scope = [configuration.plentyClientId, assignment.shopwareSalesChannelId, order.id, ledger.transactionId].join(':');
     const reference = value => createHash('sha256').update(value).digest('hex').slice(0, 40);
     const common = { methodId: Number(paymentId), currency: ledger.currency };
+    const providerReference = providerPaymentReference(order, transaction, mapping.providerReferenceType);
     return { ...common, gross: ledger.total, paid, originalReference: 'ww-sw-pay-' + reference(scope),
-        payments: ledger.captures.map(({ id, amount }) => ({ ...common, id, gross: amount, reference: 'ww-sw-cap-' + reference(scope + ':' + id) })),
+        payments: ledger.captures.map(({ id, amount }) => ({ ...common, id, gross: amount, reference: 'ww-sw-cap-' + reference(scope + ':' + id),
+            ...(providerReference ? { providerReference } : {}) })),
         ...(refunded ? { refunds: ledger.captures.flatMap(capture => capture.refunds.map(refund => ({ ...common, id: refund.id,
             captureId: capture.id, gross: refund.amount, type: 'debit', reference: 'ww-sw-refund-' + refund.id }))) } : {}) };
 }

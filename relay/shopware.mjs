@@ -425,7 +425,7 @@ export class ShopwareAdmin {
         const lineFields = ['id', 'productId', 'type', 'quantity', 'parentId'];
         const details = includeDetails ? {
             associations: { billingAddress: { associations: { country: {} } }, orderCustomer: {}, currency: {}, stateMachineState: {} },
-            orderFields: ['orderNumber', 'orderDateTime', 'currency', 'currencyFactor', 'billingAddress', 'orderCustomer',
+            orderFields: ['orderNumber', 'orderDateTime', 'currency', 'currencyFactor', 'billingAddress', 'orderCustomer', 'customFields',
                 'shippingCosts', 'taxStatus', 'amountTotal', 'stateMachineState'],
             lineFields: ['label', 'position', 'price', 'payload'],
             includes: {
@@ -450,7 +450,7 @@ export class ShopwareAdmin {
             includes: {
                 order: [...orderFields, ...details.orderFields],
                 order_line_item: [...lineFields, ...details.lineFields],
-                order_transaction: ['id', 'paymentMethodId', ...(includeDetails ? ['stateMachineState', 'amount', 'captures'] : [])],
+                order_transaction: ['id', 'paymentMethodId', ...(includeDetails ? ['stateMachineState', 'amount', 'captures', 'customFields'] : [])],
                 order_delivery: ['id', 'shippingMethodId', 'shippingOrderAddressId',
                     ...(includeDetails ? ['shippingOrderAddress'] : [])],
                 ...details.includes,
@@ -467,8 +467,8 @@ export class ShopwareAdmin {
             },
             includes: {
                 order: ['id', 'salesChannelId', 'primaryOrderTransactionId', 'transactions', 'currency', 'currencyFactor',
-                    'amountTotal', 'stateMachineState', 'createdAt', 'updatedAt'],
-                order_transaction: ['id', 'paymentMethodId', 'stateMachineState', 'amount', 'captures', 'createdAt', 'updatedAt'],
+                    'amountTotal', 'stateMachineState', 'createdAt', 'updatedAt', 'customFields'],
+                order_transaction: ['id', 'paymentMethodId', 'stateMachineState', 'amount', 'captures', 'createdAt', 'updatedAt', 'customFields'],
                 ...captureIncludes,
                 currency: ['id', 'isoCode', 'totalRounding'],
                 state_machine_state: ['id', 'technicalName'],

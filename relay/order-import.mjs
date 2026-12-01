@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import { OrderJournal } from './order-journal.mjs';
-import { planOrder, shopwareOrderId } from './order-plan.mjs';
+import { planLateOrderPayment, planOrder, shopwareOrderId } from './order-plan.mjs';
 import { writeOrder } from './order-write.mjs';
 import { assertNoLegacyOrder } from './legacy-orders.mjs';
 import { syncLateOrderPayment, syncOrderCaptures } from './order-payment.mjs';
@@ -143,6 +143,10 @@ try {
                             || transaction?.paymentMethodId !== source.transactions[0].paymentMethodId
                             || transaction?.amount?.totalPrice !== source.transactions[0].amount?.totalPrice
                             || transaction?.stateMachineState?.technicalName !== 'paid') throw new Error('order_payment_source_changed');
+                        if (plan.payment.providerReference && JSON.stringify(planLateOrderPayment(latest,
+                            { orderId, transactionId: plan.payment.shopwareTransactionId }, assignment, config)) !== JSON.stringify(plan.payment)) {
+                            throw new Error('order_payment_source_changed');
+                        }
                     };
                     const plentyOrderId = await writeOrder(plan, origin.origin, journal, request, beforeWrite, beforePaymentWrite, checkLegacy);
                     await (plan.payment ? beforePaymentWrite : beforeWrite)();

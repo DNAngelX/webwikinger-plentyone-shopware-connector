@@ -175,6 +175,9 @@ const orderFailureLabels = {
     order_payment_method_target_unsupported: 'Der PlentyONE-Auftrag erfüllt die Voraussetzungen zum Ändern der Zahlungsart nicht. Prüfe Buchungen, Belege und Versandstatus.',
     order_payment_method_has_payments: 'Zum PlentyONE-Auftrag sind bereits Zahlungen erfasst. Prüfe die Zahlungsart im Auftrag.',
     order_payment_method_state_changed: 'Die Zahlungstransaktion oder der Auftrag wurde beim Abgleich geändert. Der nächste Lauf prüft den aktuellen Stand.',
+    order_provider_reference_missing: 'Die erwartete Referenz des Zahlungsanbieters fehlt in der Shopware-Bestellung.',
+    order_provider_reference_invalid: 'Die Anbieterreferenz hat ein ungültiges Format. Prüfe die Zahlungszuordnung.',
+    order_provider_reference_conflict: 'Bestellung und Zahlungstransaktion enthalten unterschiedliche Anbieterreferenzen.',
     order_status_mapping_changed: 'Die PlentyONE-Statuszuordnung hat sich seit der Vormerkung geändert.',
     order_status_source_unverified: 'Der PlentyONE-Quellauftrag und die Shopware-Referenz konnten nicht bestätigt werden.',
     order_status_destination_unverified: 'Die bestätigte Shopware-Bestellung, Lieferung oder der Verkaufskanal stimmen nicht überein.',
@@ -516,6 +519,17 @@ function showMappings() {
                 refundSwitch.disabled = !captureSwitch.checked;
                 refundSwitch.setAttribute('aria-label', 'Erstattungen zu vorhandenen Gutschriften buchen · Zuordnung ' + (index + 1));
                 refundSwitch.addEventListener('change', () => { entry.importRefunds = refundSwitch.checked; });
+                const providerOption = document.createElement('label');
+                const provider = document.createElement('select');
+                provider.setAttribute('aria-label', 'Zahlungsanbieter für Referenz · Zuordnung ' + (index + 1));
+                provider.add(new Option('Keine Anbieterreferenz', ''));
+                for (const [value, label] of [['amazonPay', 'Amazon Pay'], ['klarna', 'Klarna'], ['mollie', 'Mollie'], ['paypal', 'PayPal'], ['stripe', 'Stripe']]) {
+                    provider.add(new Option(label, value));
+                }
+                provider.value = entry.providerReferenceType ?? '';
+                provider.disabled = !paymentSwitch.checked;
+                provider.addEventListener('change', () => { entry.providerReferenceType = provider.value; });
+                providerOption.append('Anbieterreferenz übernehmen', provider);
                 const updateRefundOption = () => {
                     entry.importCaptures = captureSwitch.checked;
                     refundSwitch.disabled = !captureSwitch.checked;
@@ -529,9 +543,12 @@ function showMappings() {
                     entry.importPaid = paymentSwitch.checked;
                     exportSwitch.disabled = paymentSwitch.checked;
                     captureSwitch.disabled = !paymentSwitch.checked;
+                    provider.disabled = !paymentSwitch.checked;
                     if (!paymentSwitch.checked) {
                         entry.importCaptures = false;
                         captureSwitch.checked = false;
+                        entry.providerReferenceType = '';
+                        provider.value = '';
                     }
                     updateRefundOption();
                 });
@@ -539,7 +556,7 @@ function showMappings() {
                 captureOption.append(captureSwitch, ' Einzelne Einzüge und Teilzahlungen übernehmen');
                 refundOption.append(refundSwitch, ' Erstattungen zu vorhandenen Gutschriften buchen');
                 exportOption.append(exportSwitch, ' Zahlungsstatus aus PlentyONE an Shopware melden');
-                cell.append(paymentOption, captureOption, refundOption, exportOption);
+                cell.append(paymentOption, captureOption, refundOption, providerOption, exportOption);
             }
         }
     }
@@ -1144,11 +1161,12 @@ function configuration() {
     const orderDocumentExports = fields.getAll('orderDocumentExports');
     const normalized = {};
     for (const [kind, entries] of Object.entries(mappings)) {
-        const values = entries.map(({ plentyId, shopwareId, excluded, importPaid, importCaptures, importRefunds, exportPaymentStatus }) => ({
+        const values = entries.map(({ plentyId, shopwareId, excluded, importPaid, importCaptures, importRefunds, exportPaymentStatus, providerReferenceType }) => ({
             plentyId: plentyId.trim(), shopwareId: excluded ? null : shopwareId.trim(),
             ...(kind === 'payment' && importPaid ? { importPaid: true } : {}),
             ...(kind === 'payment' && importPaid && importCaptures ? { importCaptures: true } : {}),
             ...(kind === 'payment' && importPaid && importCaptures && importRefunds ? { importRefunds: true } : {}),
+            ...(kind === 'payment' && importPaid && providerReferenceType ? { providerReferenceType } : {}),
             ...(kind === 'payment' && exportPaymentStatus ? { exportPaymentStatus: true } : {}),
         }));
         const incomplete = values.findIndex(({ plentyId, shopwareId, importPaid, exportPaymentStatus }) => !plentyId || shopwareId === ''

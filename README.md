@@ -232,6 +232,15 @@ origin, currency, total and payment method before recording the payment.
 The Shopware overview shows when the transfer was confirmed. The MCP tool
 `shopware_pending_order_payments` uses the same queue.
 
+A paid-payment mapping can select **Anbieterreferenz übernehmen** for Amazon
+Pay, Klarna, Mollie, PayPal or Stripe. REST and MCP configure this with
+`providerReferenceType`. The relay copies the provider identifier from the
+Shopware transaction or order to the PlentyONE reference and booking-text
+properties. It continues to use its own transaction identifier for repeatable
+booking. An enabled mapping requires a valid provider identifier. Conflicting
+or missing references leave the item available for review. Existing confirmed
+Shopware queue receipts stay confirmed when the setting changes.
+
 For Shopware payment methods that save individual provider captures, enable
 **Einzelne Einzüge und Teilzahlungen übernehmen** (`importCaptures: true`) on
 the mapping and install companion 0.1.11 or later. Each completed capture is

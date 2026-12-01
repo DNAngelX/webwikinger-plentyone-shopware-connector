@@ -11,6 +11,7 @@ import { orderStatusActions } from "../relay/order-status.mjs";
 import { orderDocumentTypes } from "../relay/order-document.mjs";
 import { syncActiveOrderAddresses } from "../relay/order-address-change.mjs";
 import { syncActiveOrderPaymentMethod } from "../relay/order-payment-method.mjs";
+import { providerReferenceTypes } from "../relay/order-payment-reference.mjs";
 import { reviewLegacyProducts } from "../relay/legacy-product-preflight.mjs";
 import { legacyReferenceId } from "../relay/legacy-product-references.mjs";
 import { reviewLegacyVisibility } from "../relay/legacy-visibility.mjs";
@@ -117,7 +118,8 @@ const configuration = z.strictObject({
     }).optional(),
     mappings: z.strictObject({
         payment: z.array(mapping.extend({ importPaid: z.boolean().optional(), importCaptures: z.boolean().optional(),
-            importRefunds: z.boolean().optional(), exportPaymentStatus: z.boolean().optional() })).max(250).optional(),
+            importRefunds: z.boolean().optional(), exportPaymentStatus: z.boolean().optional(),
+            providerReferenceType: z.enum(providerReferenceTypes).optional() })).max(250).optional(),
         shipping: mappingList, tax: mappingList,
         mediaFolder: mappingList, customerGroup: mappingList, price: mappingList,
         manufacturer: mappingList, deliveryTime: mappingList, unit: mappingList,

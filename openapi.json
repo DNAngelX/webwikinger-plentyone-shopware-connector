@@ -2959,6 +2959,8 @@
           "importPaid": {"type": "boolean", "default": false, "description": "Transfer payments for this Shopware payment method."},
           "importCaptures": {"type": "boolean", "default": false, "description": "Transfer individually completed provider captures, including partial payments. Requires importPaid and Shopware companion 0.1.11."},
           "importRefunds": {"type": "boolean", "default": false, "description": "Book completed Shopware refunds against existing matching PlentyONE credit notes. Requires importCaptures and Shopware companion 0.1.12."},
+          "providerReferenceType": {"type": "string", "enum": ["amazonPay", "klarna", "mollie", "paypal", "stripe"],
+            "description": "Copy the identified Shopware payment-provider reference into PlentyONE reference and booking-text fields. Requires importPaid."},
           "exportPaymentStatus": {"type": "boolean", "default": false, "description": "Reflect verified PlentyONE payment bookings in Shopware. Requires companion 0.1.17 and a payment method without reverse import."}
         }
       },

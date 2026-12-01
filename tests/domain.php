@@ -284,6 +284,15 @@ $paymentDraft = $orderDraft;
 $paymentDraft['mappings']['payment'] = [['plentyId' => '4', 'shopwareId' => str_repeat('f', 32), 'importPaid' => true]];
 $paidConfiguration = SetupConfiguration::normalize($paymentDraft);
 same(true, $paidConfiguration['mappings']['payment'][0]['importPaid'], 'The booking flag belongs to a payment mapping');
+$providerDraft = $paymentDraft;
+$providerDraft['mappings']['payment'][0]['providerReferenceType'] = 'stripe';
+same('stripe', SetupConfiguration::normalize($providerDraft)['mappings']['payment'][0]['providerReferenceType'],
+    'Keep the selected provider reference profile');
+$providerDraft['mappings']['payment'][0]['providerReferenceType'] = 'unlisted';
+rejected(fn () => SetupConfiguration::normalize($providerDraft), 'payment_provider_reference_mapping_invalid');
+$providerDraft['mappings']['payment'][0]['providerReferenceType'] = 'paypal';
+$providerDraft['mappings']['payment'][0]['importPaid'] = false;
+rejected(fn () => SetupConfiguration::normalize($providerDraft), 'payment_provider_reference_mapping_invalid');
 same($paidConfiguration, SetupConfiguration::normalize($paidConfiguration), 'The booking flag survives storing a draft');
 $paymentDraft['mappings']['payment'][0]['importCaptures'] = true;
 same(true, SetupConfiguration::normalize($paymentDraft)['mappings']['payment'][0]['importCaptures'],
