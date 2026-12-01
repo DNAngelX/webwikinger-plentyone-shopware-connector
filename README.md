@@ -1,11 +1,11 @@
 # Webwikinger Shopware Connector for PlentyONE
 
-A GPLv3 connector for PlentyONE and Shopware 6. The current development
-snapshot contains administrative setup drafts, a product catalogue template,
-a bounded catalogue preview and Shopware product and image operations for
-the relay. The setup flow can validate and store multiple immutable revisions
-through the PlentyONE UI, REST API or MCP. A draft can be inspected before
-it is used to configure a live connection.
+A GPLv3 connector for PlentyONE and Shopware 6. Set up and review a connection
+through the PlentyONE UI, REST API or MCP. The relay uses a native PlentyONE
+catalogue to send products, prices, stock and images to Shopware and reports
+job results back to PlentyONE. The Shopware companion queues orders for
+transfer to PlentyONE. The scope and test requirements for each capability
+are described below.
 
 ## Install the PlentyONE development snapshot
 
@@ -52,7 +52,7 @@ and verifies the deployed manifest version after the build.
 | `POST /connections/{connectionKey}/domain-change/plan` | Prepare a proposed Shopware address on a paused connection |
 | `POST /connections/{connectionKey}/domain-change/apply` | Adopt the verified address in a new paused revision |
 | `GET /connections/{connectionKey}/maintenance` | Read whether the connection is detached and review its cleanup plan or result |
-| `POST /connections/{connectionKey}/maintenance/detach` or `/restore` | Detach a paused connection or restore it in the paused state |
+| `POST /connections/{connectionKey}/maintenance/detach` or `/restore` | Detach or restore a paused connection or one saved only as a draft |
 | `POST /connections/{connectionKey}/maintenance/plan` | Count selected connector-owned PlentyONE records |
 | `POST /connections/{connectionKey}/maintenance/purge` | Confirm, execute or resume the reviewed cleanup |
 | `GET /reference/{kind}` | Look up PlentyONE clients, origins, payment methods, shipping profiles, customer classes or sales prices |
@@ -435,5 +435,11 @@ new catalogue for each selected product.
 
 The report proposes overrides for uniquely verified targets. It flags
 conflicts with the draft, ambiguous SKUs, missing target products and product
-number differences. Apply a reviewed subset by saving a new draft with those
-`productOverrides`. The preview never writes mappings or releases a draft.
+number differences. To save a reviewed subset, create `review.json` with the
+`reviewId` from the report and a `variationIds` array containing only the
+proposals to include. Run the same command with `--apply-review review.json`
+after the selection file. The relay repeats the verification and stops if the
+report has changed. A successful response gives the new draft revision. The
+draft retains existing mappings and can be opened in PlentyONE for review.
+Releasing it is a separate operation. Existing PlentyONE SKUs and Shopware
+products are read only throughout this workflow.

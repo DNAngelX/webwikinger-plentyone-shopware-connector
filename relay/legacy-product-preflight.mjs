@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
 import { ShopwareAdmin, shopwareOrigin, shopwareAccessToken } from './shopware.mjs';
 
 const shopwareId = /^[a-f0-9]{32}$/;
@@ -52,40 +54,15 @@ async function check(item, plan, assignments, reserved, plentyRead, shopware) {
     return { variationId, shopwareId: target, status: assignments.has(variationId) ? 'already_assigned' : 'matched' };
 }
 
-try {
-    const [revision, sourceFile, ...extra] = process.argv.slice(2);
-    if (!/^[a-f0-9]{64}$/.test(revision ?? '') || !sourceFile || extra.length > 0) {
-        throw new Error('usage_legacy_product_preflight_requires_revision_and_input');
-    }
-    const plan = readPlan(JSON.parse(await readFile(sourceFile, 'utf8')));
-    const plenty = new URL(process.env.PLENTY_CONNECTOR_URL ?? '');
-    const token = process.env.PLENTY_CONNECTOR_TOKEN;
-    if (plenty.protocol !== 'https:' || plenty.username || plenty.password || plenty.hash || plenty.search
-        || plenty.pathname !== '/' || !token) throw new Error('invalid_plenty_configuration');
-    const plentyRead = async path => {
-        const response = await fetch(new URL('/rest/' + path, plenty), {
-            headers: { Accept: 'application/json', Authorization: 'Bearer ' + token },
-            redirect: 'error', signal: AbortSignal.timeout(20000),
-        });
-        if (!response.ok) throw new Error('plenty_http_' + response.status);
-        return response.json();
-    };
-    const draft = await plentyRead('webwikinger-shopware/v1/setup/drafts/' + revision);
-    const config = draft.configuration;
-    if (draft.revision !== revision || !config) throw new Error('unexpected_connector_revision');
-    const options = { allowPrivateHttp: config.transport === 'lanRelay' };
-    const origin = shopwareOrigin(process.env.SHOPWARE_CONNECTOR_URL, options);
-    if (config.shopwareUrl === null
-        ? process.env.SHOPWARE_CONNECTOR_CONNECTION_KEY !== config.connectionKey
-        : origin !== config.shopwareUrl) throw new Error('unexpected_shopware_target');
-    const client = new ShopwareAdmin(origin, await shopwareAccessToken(origin, process.env, options), options);
-
+export async function inspectLegacyProducts(draft, input, origin, plentyRead, shopware) {
+    const plan = readPlan(input);
+    const { revision, configuration: config } = draft;
     const assignments = new Map((config.productOverrides ?? []).map(row => [row.variationId, row.shopwareId]));
     const reserved = new Map([...assignments].filter(([, target]) => target !== null).map(([id, target]) => [target, id]));
     const entries = [];
     for (const item of plan.items) {
         try {
-            entries.push(await check(item, plan, assignments, reserved, plentyRead, client));
+            entries.push(await check(item, plan, assignments, reserved, plentyRead, shopware));
         } catch (error) {
             entries.push({ variationId: item.variationId, status: safeError(error) });
         }
@@ -105,13 +82,88 @@ try {
             proposedOverrides.push({ variationId: entry.variationId, shopwareId: entry.shopwareId });
         }
     }
-    console.log(JSON.stringify({ revision, connectionKey: config.connectionKey, entries, proposedOverrides }));
-} catch (error) {
-    process.stderr.write(safeError(error) + '\n');
-    process.exitCode = 1;
+    const report = { revision, connectionKey: config.connectionKey, entries, proposedOverrides };
+    const reviewId = createHash('sha256').update(JSON.stringify([origin, plan, report])).digest('hex');
+    return { ...report, reviewId };
+}
+
+export function withReviewedOverrides(draft, report, review) {
+    if (report.reviewId !== review?.reviewId) throw new Error('legacy_product_review_stale');
+    const selected = review.variationIds;
+    if (!Array.isArray(selected) || selected.length < 1 || selected.length > 100
+        || !selected.every(positiveInt) || new Set(selected).size !== selected.length) {
+        throw new Error('invalid_legacy_product_review_selection');
+    }
+    const proposals = new Map(report.proposedOverrides.map(row => [row.variationId, row]));
+    if (selected.some(id => !proposals.has(id))) throw new Error('legacy_product_review_selection_unverified');
+    return {
+        ...draft.configuration,
+        productOverrides: [...(draft.configuration.productOverrides ?? []), ...selected.map(id => proposals.get(id))],
+    };
+}
+
+async function main(args) {
+    const [revision, sourceFile, action, reviewFile, ...extra] = args;
+    if (!/^[a-f0-9]{64}$/.test(revision ?? '') || !sourceFile || extra.length > 0
+        || (action !== undefined && (action !== '--apply-review' || !reviewFile))) {
+        throw new Error('usage_legacy_product_preflight_requires_revision_and_input');
+    }
+    const input = JSON.parse(await readFile(sourceFile, 'utf8'));
+    const review = reviewFile === undefined ? null : JSON.parse(await readFile(reviewFile, 'utf8'));
+    const plenty = new URL(process.env.PLENTY_CONNECTOR_URL ?? '');
+    const token = process.env.PLENTY_CONNECTOR_TOKEN;
+    if (plenty.protocol !== 'https:' || plenty.username || plenty.password || plenty.hash || plenty.search
+        || plenty.pathname !== '/' || !token) throw new Error('invalid_plenty_configuration');
+    const request = async (path, body) => {
+        const headers = { Accept: 'application/json', Authorization: 'Bearer ' + token };
+        const options = { headers, redirect: 'error', signal: AbortSignal.timeout(20000) };
+        if (body !== undefined) {
+            headers['Content-Type'] = 'application/json';
+            options.method = 'POST';
+            options.body = JSON.stringify(body);
+        }
+        const response = await fetch(new URL('/rest/' + path, plenty), options);
+        if (!response.ok) throw new Error('plenty_http_' + response.status);
+        return response.json();
+    };
+    const drafts = 'webwikinger-shopware/v1/setup/drafts';
+    const draft = await request(drafts + '/' + revision);
+    const config = draft.configuration;
+    if (draft.revision !== revision || !config) throw new Error('unexpected_connector_revision');
+    const options = { allowPrivateHttp: config.transport === 'lanRelay' };
+    const origin = shopwareOrigin(process.env.SHOPWARE_CONNECTOR_URL, options);
+    if (config.shopwareUrl === null
+        ? process.env.SHOPWARE_CONNECTOR_CONNECTION_KEY !== config.connectionKey
+        : origin !== config.shopwareUrl) throw new Error('unexpected_shopware_target');
+    const shopware = new ShopwareAdmin(origin, await shopwareAccessToken(origin, process.env, options), options);
+    const report = await inspectLegacyProducts(draft, input, origin, request, shopware);
+    if (reviewFile === undefined) {
+        console.log(JSON.stringify(report));
+        return;
+    }
+
+    const candidate = withReviewedOverrides(draft, report, review);
+    const saved = await request(drafts, candidate);
+    const savedOverrides = new Map((saved.configuration?.productOverrides ?? []).map(row => [row.variationId, row.shopwareId]));
+    if (!/^[a-f0-9]{64}$/.test(saved.revision ?? '') || saved.state !== 'draft'
+        || saved.configuration?.connectionKey !== config.connectionKey || savedOverrides.size !== candidate.productOverrides.length
+        || candidate.productOverrides.some(row => savedOverrides.get(row.variationId) !== row.shopwareId)) {
+        throw new Error('legacy_product_draft_not_confirmed');
+    }
+    console.log(JSON.stringify({ connectionKey: config.connectionKey, baseRevision: revision, draftRevision: saved.revision,
+        reviewId: report.reviewId, variationIds: review.variationIds, released: false }));
 }
 
 function safeError(error) {
     return error instanceof Error && /^[a-zA-Z0-9_:.]{1,140}$/.test(error.message)
         ? error.message : 'legacy_product_preflight_failed';
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+    try {
+        await main(process.argv.slice(2));
+    } catch (error) {
+        process.stderr.write(safeError(error) + '\n');
+        process.exitCode = 1;
+    }
 }
