@@ -320,7 +320,7 @@
                     "items": {
                       "type": "object",
                       "properties": {
-                        "kind": {"enum": ["salesChannel", "payment", "shipping", "tax", "mediaFolder", "customerGroup", "currency", "product"]},
+                        "kind": {"enum": ["salesChannel", "payment", "shipping", "tax", "mediaFolder", "customerGroup", "currency", "product", "manufacturer", "deliveryTime", "unit"]},
                         "id": {"type": "string", "pattern": "^[a-f0-9]{32}$"}
                       },
                       "required": ["kind", "id"]
@@ -1051,7 +1051,7 @@
         "operationId": "listReferenceData",
         "summary": "List PlentyONE reference data used during setup",
         "parameters": [
-          { "name": "kind", "in": "path", "required": true, "schema": { "enum": ["client", "referrer", "payment", "shipping", "customerGroup", "price"] } },
+          { "name": "kind", "in": "path", "required": true, "schema": { "enum": ["client", "referrer", "payment", "shipping", "customerGroup", "price", "manufacturer", "deliveryTime", "unit"] } },
           { "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 10000, "default": 1 } },
           { "name": "search", "in": "query", "description": "Filter by ID or label. Sales prices use pagination.", "schema": { "type": "string", "maxLength": 100 } }
         ],
@@ -1587,7 +1587,7 @@
             "items": {
               "type": "object",
               "properties": {
-                "kind": {"enum": ["salesChannel", "payment", "shipping", "tax", "mediaFolder", "customerGroup", "currency", "product"]},
+                "kind": {"enum": ["salesChannel", "payment", "shipping", "tax", "mediaFolder", "customerGroup", "currency", "product", "manufacturer", "deliveryTime", "unit"]},
                 "id": {"type": "string", "pattern": "^[a-f0-9]{32}$"}
               },
               "required": ["kind", "id"]
@@ -1913,7 +1913,10 @@
                 "items": {
                   "$ref": "#/components/schemas/Mapping"
                 }
-              }
+              },
+              "manufacturer": {"type": "array", "maxItems": 250, "items": {"$ref": "#/components/schemas/ProductReferenceMapping"}},
+              "deliveryTime": {"type": "array", "maxItems": 250, "items": {"$ref": "#/components/schemas/ProductReferenceMapping"}},
+              "unit": {"type": "array", "maxItems": 250, "items": {"$ref": "#/components/schemas/ProductReferenceMapping"}}
             },
             "additionalProperties": false
           },
@@ -1991,6 +1994,15 @@
           "shopwareSalesChannelId",
           "plentyReferrerId"
         ]
+      },
+      "ProductReferenceMapping": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["plentyId", "shopwareId"],
+        "properties": {
+          "plentyId": {"type": "string", "pattern": "^[1-9][0-9]{0,9}$", "description": "Positive PlentyONE ID of at most 2147483647"},
+          "shopwareId": {"type": "string", "pattern": "^[a-f0-9]{32}$"}
+        }
       },
       "Mapping": {
         "type": "object",

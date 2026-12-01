@@ -26,6 +26,12 @@ class CoreAccountApi
         return $this->get($request, 'items/sales_prices?itemsPerPage=50&page=' . $page);
     }
 
+    public function manufacturers(Request $request, int $page, string $search): array
+    {
+        return $this->get($request, 'items/manufacturers?itemsPerPage=50&page=' . $page
+            . ($search === '' ? '' : '&name=' . rawurlencode($search)));
+    }
+
     private function get(Request $request, string $path): array
     {
         $authorization = $request->header('Authorization');

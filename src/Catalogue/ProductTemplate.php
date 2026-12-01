@@ -26,8 +26,8 @@ class ProductTemplate extends AbstractGroupedTemplateProvider
     public function getTemplateGroupContainer(): TemplateGroupContainer
     {
         $container = pluginApp(TemplateGroupContainer::class);
-        $fields = [
-            'product' => [
+        $groups = [
+            'product' => ['label' => 'Produkt / Product', 'fields' => [
                 'variationId' => 'Varianten-ID / Variation ID',
                 'parentVariationId' => 'Hauptvarianten-ID / Parent variation ID',
                 'productNumber' => 'Artikelnummer / Product number',
@@ -37,20 +37,20 @@ class ProductTemplate extends AbstractGroupedTemplateProvider
                 'stock' => 'Bestand / Stock',
                 'ean' => 'EAN',
                 'optionIds' => 'Shopware-Variantenoptionen / Shopware variation options',
-            ],
-            'prices' => [
+            ]],
+            'prices' => ['label' => 'Preise / Prices', 'fields' => [
                 'plentyTaxId' => 'Steuersatz-ID / Tax rate ID',
                 'priceGross' => 'Bruttopreis / Gross price',
                 'priceNet' => 'Nettopreis / Net price',
-            ],
-        ];
+            ]],
+        ] + ProductDetails::GROUPS;
 
-        foreach ($fields as $groupKey => $groupFields) {
+        foreach ($groups as $groupKey => $definition) {
             $group = pluginApp(TemplateGroup::class, [
                 'identifier' => $groupKey,
-                'label' => $groupKey === 'product' ? 'Produkt / Product' : 'Preise / Prices',
+                'label' => $definition['label'],
             ]);
-            foreach ($groupFields as $key => $label) {
+            foreach ($definition['fields'] as $key => $label) {
                 $group->addGroupField(pluginApp(SimpleTemplateField::class, [$key, $key, $label]));
             }
             $container->addGroup($group);

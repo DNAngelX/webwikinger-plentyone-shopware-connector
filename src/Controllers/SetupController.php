@@ -73,7 +73,7 @@ class SetupController extends Controller
         $page = filter_var($request->get('page', 1), FILTER_VALIDATE_INT);
         $search = $request->get('search', '');
         if ($page === false || $page < 1 || $page > 10000 || !is_string($search) || strlen($search) > 100
-            || ($kind === 'price' && $search !== '')) {
+            || (in_array($kind, ['price', 'unit'], true) && $search !== '')) {
             return $response->json(['error' => 'invalid_query'], 422);
         }
         try {

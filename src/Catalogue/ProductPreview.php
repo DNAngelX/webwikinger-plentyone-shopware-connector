@@ -12,7 +12,12 @@ final class ProductPreview
      * Validate the currently mapped fields before creating Shopware work.
      * Returns only identifiers and validation codes to the setup operator.
      */
-    public static function check(array $row, array $taxMappings, ?array $priceStock = null): array
+    public static function check(array $row, array $taxMappings, ?array $priceStock = null, array $references = []): array
+    {
+        return self::inspect($row, $taxMappings, $priceStock, $references)[0];
+    }
+
+    private static function inspect(array $row, array $taxMappings, ?array $priceStock, array $references): array
     {
         $issues = [];
         $id = self::identifier($row['variationId'] ?? null);
@@ -51,20 +56,34 @@ final class ProductPreview
             $issues[] = 'variant_options_required';
         }
 
-        return [
+        $details = $priceStock === null ? ProductDetails::inspect($row, $references) : ['fields' => [], 'issues' => []];
+
+        return [[
             'variationId' => $id,
             'parentVariationId' => $parent,
             'productNumber' => $number,
-            'issues' => $issues,
-        ];
+            'issues' => array_merge($issues, $details['issues']),
+        ], $details['fields']];
     }
 
-    public static function prepare(array $row, array $taxMappings, string $currencyId, string $sourceKey, array $overrides = []): array
+    public static function prepare(array $row, array $taxMappings, string $currencyId, string $sourceKey, array $overrides = [], array $references = []): array
     {
-        $diagnostic = self::check($row, $taxMappings);
+        [$diagnostic, $details] = self::inspect($row, $taxMappings, null, $references);
         if ($diagnostic['issues'] !== []) {
             throw new InvalidArgumentException(implode(',', $diagnostic['issues']));
         }
+        return self::prepareValidated($row, $diagnostic, $details, $taxMappings, $currencyId, $sourceKey, $overrides);
+    }
+
+    private static function prepareValidated(
+        array $row,
+        array $diagnostic,
+        array $details,
+        array $taxMappings,
+        string $currencyId,
+        string $sourceKey,
+        array $overrides
+    ): array {
         if (!self::isShopwareId($currencyId)) {
             throw new InvalidArgumentException('currency_id_invalid');
         }
@@ -88,7 +107,7 @@ final class ProductPreview
             $product['options'] = array_map(static fn (string $id): array => ['id' => $id], self::options($row['optionIds']));
         }
 
-        return $product;
+        return $product + $details;
     }
 
     public static function batch(
@@ -97,7 +116,8 @@ final class ProductPreview
         ?string $currencyId,
         ?string $sourceKey,
         array $overrides = [],
-        ?array $priceStock = null
+        ?array $priceStock = null,
+        array $references = []
     ): array
     {
         $entries = [];
@@ -105,8 +125,9 @@ final class ProductPreview
         $numbers = [];
         $shopwareIdCounts = [];
         $needsExisting = [];
+        $details = [];
         foreach ($rows as $index => $row) {
-            $entry = self::check($row, $taxMappings, $priceStock);
+            [$entry, $details[$index]] = self::inspect($row, $taxMappings, $priceStock, $references);
             $id = $entry['variationId'];
             $parentId = $entry['parentVariationId'];
             $number = strtolower($entry['productNumber']);
@@ -168,7 +189,7 @@ final class ProductPreview
                 $products[] = $product;
                 continue;
             }
-            $product = self::prepare($rows[$index], $taxMappings, $currencyId, $sourceKey, $overrides);
+            $product = self::prepareValidated($rows[$index], $entry, $details[$index], $taxMappings, $currencyId, $sourceKey, $overrides);
             if (isset($overrides[$id])) {
                 $needsExisting[] = $product['id'];
             }

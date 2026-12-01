@@ -62,7 +62,8 @@ class CatalogueService
         }
 
         $overrides = array_column($configuration['productOverrides'] ?? [], 'shopwareId', 'variationId');
-        $result = ['catalogueId' => $id] + ProductPreview::batch($rows, $taxes, $currencyId, $sourceKey, $overrides, $selected);
+        $references = $this->productReferences($configuration);
+        $result = ['catalogueId' => $id] + ProductPreview::batch($rows, $taxes, $currencyId, $sourceKey, $overrides, $selected, $references);
         if ($selected !== null) {
             $result['job'] = 'price-stock';
             $result['selected'] = $selected;
@@ -82,6 +83,7 @@ class CatalogueService
         $selected = $this->priceFields($configuration, $priceStock);
         $taxes = array_column($configuration['mappings']['tax'], 'shopwareId', 'plentyId');
         $overrides = array_column($configuration['productOverrides'] ?? [], 'shopwareId', 'variationId');
+        $references = $this->productReferences($configuration);
         $targets = array_fill_keys($variationIds, true);
         $entries = [];
         $products = [];
@@ -99,7 +101,7 @@ class CatalogueService
                 continue;
             }
 
-            $batch = ProductPreview::batch($rows, $taxes, $currencyId, $sourceKey, $overrides, $selected);
+            $batch = ProductPreview::batch($rows, $taxes, $currencyId, $sourceKey, $overrides, $selected, $references);
             $pageProducts = array_column($batch['products'], null, 'id');
             foreach ($batch['entries'] as $entry) {
                 $variation = $entry['variationId'];
@@ -167,6 +169,16 @@ class CatalogueService
         }
 
         return $result;
+    }
+
+    private function productReferences(array $configuration): array
+    {
+        $references = [];
+        foreach (ProductDetails::REFERENCES as [$kind]) {
+            $references[$kind] = array_column($configuration['mappings'][$kind] ?? [], 'shopwareId', 'plentyId');
+        }
+
+        return $references;
     }
 
     private function export(?string $id, int $itemsPerPage): CatalogExportServiceContract

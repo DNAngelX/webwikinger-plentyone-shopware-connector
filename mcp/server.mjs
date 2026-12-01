@@ -59,6 +59,7 @@ const configuration = z.strictObject({
     mappings: z.strictObject({
         payment: mappingList, shipping: mappingList, tax: mappingList,
         mediaFolder: mappingList, customerGroup: mappingList, price: mappingList,
+        manufacturer: mappingList, deliveryTime: mappingList, unit: mappingList,
     }).optional(),
     jobs: z.strictObject({
         products: z.boolean().optional(), images: z.boolean().optional(), orders: z.boolean().optional(),
@@ -203,7 +204,7 @@ server.registerTool("automation_start", {
 server.registerTool("setup_reference_data", {
     description: "Load PlentyONE clients, origins, payment methods, shipping profiles, customer classes or sales prices for setup.",
     inputSchema: {
-        kind: z.enum(['client', 'referrer', 'payment', 'shipping', 'customerGroup', 'price']),
+        kind: z.enum(['client', 'referrer', 'payment', 'shipping', 'customerGroup', 'price', 'manufacturer', 'deliveryTime', 'unit']),
         page: z.number().int().min(1).max(10000).optional(),
         search: z.string().max(100).optional(),
     },

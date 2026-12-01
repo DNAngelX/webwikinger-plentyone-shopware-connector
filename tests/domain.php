@@ -16,6 +16,7 @@ require __DIR__ . '/../src/Setup/SetupConfiguration.php';
 require __DIR__ . '/../src/Setup/DomainChange.php';
 require __DIR__ . '/../src/Media/ImageWork.php';
 require __DIR__ . '/../src/Catalogue/ProductPreview.php';
+require __DIR__ . '/../src/Catalogue/ProductDetails.php';
 require __DIR__ . '/../src/Catalogue/IssueInput.php';
 require __DIR__ . '/../src/Catalogue/RetryInput.php';
 require __DIR__ . '/../src/Jobs/AutomationInput.php';
@@ -59,6 +60,18 @@ same(SetupConfiguration::revision($normalized),
     SetupConfiguration::revision(SetupConfiguration::normalize(array_reverse($draft, true))),
     'Canonical revision stable across reordered keys');
 same($normalized, SetupConfiguration::normalize($normalized), 'Round trip');
+$emptyProductMappings = $draft + ['mappings' => ['manufacturer' => [], 'deliveryTime' => [], 'unit' => []]];
+same($normalized, SetupConfiguration::normalize($emptyProductMappings), 'Empty product mappings preserve existing draft revisions');
+$manufacturerId = str_repeat('b', 32);
+$deliveryTimeId = str_repeat('c', 32);
+$unitId = str_repeat('d', 32);
+$productMappings = ['manufacturer' => [['plentyId' => '5', 'shopwareId' => $manufacturerId]],
+    'deliveryTime' => [['plentyId' => '2', 'shopwareId' => $deliveryTimeId]],
+    'unit' => [['plentyId' => '4', 'shopwareId' => $unitId]]];
+$mappedDraft = SetupConfiguration::normalize($draft + ['mappings' => $productMappings]);
+same($productMappings, array_intersect_key($mappedDraft['mappings'], $productMappings), 'Product references survive normalization');
+same($mappedDraft, SetupConfiguration::normalize($mappedDraft), 'Product references survive a saved-draft round trip');
+rejected(fn () => SetupConfiguration::normalize($draft + ['mappings' => ['unit' => [['plentyId' => '4', 'shopwareId' => 'not-a-uuid']]]]), 'mappings');
 $orderedDraft = array_replace($draft, [
     'channelAssignments' => [
         ['shopwareSalesChannelId' => 'b', 'plentyReferrerId' => 2.45],
@@ -125,6 +138,36 @@ same($firstProduct, $secondProduct, 'Same catalogue data yields the same Shopwar
 same(3, $firstProduct['stock'], 'Numeric stock from catalogue');
 same(null, $firstProduct['parentId'], 'Standalone product');
 same(false, $firstProduct['active'], 'New catalogue product defaults to inactive');
+$detailReferences = ['manufacturer' => [5 => $manufacturerId], 'deliveryTime' => [2 => $deliveryTimeId], 'unit' => [4 => $unitId]];
+$extended = $variant + ['plentyManufacturerId' => '5', 'manufacturerNumber' => 'REF-90', 'plentyAvailabilityId' => 2,
+    'plentyUnitId' => '4', 'weightGrams' => '1650', 'height' => 55, 'width' => 100, 'length' => 160, 'restockTime' => '0',
+    'referenceUnit' => '1', 'purchaseUnit' => '0.5', 'isCloseout' => '0', 'purchaseSteps' => '0', 'maxPurchase' => '0',
+    'metaTitle' => 'Produkt im Shop', 'metaDescription' => 'Optionaler Shoptext', 'keywords' => 'test, produkt',
+    'packUnit' => 'Packung', 'packUnitPlural' => 'Packungen', 'releaseDate' => '2028-02-29T11:30:00+02:00'];
+$payload = ProductPreview::batch([$extended], $taxes, $currency, '1:demo', [], null, $detailReferences)['products'][0];
+same(1.65, $payload['weight'], 'Convert PlentyONE grams to Shopware kilograms');
+same(55.0, $payload['height'], 'Dimensions remain in millimetres');
+same($manufacturerId, $payload['manufacturerId'], 'Manufacturer comes from the connection mapping');
+same($deliveryTimeId, $payload['deliveryTimeId'], 'Availability resolves to the mapped Shopware delivery time');
+same($unitId, $payload['unitId'], 'Keep the Shopware unit separate from quantity fields');
+same(0.5, $payload['purchaseUnit'], 'Keep fractional packaging quantities');
+same(false, $payload['isCloseout'], 'Explicit false is passed through');
+same(0, $payload['restockTime'], 'Explicit zero is passed through');
+same(1, $payload['purchaseSteps'], 'A zero purchase step becomes the default of one');
+same(true, array_key_exists('maxPurchase', $payload), 'A mapped zero can remove the purchase limit');
+same(null, $payload['maxPurchase'], 'Zero maximum purchase is unlimited');
+same('2028-02-29T09:30:00Z', $payload['releaseDate'], 'Normalize release timestamp to UTC');
+same('Packungen', $payload['packUnitPlural'], 'Packaging label survives preparation');
+same('Produkt im Shop', $payload['metaTitle'], 'SEO text survives preparation');
+same($firstProduct, ProductPreview::prepare($variant + ['metaTitle' => '', 'plentyUnitId' => '0', 'height' => null],
+    $taxes, $currency, '1:demo'), 'Empty catalogue detail fields preserve existing Shopware values');
+same(['product_reference_unmapped:manufacturer', 'product_reference_unmapped:deliveryTime', 'product_reference_unmapped:unit'],
+    ProductPreview::check($extended, $taxes)['issues'], 'Identify each missing product reference without an attempted write');
+same(['product_field_invalid:height', 'product_field_invalid:releaseDate', 'product_purchase_range_invalid'],
+    ProductPreview::check($variant + ['height' => '-1', 'releaseDate' => '2027-02-29', 'minPurchase' => '3', 'maxPurchase' => '2'], $taxes)['issues'],
+    'Reject malformed physical values and incompatible purchase limits');
+same([], ProductPreview::check($extended, $taxes, ['stocks' => true, 'prices' => false])['issues'],
+    'Price and stock runs ignore independently maintained product details');
 $child = array_replace($variant, ['variationId' => '91', 'parentVariationId' => '90', 'productNumber' => 'WW-91']);
 same(['variant_options_required'], ProductPreview::check($child, $taxes)['issues'], 'Reject variant without target options');
 $child['optionIds'] = [str_repeat('b', 32)];

@@ -55,7 +55,7 @@ and verifies the deployed manifest version after the build.
 | `POST /connections/{connectionKey}/maintenance/detach` or `/restore` | Detach or restore a paused connection or one saved only as a draft |
 | `POST /connections/{connectionKey}/maintenance/plan` | Count selected connector-owned PlentyONE records |
 | `POST /connections/{connectionKey}/maintenance/purge` | Confirm, execute or resume the reviewed cleanup |
-| `GET /reference/{kind}` | Look up PlentyONE clients, origins, payment methods, shipping profiles, customer classes or sales prices |
+| `GET /reference/{kind}` | Look up PlentyONE clients, origins, payment methods, shipping profiles, customer classes, sales prices, manufacturers, availabilities or units |
 
 Example setup request body:
 
@@ -75,8 +75,8 @@ The relays can be invoked externally on a schedule. Native PlentyONE cron
 execution, continuous incremental export and complete legacy migration are
 still under development.
 
-The setup UI lets you edit sales-channel assignments and six types of
-reference mapping. Adding, editing or bulk-removing assignments updates the
+The setup UI lets you edit sales-channel assignments and reference mappings
+including manufacturers, delivery times and units. Adding, editing or bulk-removing assignments updates the
 draft. Save it and release its revision to apply those changes to the relay.
 
 Under **Produkte und Ausschlüsse**, a variation can point to an existing
@@ -193,6 +193,16 @@ The plugin registers **shopware-products** as a PlentyONE catalogue template.
 Map the variation ID, number, name, stock, tax ID, gross and net price. A
 variant also needs its main variation ID and the target Shopware option IDs.
 The saved draft must reference the catalogue and its tax mappings.
+
+Optional field groups cover identification and SEO, availability and purchase
+quantities, and dimensions and packaging. Map `plentyManufacturerId`,
+`plentyAvailabilityId` and `plentyUnitId` when the corresponding connection
+mappings are ready. The `plentyUnitId` source is the unit ID, not the variation's
+unit combination ID. `weightGrams` is converted to kilograms, and width,
+height and length stay in millimetres. A mapped maximum purchase of zero clears
+the limit. Blank optional fields leave the existing Shopware values intact.
+Invalid values and missing target mappings appear in the preview and in the
+catalogue error list. Stock and base-price runs keep their existing field scope.
 
 For native PlentyONE automation, get the ID from `/catalogue/template` and
 send it as `template` with `name` and `active: false` to

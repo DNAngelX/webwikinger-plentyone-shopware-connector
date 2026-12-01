@@ -9,6 +9,7 @@ use InvalidArgumentException;
 final class SetupConfiguration
 {
     private const MAP_TYPES = ['payment', 'shipping', 'tax', 'mediaFolder', 'customerGroup', 'price'];
+    private const PRODUCT_MAP_TYPES = ['manufacturer', 'deliveryTime', 'unit'];
     private const JOBS = ['products', 'images', 'orders', 'stocks', 'prices', 'referenceData'];
 
     public static function normalize(array $input): array
@@ -140,24 +141,33 @@ final class SetupConfiguration
     private static function mappings($value): array
     {
         $map = self::arrayValue($value, 'mappings');
-        self::assertKeys($map, self::MAP_TYPES);
+        $types = array_merge(self::MAP_TYPES, self::PRODUCT_MAP_TYPES);
+        self::assertKeys($map, $types);
         $result = [];
-        foreach (self::MAP_TYPES as $type) {
+        foreach ($types as $type) {
+            $productType = in_array($type, self::PRODUCT_MAP_TYPES, true);
             $entries = [];
             foreach (self::arrayValue($map[$type] ?? [], 'mappings') as $entry) {
                 $entry = self::arrayValue($entry, 'mappings');
                 self::assertKeys($entry, ['plentyId', 'shopwareId']);
                 $plenty = self::key($entry['plentyId'] ?? null, 'plentyId');
+                $shopware = self::key($entry['shopwareId'] ?? null, 'shopwareId');
+                if ($productType && (filter_var($plenty, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 2147483647]]) === false
+                    || preg_match('/\A[a-f0-9]{32}\z/', $shopware) !== 1)) {
+                    throw new InvalidArgumentException('mappings');
+                }
                 if (isset($entries[$plenty])) {
                     throw new InvalidArgumentException('mappings');
                 }
                 $entries[$plenty] = [
                     'plentyId' => $plenty,
-                    'shopwareId' => self::key($entry['shopwareId'] ?? null, 'shopwareId'),
+                    'shopwareId' => $shopware,
                 ];
             }
             ksort($entries, SORT_STRING);
-            $result[$type] = array_values($entries);
+            if ($entries !== [] || !$productType) {
+                $result[$type] = array_values($entries);
+            }
         }
 
         return $result;

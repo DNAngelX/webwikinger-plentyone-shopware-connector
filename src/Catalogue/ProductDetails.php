@@ -1,0 +1,169 @@
+<?php
+
+// SPDX-License-Identifier: GPL-3.0-only
+
+namespace WebwikingerShopware\Catalogue;
+
+final class ProductDetails
+{
+    public const GROUPS = [
+        'identification' => [
+            'label' => 'Kennzeichnung und SEO / Identification and SEO',
+            'fields' => [
+                'plentyManufacturerId' => 'PlentyONE-Hersteller-ID / PlentyONE manufacturer ID',
+                'manufacturerNumber' => 'Hersteller-Artikelnummer / Manufacturer product number',
+                'releaseDate' => 'Erscheinungsdatum / Release date',
+                'metaTitle' => 'Meta-Titel / Meta title',
+                'metaDescription' => 'Meta-Beschreibung / Meta description',
+                'keywords' => 'SEO-Schlagwörter / SEO keywords',
+            ],
+        ],
+        'delivery' => [
+            'label' => 'Verfügbarkeit und Bestellmenge / Availability and order quantity',
+            'fields' => [
+                'plentyAvailabilityId' => 'PlentyONE-Verfügbarkeits-ID / PlentyONE availability ID',
+                'restockTime' => 'Wiederbeschaffungszeit (Tage) / Restock time (days)',
+                'isCloseout' => 'Abverkauf / Clearance sale',
+                'minPurchase' => 'Mindestbestellmenge / Minimum purchase',
+                'maxPurchase' => 'Höchstbestellmenge (0 für unbegrenzt) / Maximum purchase (0 for unlimited)',
+                'purchaseSteps' => 'Staffelung / Purchase steps',
+            ],
+        ],
+        'measurement' => [
+            'label' => 'Maße und Verpackung / Dimensions and packaging',
+            'fields' => [
+                'width' => 'Breite (mm) / Width (mm)', 'height' => 'Höhe (mm) / Height (mm)',
+                'length' => 'Länge (mm) / Length (mm)', 'weightGrams' => 'Gewicht (g) / Weight (g)',
+                'plentyUnitId' => 'PlentyONE-Maßeinheiten-ID / PlentyONE unit ID',
+                'purchaseUnit' => 'Inhalt / Purchase unit', 'referenceUnit' => 'Grundeinheit / Reference unit',
+                'packUnit' => 'Verpackungseinheit / Packaging unit',
+                'packUnitPlural' => 'Verpackungseinheit Plural / Packaging unit plural',
+            ],
+        ],
+    ];
+
+    private const TEXT_LENGTHS = ['manufacturerNumber' => 255, 'metaTitle' => 255, 'metaDescription' => 255,
+        'keywords' => 4000, 'packUnit' => 255, 'packUnitPlural' => 255];
+    private const INTEGER_FIELDS = ['restockTime', 'minPurchase', 'maxPurchase', 'purchaseSteps'];
+    private const DECIMAL_FIELDS = ['width', 'height', 'length', 'weightGrams', 'purchaseUnit', 'referenceUnit'];
+    public const REFERENCES = [
+        'plentyManufacturerId' => ['manufacturer', 'manufacturerId'],
+        'plentyAvailabilityId' => ['deliveryTime', 'deliveryTimeId'],
+        'plentyUnitId' => ['unit', 'unitId'],
+    ];
+
+    public static function inspect(array $row, array $references): array
+    {
+        $fields = [];
+        $issues = [];
+        foreach (self::TEXT_LENGTHS as $field => $limit) {
+            $raw = $row[$field] ?? null;
+            if (self::blank($raw)) {
+                continue;
+            }
+            $value = is_string($raw) ? trim($raw) : null;
+            if ($value === null || strlen($value) > $limit) {
+                $issues[] = 'product_field_invalid:' . $field;
+            } else {
+                $fields[$field] = $value;
+            }
+        }
+        foreach (self::INTEGER_FIELDS as $field) {
+            $raw = $row[$field] ?? null;
+            if (self::blank($raw)) {
+                continue;
+            }
+            $value = self::integer($raw);
+            if ($value === null) {
+                $issues[] = 'product_field_invalid:' . $field;
+                continue;
+            }
+            $fields[$field] = match ($field) {
+                'minPurchase', 'purchaseSteps' => max(1, $value),
+                'maxPurchase' => $value === 0 ? null : $value,
+                default => $value,
+            };
+        }
+        foreach (self::DECIMAL_FIELDS as $field) {
+            $raw = $row[$field] ?? null;
+            if (self::blank($raw)) {
+                continue;
+            }
+            if (!is_numeric($raw) || (float)$raw < 0 || !is_finite((float)$raw)) {
+                $issues[] = 'product_field_invalid:' . $field;
+                continue;
+            }
+            if ($field === 'weightGrams') {
+                $fields['weight'] = (float)$raw / 1000;
+            } else {
+                $fields[$field] = (float)$raw;
+            }
+        }
+        foreach (self::REFERENCES as $field => [$kind, $destination]) {
+            $raw = $row[$field] ?? null;
+            if (self::blank($raw) || $raw === 0 || $raw === '0') {
+                continue;
+            }
+            $value = self::integer($raw);
+            if ($value === null || $value === 0) {
+                $issues[] = 'product_field_invalid:' . $field;
+                continue;
+            }
+            $target = $references[$kind][$value] ?? null;
+            if (!is_string($target) || preg_match('/\A[a-f0-9]{32}\z/', $target) !== 1) {
+                $issues[] = 'product_reference_unmapped:' . $kind;
+            } else {
+                $fields[$destination] = $target;
+            }
+        }
+        if (!self::blank($row['releaseDate'] ?? null)) {
+            $date = self::date($row['releaseDate']);
+            if ($date === null) {
+                $issues[] = 'product_field_invalid:releaseDate';
+            } else {
+                $fields['releaseDate'] = $date;
+            }
+        }
+        if (!self::blank($row['isCloseout'] ?? null)) {
+            $raw = $row['isCloseout'];
+            $flag = filter_var($raw, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+            if ($flag === null || (!is_string($raw) && !is_int($raw) && !is_bool($raw))) {
+                $issues[] = 'product_field_invalid:isCloseout';
+            } else {
+                $fields['isCloseout'] = $flag;
+            }
+        }
+        if (isset($fields['minPurchase'], $fields['maxPurchase']) && $fields['maxPurchase'] < $fields['minPurchase']) {
+            $issues[] = 'product_purchase_range_invalid';
+        }
+
+        return ['fields' => $fields, 'issues' => $issues];
+    }
+
+    private static function blank($value): bool
+    {
+        return $value === null || (is_string($value) && trim($value) === '');
+    }
+
+    private static function integer($value): ?int
+    {
+        if (!is_int($value) && !is_string($value)) {
+            return null;
+        }
+        $number = filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 2147483647]]);
+
+        return $number === false ? null : $number;
+    }
+
+    private static function date($value): ?string
+    {
+        if (!is_string($value) || preg_match('/\A(\d{4})-(\d{2})-(\d{2})(?:T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?(?:Z|[+-](?:0\d|1[0-4]):[0-5]\d))?\z/', trim($value), $date) !== 1
+            || !checkdate((int)$date[2], (int)$date[3], (int)$date[1])) {
+            return null;
+        }
+        $value = trim($value);
+        $time = strtotime(strlen($value) === 10 ? $value . 'T00:00:00Z' : $value);
+
+        return $time === false ? null : gmdate('Y-m-d\TH:i:s\Z', $time);
+    }
+}

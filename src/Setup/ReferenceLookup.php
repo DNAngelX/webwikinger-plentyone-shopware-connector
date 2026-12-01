@@ -5,6 +5,8 @@
 namespace WebwikingerShopware\Setup;
 
 use Plenty\Modules\Account\Contact\Contracts\ContactClassRepositoryContract;
+use Plenty\Modules\Item\Availability\Contracts\AvailabilityRepositoryContract;
+use Plenty\Modules\Item\Unit\Contracts\UnitRepositoryContract;
 use Plenty\Modules\Order\Referrer\Contracts\OrderReferrerRepositoryContract;
 use Plenty\Modules\Order\Shipping\Contracts\ParcelServicePresetRepositoryContract;
 use Plenty\Modules\Payment\Method\Contracts\PaymentMethodRepositoryContract;
@@ -26,12 +28,21 @@ class ReferenceLookup
         if ($kind === 'price') {
             return $this->salesPrices($request, $page);
         }
+        if ($kind === 'manufacturer') {
+            return $this->manufacturers($request, $search, $page);
+        }
+        if ($kind === 'unit') {
+            $result = pluginApp(UnitRepositoryContract::class)->all([], 50, $page);
+            return ['kind' => $kind, 'page' => $page, 'entries' => $this->map($result->getResult(), $kind),
+                'hasNextPage' => !$result->isLastPage()];
+        }
         $entries = match ($kind) {
             'payment' => $this->map(pluginApp(PaymentMethodRepositoryContract::class)->all(), $kind),
             'shipping' => $this->map(pluginApp(ParcelServicePresetRepositoryContract::class)->getPresetList(), $kind),
             'referrer' => $this->map(pluginApp(OrderReferrerRepositoryContract::class)->getList(), $kind),
             'client' => $this->map(pluginApp(WebstoreRepositoryContract::class)->loadAll(), $kind),
             'customerGroup' => $this->customerGroups(),
+            'deliveryTime' => $this->map(pluginApp(AvailabilityRepositoryContract::class)->all(), $kind),
         };
 
         if ($search !== '') {
@@ -57,6 +68,8 @@ class ReferenceLookup
                 'shipping' => [$row->id, $row->backendName],
                 'referrer' => [$row->id, $row->name ?: $row->backendName],
                 'client' => [$row->storeIdentifier, $row->name],
+                'unit' => [$row->id, $this->localizedName($row->names) ?: $row->unitOfMeasurement],
+                'deliveryTime' => [$row->id, $this->localizedName($row->names) ?: $row->averageDays . ' d'],
             };
             $id = (string) $value;
             if ($id === '') {
@@ -78,6 +91,42 @@ class ReferenceLookup
         }
 
         return $entries;
+    }
+
+    private function localizedName($names): string
+    {
+        $first = '';
+        foreach ($names ?? [] as $name) {
+            $label = (string) (is_array($name) ? ($name['name'] ?? '') : ($name->name ?? ''));
+            $lang = is_array($name) ? ($name['lang'] ?? '') : ($name->lang ?? '');
+            if ($label === '') {
+                continue;
+            }
+            if ($lang === 'de') {
+                return $label;
+            }
+            $first = $first ?: $label;
+        }
+
+        return $first;
+    }
+
+    private function manufacturers(Request $request, string $search, int $page): array
+    {
+        $data = $this->api->manufacturers($request, $page, $search)['data'] ?? [];
+        if (!is_array($data['entries'] ?? null)) {
+            throw new RuntimeException('Manufacturers unavailable');
+        }
+        $entries = [];
+        foreach ($data['entries'] as $manufacturer) {
+            $id = (string) ($manufacturer['id'] ?? '');
+            if ($id !== '') {
+                $entries[] = ['id' => $id, 'label' => (string) (($manufacturer['name'] ?? '') ?: $id)];
+            }
+        }
+
+        return ['kind' => 'manufacturer', 'page' => $page, 'entries' => $entries,
+            'hasNextPage' => ($data['isLastPage'] ?? true) === false];
     }
 
     private function salesPrices(Request $request, int $page): array

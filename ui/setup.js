@@ -67,6 +67,31 @@ const catalogueIssueLabels = {
     duplicate_catalogue_entry: 'Varianten-ID oder Artikelnummer ist mehrfach zugeordnet.',
     parent_export_excluded: 'Die Hauptvariante wurde vom Export ausgeschlossen.',
 };
+const productDetailLabels = {
+    manufacturerNumber: 'Hersteller-Artikelnummer', metaTitle: 'Meta-Titel', metaDescription: 'Meta-Beschreibung',
+    keywords: 'SEO-Schlagwörter', packUnit: 'Verpackungseinheit', packUnitPlural: 'Verpackungseinheit im Plural',
+    restockTime: 'Wiederbeschaffungszeit', minPurchase: 'Mindestbestellmenge', maxPurchase: 'Höchstbestellmenge',
+    purchaseSteps: 'Staffelung', width: 'Breite', height: 'Höhe', length: 'Länge', weightGrams: 'Gewicht in Gramm',
+    purchaseUnit: 'Inhalt', referenceUnit: 'Grundeinheit', releaseDate: 'Erscheinungsdatum', isCloseout: 'Abverkauf',
+    plentyManufacturerId: 'Hersteller-ID', plentyAvailabilityId: 'Verfügbarkeits-ID', plentyUnitId: 'Maßeinheiten-ID',
+    manufacturerId: 'Shopware-Hersteller', deliveryTimeId: 'Shopware-Lieferzeit', unitId: 'Shopware-Maßeinheit', weight: 'Gewicht',
+};
+const productReferenceLabels = { manufacturer: 'Hersteller', deliveryTime: 'Lieferzeit', unit: 'Maßeinheit' };
+
+function productDetailIssue(code) {
+    if (code === 'product_purchase_range_invalid') return 'Die Höchstbestellmenge liegt unter der Mindestbestellmenge.';
+    const [reason, field] = code.split(':');
+    if (reason === 'product_field_invalid' && Object.hasOwn(productDetailLabels, field)) {
+        return 'Prüfe das Katalogfeld „' + productDetailLabels[field] + '“. Der Wert ist ungültig.';
+    }
+    if (reason === 'product_reference_unmapped' && Object.hasOwn(productReferenceLabels, field)) {
+        return 'Ergänze die Zuordnung für „' + productReferenceLabels[field] + '“ in der Verbindung.';
+    }
+    if (reason === 'product_detail_write_mismatch' && Object.hasOwn(productDetailLabels, field)) {
+        return 'Shopware meldet einen abweichenden Wert für „' + productDetailLabels[field] + '“. Prüfe die Zielvariante.';
+    }
+    return null;
+}
 const catalogueErrors = {
     catalogue_required: 'Der gespeicherte Entwurf hat keinen Katalog.',
     wrong_catalogue_template: 'Der Katalog verwendet eine andere Vorlage als „shopware-products“.',
@@ -86,6 +111,9 @@ const mappingTitles = {
     mediaFolder: ['PlentyONE-Schlüssel', 'Shopware-Medienordner'],
     customerGroup: ['PlentyONE-Kundenklasse', 'Shopware-Kundengruppe'],
     price: ['PlentyONE-Verkaufspreis', 'Shopware-Preisziel'],
+    manufacturer: ['PlentyONE-Hersteller-ID', 'Shopware-Hersteller-ID'],
+    deliveryTime: ['PlentyONE-Verfügbarkeits-ID', 'Shopware-Lieferzeit-ID'],
+    unit: ['PlentyONE-Maßeinheiten-ID', 'Shopware-Maßeinheiten-ID'],
     product: ['PlentyONE-Varianten-ID', 'Shopware-Produkt-ID'],
 };
 let page = 1;
@@ -246,6 +274,8 @@ function configuration() {
         const incomplete = values.findIndex(({ plentyId, shopwareId }) => !plentyId || shopwareId === ''
             || (kind === 'product' && (!/^[1-9][0-9]*$/.test(plentyId) || !Number.isSafeInteger(Number(plentyId))
                 || (shopwareId !== null && !/^[a-f0-9]{32}$/.test(shopwareId))))
+            || (Object.hasOwn(productReferenceLabels, kind) && (!/^[1-9][0-9]*$/.test(plentyId) || Number(plentyId) > 2147483647
+                || !/^[a-f0-9]{32}$/.test(shopwareId)))
             || (kind === 'channel' && (!Number.isFinite(Number(plentyId)) || Number(plentyId) <= 0)));
         if (incomplete >= 0) {
             mappingKind.value = kind;
@@ -487,7 +517,8 @@ async function checkCatalogue(job) {
             if (entry.excluded) {
                 issues.textContent = 'Vom Export ausgeschlossen';
             } else if (entry.issues.length > 0) {
-                issues.textContent = entry.issues.map(key => catalogueIssueLabels[key] ?? 'Unbekannter Katalogfehler.').join(' ');
+                issues.textContent = entry.issues.map(key => catalogueIssueLabels[key] ?? productDetailIssue(key)
+                    ?? 'Unbekannter Katalogfehler.').join(' ');
             } else {
                 issues.textContent = 'Exportdaten vollständig';
                 issues.className = 'catalogue-ok';
@@ -543,7 +574,7 @@ runsButton.addEventListener('click', () => loadRunHistory());
 async function loadReference(page, search = referenceSearch.value.trim()) {
     const kind = referenceKind.value;
     const query = new URLSearchParams({ page: String(page) });
-    if (kind !== 'price' && search) query.set('search', search);
+    if (!['price', 'unit'].includes(kind) && search) query.set('search', search);
     referenceStatus.textContent = 'Stammdaten werden geladen …';
     referenceResults.hidden = true;
     referenceLoad.disabled = true;
@@ -577,7 +608,7 @@ reference.addEventListener('toggle', () => {
 });
 referenceKind.addEventListener('change', () => {
     referenceSearch.value = '';
-    referenceSearchLabel.hidden = referenceKind.value === 'price';
+    referenceSearchLabel.hidden = ['price', 'unit'].includes(referenceKind.value);
     loadReference(1);
 });
 referenceSearch.addEventListener('keydown', event => {

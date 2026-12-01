@@ -8,8 +8,14 @@ const referenceEntities = new Map([
     ['salesChannel', 'sales-channel'], ['payment', 'payment-method'], ['shipping', 'shipping-method'],
     ['tax', 'tax'], ['customerGroup', 'customer-group'], ['mediaFolder', 'media-folder'],
     ['currency', 'currency'], ['language', 'language'], ['rule', 'rule'],
+    ['manufacturer', 'product-manufacturer'], ['deliveryTime', 'delivery-time'], ['unit', 'unit'],
 ]);
 export const referenceKinds = [...referenceEntities.keys()];
+const productDetailFields = [
+    'manufacturerNumber', 'metaTitle', 'metaDescription', 'keywords', 'packUnit', 'packUnitPlural',
+    'restockTime', 'minPurchase', 'maxPurchase', 'purchaseSteps', 'width', 'height', 'length', 'weight',
+    'purchaseUnit', 'referenceUnit', 'manufacturerId', 'deliveryTimeId', 'unitId', 'releaseDate', 'isCloseout',
+];
 
 export function shopwareOrigin(origin, { allowPrivateHttp = false } = {}) {
     const url = new URL(origin);
@@ -85,6 +91,13 @@ function priceListsMatch(current, expected) {
     if (!Array.isArray(current) || current.length !== expected.length) return false;
     const normalize = rows => rows.map(priceRow).sort((a, b) => a.currencyId.localeCompare(b.currencyId));
     return JSON.stringify(normalize(current)) === JSON.stringify(normalize(expected));
+}
+
+function detailMatches(field, actual, expected) {
+    if (actual === expected) return true;
+    if (field === 'releaseDate') return typeof actual === 'string' && Date.parse(actual) === Date.parse(expected);
+    return typeof actual === 'number' && typeof expected === 'number'
+        && Math.abs(actual - expected) <= 1e-8 * Math.max(1, Math.abs(expected));
 }
 
 export class ShopwareAdmin {
@@ -311,9 +324,14 @@ export class ShopwareAdmin {
 
         await this.#upsert('product', payload);
         const saved = await this.#request('/api/product/' + payload.id);
-        if (saved?.data?.id !== payload.id
-            || entityFields(saved)?.productNumber !== payload.productNumber) {
+        const product = entityFields(saved);
+        if (saved?.data?.id !== payload.id || product?.productNumber !== payload.productNumber) {
             throw new Error('product_write_not_confirmed');
+        }
+        for (const field of productDetailFields) {
+            if (Object.hasOwn(payload, field) && !detailMatches(field, product[field], payload[field])) {
+                throw new Error('product_detail_write_mismatch:' + field);
+            }
         }
         return { id: payload.id, productNumber: payload.productNumber };
     }

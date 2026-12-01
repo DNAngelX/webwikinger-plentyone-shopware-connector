@@ -19,7 +19,7 @@ class ConnectorRouteServiceProvider extends RouteServiceProvider
                 $router->get($base . '/health', 'SetupController@health');
                 $router->get($base . '/catalogue/template', 'SetupController@catalogueTemplate');
                 $router->get($base . '/reference/{kind}', 'SetupController@referenceData')
-                    ->where('kind', 'client|referrer|payment|shipping|customerGroup|price');
+                    ->where('kind', 'client|referrer|payment|shipping|customerGroup|price|manufacturer|deliveryTime|unit');
                 $router->post($base . '/setup/preview', 'SetupController@preview');
                 $router->get($base . '/setup/drafts', 'SetupController@listDrafts');
                 $router->post($base . '/setup/drafts', 'SetupController@saveDraft');

@@ -109,6 +109,8 @@ function updateIssueActions() {
 function issueExplanation(code) {
     if (Object.hasOwn(issueMessages, code)) return issueMessages[code];
     if (Object.hasOwn(catalogueIssueLabels, code)) return catalogueIssueLabels[code] + ' ' + issueActions[code];
+    const productDetails = productDetailIssue(code);
+    if (productDetails) return productDetails;
     const http = /^(shopware|plenty)(?:_image|_token)?_http_(\d{3})/.exec(code);
     if (http) {
         const system = http[1] === 'shopware' ? 'Shopware' : 'PlentyONE';
