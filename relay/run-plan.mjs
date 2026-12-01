@@ -8,7 +8,7 @@ import { catalogueObservations, publishObservations } from './catalogue-diagnost
 import { retryOutcomes } from './catalogue-retry-outcomes.mjs';
 import { automationGuard } from './automation-guard.mjs';
 import { applyCrossSelling, catalogueOwnershipScope } from './cross-selling.mjs';
-import { referenceDataPlans, referencesForProduct } from './reference-data.mjs';
+import { referenceDataPlans, referenceLayoutMissing, referencesForProduct } from './reference-data.mjs';
 
 const revisionPattern = /^[a-f0-9]{64}$/;
 const shopwareId = /^[a-f0-9]{32}$/;
@@ -205,8 +205,9 @@ try {
     for (let attempt = 0; ; attempt++) {
         preview = await request(previewPath);
         const missing = expectedSources.find(([field, value]) => preview[field] !== value);
-        if (!missing) break;
-        if (attempt === 2) throw new Error(missing[2]);
+        const layoutMissing = provisionReferences && referenceLayoutMissing(preview, draft.configuration);
+        if (!missing && !layoutMissing) break;
+        if (attempt === 2) throw new Error(missing?.[2] ?? 'catalogue_category_layout_source_unavailable');
         await new Promise(resolve => setTimeout(resolve, 750 * (attempt + 1)));
     }
     if (contextual) {

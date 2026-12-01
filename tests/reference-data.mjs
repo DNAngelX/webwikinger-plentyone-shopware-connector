@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { referenceDataPlans, referencesForProduct } from '../relay/reference-data.mjs';
+import { referenceDataPlans, referenceLayoutMissing, referencesForProduct } from '../relay/reference-data.mjs';
 import { ShopwareAdmin } from '../relay/shopware.mjs';
 
 const config = { catalogueId: 'native', mappings: { unit: [{ plentyId: '7', shopwareId: 'c'.repeat(32) }] } };
@@ -48,6 +48,10 @@ test('category plans carry localized content and only the configured layout', ()
         ] };
     const configuration = { ...config, shopwareCategoryRootId: root, shopwareCategoryCmsPageId: layout };
     assert.deepEqual(referenceDataPlans(preview([plan]), configuration).get(plan.shopwareId), plan);
+    assert.equal(referenceLayoutMissing(preview([plan]), configuration), false);
+    assert.equal(referenceLayoutMissing(preview([{ ...plan, fields: { parentId: root } }]), configuration), true);
+    assert.equal(referenceLayoutMissing(preview([{ ...plan, fields: { parentId: root, cmsPageId: root } }]), configuration), false);
+    assert.equal(referenceLayoutMissing(preview([{ ...plan, issue: 'reference_source_unavailable', fields: undefined }]), configuration), false);
     assert.throws(() => referenceDataPlans(preview([plan]), { ...configuration, shopwareCategoryCmsPageId: root }), /catalogue_reference_plan_invalid/);
     assert.throws(() => referenceDataPlans(preview([{ ...plan, translations: [{ ...plan.translations[0], mediaId: layout }] }]),
         configuration), /catalogue_reference_plan_invalid/);

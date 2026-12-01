@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { automationGuard } from './automation-guard.mjs';
 import { catalogueOwnershipScope } from './cross-selling.mjs';
 import { plentyAccessToken } from './plenty-session.mjs';
-import { referenceDataPlans } from './reference-data.mjs';
+import { referenceDataPlans, referenceLayoutMissing } from './reference-data.mjs';
 import { ShopwareAdmin, assertShopwareInstallation, shopwareAccessToken, shopwareOrigin } from './shopware.mjs';
 
 const prefix = 'webwikinger-shopware/v1/';
@@ -37,7 +37,13 @@ async function runReferences(request, origin, key, state, config, draftPath) {
     try {
         while (page !== null) {
             await guard();
-            const preview = await request(draftPath + '/reference-data-preview?page=' + page);
+            let preview;
+            for (let attempt = 0; ; attempt++) {
+                preview = await request(draftPath + '/reference-data-preview?page=' + page);
+                if (!referenceLayoutMissing(preview, config)) break;
+                if (attempt === 2) throw new Error('catalogue_category_layout_source_unavailable');
+                await new Promise(resolve => setTimeout(resolve, 750 * (attempt + 1)));
+            }
             if (preview.page !== page || (preview.nextPage !== null && (preview.nextPage !== page + 1 || page >= 10000))) {
                 throw new Error('catalogue_pagination_unavailable');
             }

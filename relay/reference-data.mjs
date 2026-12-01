@@ -6,6 +6,12 @@ const categoryTextLimits = { description: 65535, metaTitle: 4096, metaDescriptio
 const text = (value, limit) => typeof value === 'string' && value === value.trim() && value.length > 0
     && Buffer.byteLength(value) <= limit;
 
+export function referenceLayoutMissing(preview, configuration) {
+    return Boolean(configuration.shopwareCategoryCmsPageId && Array.isArray(preview.referenceData)
+        && preview.referenceData.some(row => row?.kind === 'category' && row.issue === undefined
+            && row.fields?.cmsPageId === undefined));
+}
+
 export function referenceDataPlans(preview, configuration) {
     if (preview.referenceDataSource !== 'catalogue' || preview.catalogueId !== configuration.catalogueId
         || !Array.isArray(preview.referenceData)) {
