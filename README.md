@@ -90,7 +90,7 @@ The authenticated Shopware API prefix is `/api/_action/webwikinger-plenty/v1`.
 | Method and suffix | Result |
 | --- | --- |
 | `GET /health` | Installed companion protocol and queue capability |
-| `GET /channels/{salesChannelId}/pending-orders` | Up to 100 pending order references for an enabled channel |
+| `GET /channels/{salesChannelId}/pending-orders` | Up to 100 pending order references for an enabled channel. Since companion 0.1.1, follow `nextCursor` with `after`. |
 | `POST /orders/{orderId}/queue` | Queue an existing order for its enabled channel |
 | `GET /orders/{orderId}` | Read queue entry and mapped PlentyONE order ID |
 | `PUT /orders/{orderId}/confirm` | Confirm a transferred order with its `plentyOrderId` string |

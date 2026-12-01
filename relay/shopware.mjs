@@ -76,18 +76,25 @@ export class ShopwareAdmin {
         return { kind, page, entries, hasNextPage: Number.isInteger(total) ? page * 50 < total : entries.length === 50 };
     }
 
-    async pendingOrders(salesChannelId, limit = 50) {
-        if (!shopwareId.test(salesChannelId ?? '') || !Number.isInteger(limit) || limit < 1 || limit > 100) {
+    async pendingOrders(salesChannelId, limit = 50, cursor = null) {
+        const cursorPattern = /^[1-9][0-9]{0,18}$/;
+        if (!shopwareId.test(salesChannelId ?? '') || !Number.isInteger(limit) || limit < 1 || limit > 100
+            || (cursor !== null && (typeof cursor !== 'string' || !cursorPattern.test(cursor)))) {
             throw new Error('invalid_order_queue_query');
         }
         const path = '/api/_action/webwikinger-plenty/v1/channels/';
-        const result = await this.#request(path + salesChannelId + '/pending-orders?limit=' + limit);
+        const query = new URLSearchParams({ limit: String(limit) });
+        if (cursor !== null) query.set('after', cursor);
+        const result = await this.#request(path + salesChannelId + '/pending-orders?' + query);
+        const nextCursor = result?.nextCursor ?? null;
         if (result?.salesChannelId !== salesChannelId || typeof result.enabled !== 'boolean'
             || !Array.isArray(result.entries)
+            || (nextCursor !== null && (typeof nextCursor !== 'string' || !cursorPattern.test(nextCursor)
+                || BigInt(nextCursor) <= BigInt(cursor ?? '0') || result.entries.length !== limit))
             || result.entries.some(row => !shopwareId.test(row?.orderId ?? ''))) {
             throw new Error('invalid_order_queue_response');
         }
-        return result;
+        return { ...result, nextCursor };
     }
 
     async orderTransferMetadata(id, includeDetails = false) {

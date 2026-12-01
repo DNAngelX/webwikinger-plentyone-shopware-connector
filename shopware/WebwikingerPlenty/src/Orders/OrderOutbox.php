@@ -25,19 +25,23 @@ final class OrderOutbox
         );
     }
 
-    public function pending(string $salesChannelId, int $limit): array
+    public function pending(string $salesChannelId, int $limit, int $after): array
     {
         $rows = $this->database->fetchAllAssociative(
-            'SELECT order_id, queued_at FROM webwikinger_plenty_order_outbox
-             WHERE sales_channel_id = ? AND plenty_order_id IS NULL ORDER BY sequence_id LIMIT ?',
-            [Uuid::fromHexToBytes($salesChannelId), $limit],
-            [ParameterType::BINARY, ParameterType::INTEGER]
+            'SELECT sequence_id, order_id, queued_at FROM webwikinger_plenty_order_outbox
+             WHERE sales_channel_id = ? AND plenty_order_id IS NULL AND sequence_id > ?
+             ORDER BY sequence_id LIMIT ?',
+            [Uuid::fromHexToBytes($salesChannelId), $after, $limit + 1],
+            [ParameterType::BINARY, ParameterType::INTEGER, ParameterType::INTEGER]
         );
 
-        return array_map(static fn (array $row): array => [
+        $nextCursor = count($rows) > $limit ? (string) $rows[$limit - 1]['sequence_id'] : null;
+        $entries = array_map(static fn (array $row): array => [
             'orderId' => Uuid::fromBytesToHex($row['order_id']),
             'queuedAt' => $row['queued_at'],
-        ], $rows);
+        ], array_slice($rows, 0, $limit));
+
+        return ['entries' => $entries, 'nextCursor' => $nextCursor];
     }
 
     public function reference(string $orderId): ?array

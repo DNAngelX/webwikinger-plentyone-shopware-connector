@@ -68,27 +68,32 @@ try {
             ? process.env.SHOPWARE_CONNECTOR_CONNECTION_KEY !== config.connectionKey
             : config.shopwareUrl !== target) throw new Error('unexpected_shopware_target');
         const shop = new ShopwareAdmin(target, await shopwareAccessToken(target, process.env, options), options);
-        const queue = await shop.pendingOrders(channel, 25);
         const entries = [];
-        for (const { orderId } of queue.entries) {
-            try {
-                if (apply) await beforeWrite();
-                const source = await shop.orderTransferMetadata(orderId, true);
-                const plan = await planOrder(source, assignment, config, request);
-                if (!apply) {
-                    entries.push({ orderId, status: 'ready', itemCount: plan.order.orderItems.length });
-                    continue;
-                }
+        let queue;
+        let cursor = null;
+        do {
+            queue = await shop.pendingOrders(channel, 25, cursor);
+            for (const { orderId } of queue.entries) {
+                try {
+                    if (apply) await beforeWrite();
+                    const source = await shop.orderTransferMetadata(orderId, true);
+                    const plan = await planOrder(source, assignment, config, request);
+                    if (!apply) {
+                        entries.push({ orderId, status: 'ready', itemCount: plan.order.orderItems.length });
+                        continue;
+                    }
 
-                const plentyOrderId = await writeOrder(plan, origin.origin, journal, request, beforeWrite);
-                await shop.confirmTransferredOrder(orderId, plentyOrderId);
-                entries.push({ orderId, status: 'confirmed', plentyOrderId });
-            } catch (error) {
-                entries.push({ orderId, status: 'blocked', issue: safeError(error) });
+                    const plentyOrderId = await writeOrder(plan, origin.origin, journal, request, beforeWrite);
+                    await shop.confirmTransferredOrder(orderId, plentyOrderId);
+                    entries.push({ orderId, status: 'confirmed', plentyOrderId });
+                } catch (error) {
+                    entries.push({ orderId, status: 'blocked', issue: safeError(error) });
+                }
             }
-        }
+            cursor = queue.nextCursor;
+        } while (queue.enabled && cursor !== null);
         console.log(JSON.stringify({ connectionKey: config.connectionKey, revision, channel,
-            applied: apply && queue.enabled, entries }));
+            applied: apply && (queue.enabled || entries.length > 0), entries }));
         if (entries.some(row => row.status === 'blocked')) process.exitCode = 1;
     }
 } catch (error) {

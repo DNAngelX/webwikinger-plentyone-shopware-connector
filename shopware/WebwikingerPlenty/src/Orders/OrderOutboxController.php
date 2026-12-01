@@ -49,13 +49,18 @@ final class OrderOutboxController
         if ($limit === false) {
             return new JsonResponse(['error' => 'invalid_limit'], 400);
         }
+        $after = filter_var($request->query->get('after', '0'), FILTER_VALIDATE_INT, [
+            'options' => ['min_range' => 0],
+        ]);
+        if ($after === false) {
+            return new JsonResponse(['error' => 'invalid_order_cursor'], 400);
+        }
         $enabled = $this->configuration->getBool(OrderPlacedSubscriber::CONFIG_KEY, $salesChannelId);
 
         return new JsonResponse([
             'salesChannelId' => $salesChannelId,
             'enabled' => $enabled,
-            'entries' => $enabled ? $this->outbox->pending($salesChannelId, $limit) : [],
-        ]);
+        ] + ($enabled ? $this->outbox->pending($salesChannelId, $limit, $after) : ['entries' => [], 'nextCursor' => null]));
     }
 
     #[Route(path: '/orders/{orderId}', name: 'api.action.webwikinger_plenty.order_reference',
