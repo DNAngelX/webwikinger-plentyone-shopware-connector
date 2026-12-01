@@ -187,8 +187,10 @@ has already completed. `shopware_pending_order_refunds` lists the pending orders
 For shipping confirmation, enable **Versandstatus und Sendungsnummern an
 Shopware übertragen** (`exportShipments: true`) in the released connection,
 enable the **Bestellungen** job, and install companion 0.1.13 or later. In
-PlentyONE, add the **Versand an Shopware übertragen** action to an event
-procedure for **Warenausgang gebucht** with the corresponding order origins.
+**Automatisierung → Flow Studio**, use the **Warenausgang gebucht** trigger,
+filter to the corresponding order origins, and select **Versand an Shopware
+übertragen** from **Plugins (Legacy)**. The same action can also be used in an
+existing event procedure. See the [PlentyONE action documentation](https://knowledge.plentyone.com/de-de/manual/main/automatisierung/plentyflow-aktionen-verwenden.html).
 You can also queue a sales or delivery order by its PlentyONE ID in
 **Automatisierung**, with `shipment_enqueue` in MCP, or via the connector REST
 API. The next order run verifies the booked dispatch and the original order
