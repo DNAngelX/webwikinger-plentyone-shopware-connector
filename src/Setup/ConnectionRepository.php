@@ -137,7 +137,7 @@ class ConnectionRepository
             } elseif ($plan === null || $plan['id'] !== $planId || $plan['stateVersion'] !== $current->stateVersion) {
                 return ['error' => 'domain_plan_stale'];
             } elseif ($action === 'observe') {
-                $observation = DomainChange::observation($input, $configuration, $plan, $current->targetIdentity, time());
+                $observation = DomainChange::observation($input, $configuration, $plan, $current->targetIdentity ?? '', time());
                 $current->domainChange = array_replace($plan, $observation);
                 $this->save($current);
             } else {
@@ -145,7 +145,7 @@ class ConnectionRepository
                     return ['error' => 'domain_proof_required'];
                 }
                 $next = $this->drafts->save(DomainChange::proposal($configuration, $plan['targetUrl']));
-                if ($current->mediaScopeOrigin === '') {
+                if (($current->mediaScopeOrigin ?? '') === '') {
                     $current->mediaScopeOrigin = $plan['sourceUrl'];
                 }
                 $current->targetIdentity = $plan['installationId'];
@@ -218,7 +218,7 @@ class ConnectionRepository
             'stateVersion' => $connection->stateVersion,
             'updatedAt' => $connection->updatedAt,
         ];
-        if ($connection->targetIdentity !== '') {
+        if (($connection->targetIdentity ?? '') !== '') {
             $state['targetIdentity'] = $connection->targetIdentity;
             $state['mediaScopeOrigin'] = $connection->mediaScopeOrigin;
         }
