@@ -6,9 +6,10 @@ import { catalogueReadAheadEnabled, catalogueReadQuery, validCatalogueRead } fro
 import { syncCategoryImage } from './category-image.mjs';
 import { CategoryOrderPlans } from './category-order.mjs';
 import { catalogueOwnershipScope } from './cross-selling.mjs';
+import { syncManufacturerLogo } from './manufacturer-logo.mjs';
 import { plentyAccessToken } from './plenty-session.mjs';
-import { referenceCategoryCustomFieldsMissing, referenceCategoryImagesMissing, referenceCategoryOrderMissing, referenceDataPlans,
-    referenceLayoutMissing, referenceManufacturerContactsMissing } from './reference-data.mjs';
+import { manufacturerLogoFolder, referenceCategoryCustomFieldsMissing, referenceCategoryImagesMissing, referenceCategoryOrderMissing, referenceDataPlans,
+    referenceLayoutMissing, referenceManufacturerContactsMissing, referenceManufacturerLogosMissing } from './reference-data.mjs';
 import { ShopwareAdmin, assertShopwareInstallation, shopwareAccessToken, shopwareOrigin } from './shopware.mjs';
 
 const prefix = 'webwikinger-shopware/v1/';
@@ -31,6 +32,7 @@ async function runReferences(request, origin, key, state, config, draftPath) {
         throw new Error('unexpected_shopware_target');
     }
     const scope = catalogueOwnershipScope(origin.origin, key);
+    const logoFolder = manufacturerLogoFolder(config);
     const counts = { scanned: 0, valid: 0, confirmed: 0, failed: 0, imagesWaiting: 0, imagesConfirmed: 0, imagesFailed: 0 };
     const referenceFailures = [];
     const failedCategories = new Set();
@@ -67,9 +69,10 @@ async function runReferences(request, origin, key, state, config, draftPath) {
                 const orderMissing = referenceCategoryOrderMissing(preview, config);
                 const categoryFieldsMissing = referenceCategoryCustomFieldsMissing(preview, config);
                 const manufacturerContactsMissing = referenceManufacturerContactsMissing(preview, config);
+                const manufacturerLogosMissing = referenceManufacturerLogosMissing(preview, config);
                 const mappingMissing = config.productMappingSetId && preview.productMappingSetId !== config.productMappingSetId;
                 const readMissing = paging && !validCatalogueRead(preview.catalogueRead, runKey, readFingerprint);
-                if (!imagesMissing && !orderMissing && !categoryFieldsMissing && !manufacturerContactsMissing
+                if (!imagesMissing && !orderMissing && !categoryFieldsMissing && !manufacturerContactsMissing && !manufacturerLogosMissing
                     && !mappingMissing && !readMissing && !referenceLayoutMissing(preview, config)) break;
                 if (attempt === 2) {
                     if (readMissing) throw new Error('catalogue_read_unavailable');
@@ -78,6 +81,7 @@ async function runReferences(request, origin, key, state, config, draftPath) {
                     if (orderMissing) throw new Error('catalogue_category_order_source_unavailable');
                     if (categoryFieldsMissing) throw new Error('catalogue_category_custom_field_source_unavailable');
                     if (manufacturerContactsMissing) throw new Error('catalogue_manufacturer_contacts_source_unavailable');
+                    if (manufacturerLogosMissing) throw new Error('manufacturer_logo_source_unavailable');
                     throw new Error('catalogue_category_layout_source_unavailable');
                 }
                 await new Promise(resolve => setTimeout(resolve, 750 * (attempt + 1)));
@@ -105,6 +109,9 @@ async function runReferences(request, origin, key, state, config, draftPath) {
                     }
                     try {
                         await client.syncCatalogueReference(plan, scope, guard);
+                        if (logoFolder && plan.kind === 'manufacturer') {
+                            await syncManufacturerLogo(plan, logoFolder, process.env, client, scope, guard);
+                        }
                     } catch (error) {
                         issue = safeError(error);
                         if (/^(connection_revision_|automation_)/.test(issue)) throw error;

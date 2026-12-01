@@ -36,6 +36,15 @@ export function referenceManufacturerContactsMissing(preview, configuration) {
         && preview.referenceData.some(row => row?.kind === 'manufacturer' && row.issue === undefined && row.fields?.contacts === undefined);
 }
 
+export function manufacturerLogoFolder(configuration) {
+    return configuration.mappings.mediaFolder?.find(row => row.plentyId === 'manufacturer')?.shopwareId;
+}
+
+export function referenceManufacturerLogosMissing(preview, configuration) {
+    return Boolean(manufacturerLogoFolder(configuration) && Array.isArray(preview.referenceData)
+        && preview.referenceData.some(row => row?.kind === 'manufacturer' && row.issue === undefined && !Object.hasOwn(row, 'logo')));
+}
+
 export function referenceDataPlans(preview, configuration) {
     if (preview.referenceDataSource !== 'catalogue' || preview.catalogueId !== configuration.catalogueId
         || !Array.isArray(preview.referenceData)) {
@@ -49,6 +58,8 @@ export function referenceDataPlans(preview, configuration) {
         if (!kinds.includes(kind) || !Number.isInteger(plentyId) || plentyId < 1 || plentyId > 2147483647
             || !shopwareId.test(target ?? '') || result.has(target) || identities.has(source)
             || (kind === 'category' && !shopwareId.test(configuration.shopwareCategoryRootId ?? ''))
+            || (plan.logo !== undefined && (kind !== 'manufacturer' || !shopwareId.test(manufacturerLogoFolder(configuration) ?? '')
+                || !validManufacturerLogo(plan.logo)))
             || configuration.mappings[kind]?.some(row => row.plentyId === String(plentyId))
             || (issue !== undefined ? issue !== 'reference_source_unavailable' : !validPlan(plan, configuration))) {
             throw new Error('catalogue_reference_plan_invalid');
@@ -82,6 +93,16 @@ export function referenceDataPlans(preview, configuration) {
         for (const [target, entry] of [...branch].reverse()) ordered.set(target, entry);
     }
     return ordered;
+}
+
+function validManufacturerLogo(logo) {
+    if (logo === null) return true;
+    if (typeof logo === 'object' && !Array.isArray(logo)) {
+        return Object.keys(logo).length === 1 && logo.issue === 'manufacturer_logo_source_invalid';
+    }
+    if (!text(logo, 2048) || /[\x00-\x20\\]/.test(logo) || !URL.canParse(logo)) return false;
+    const url = new URL(logo);
+    return url.protocol === 'https:' && url.hostname !== '' && !url.username && !url.password && !url.hash;
 }
 
 function validPlan(plan, configuration) {

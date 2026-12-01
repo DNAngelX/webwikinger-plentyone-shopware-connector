@@ -33,6 +33,7 @@ class ProductReferenceSource
     {
         $used = self::used($rows, $references, $overrides, $targets);
         $entries = [];
+        $manufacturerLogos = in_array('manufacturer', array_column($configuration['mappings']['mediaFolder'] ?? [], 'plentyId'), true);
         $root = $configuration['shopwareCategoryRootId'] ?? null;
         if ($root !== null && $used['category'] !== []) {
             $categories = $this->categories->plan($used['category'], $references['category'] ?? [],
@@ -72,6 +73,9 @@ class ProductReferenceSource
                 if ($kind === 'manufacturer' && ($configuration['exportManufacturerContacts'] ?? false)) {
                     $fields['fields']['contacts'] = $this->manufacturerContacts($source);
                 }
+                if ($kind === 'manufacturer' && $manufacturerLogos) {
+                    $entry['logo'] = self::manufacturerLogo($source['logo'] ?? null);
+                }
                 $references[$kind][$id] = $target;
                 $entries[] = $entry + $fields;
             }
@@ -85,6 +89,22 @@ class ProductReferenceSource
         $unit = $this->units->findById($id);
 
         return $unit === null ? [] : ['id' => $unit->id, 'unitOfMeasurement' => $unit->unitOfMeasurement, 'names' => $unit->names];
+    }
+
+    public static function manufacturerLogo($source): string|array|null
+    {
+        if ($source === null || (is_string($source) && trim($source) === '')) {
+            return null;
+        }
+        $source = self::singleLine($source, 2048);
+        $url = $source === null ? false : parse_url($source);
+        if (!is_array($url) || !in_array(strtolower($url['scheme'] ?? ''), ['http', 'https'], true)
+            || empty($url['host']) || isset($url['user']) || isset($url['pass']) || isset($url['fragment'])
+            || preg_match('/[\x00-\x20\\\\]/', $source) !== 0) {
+            return ['issue' => 'manufacturer_logo_source_invalid'];
+        }
+
+        return 'https' . substr($source, strpos($source, ':'));
     }
 
     private function manufacturerContacts(array $source): array

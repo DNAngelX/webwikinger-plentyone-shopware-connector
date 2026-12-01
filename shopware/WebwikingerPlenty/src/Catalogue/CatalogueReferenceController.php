@@ -100,6 +100,40 @@ final class CatalogueReferenceController
         return $value === null || (is_string($value) && preg_match('/\A' . self::ID . '\z/', $value) === 1);
     }
 
+    #[Route(path: '/manufacturer/{id}/logo', name: 'api.action.webwikinger_plenty.get_manufacturer_logo', methods: ['GET'],
+        requirements: ['id' => self::ID], defaults: ['_acl' => ['product_manufacturer:read']])]
+    #[Route(path: '/manufacturer/{id}/logo', name: 'api.action.webwikinger_plenty.set_manufacturer_logo', methods: ['PUT'],
+        requirements: ['id' => self::ID], defaults: ['_acl' => ['product_manufacturer:read', 'product_manufacturer:update', 'media:read']])]
+    public function manufacturerLogo(string $id, Request $request, Context $context): JsonResponse
+    {
+        if ($context->getVersionId() !== Defaults::LIVE_VERSION) {
+            return new JsonResponse(['error' => 'catalogue_reference_context_invalid'], 409);
+        }
+        $mediaId = null;
+        $scope = $request->query->get('scope');
+        if ($request->isMethod('PUT')) {
+            $body = json_decode($request->getContent(), true);
+            $scope = $body['scope'] ?? null;
+            $mediaId = $body['mediaId'] ?? null;
+            if ($mediaId === null || !self::validMediaId($mediaId)) {
+                return new JsonResponse(['error' => 'catalogue_manufacturer_logo_input_invalid'], 422);
+            }
+        }
+        if (!is_string($scope) || preg_match('/\A[a-f0-9]{64}\z/', $scope) !== 1) {
+            return new JsonResponse(['error' => 'catalogue_manufacturer_logo_input_invalid'], 422);
+        }
+        try {
+            $result = $this->references->manufacturerLogo($id, $scope, $mediaId, $context);
+        } catch (RuntimeException $exception) {
+            if ($exception->getMessage() !== 'catalogue_manufacturer_logo_unconfirmed') {
+                throw $exception;
+            }
+            $result = ['error' => 'catalogue_manufacturer_logo_unconfirmed'];
+        }
+
+        return new JsonResponse($result, isset($result['error']) ? 409 : 200);
+    }
+
     #[Route(path: '/manufacturer/{id}', name: 'api.action.webwikinger_plenty.managed_manufacturer', methods: ['PUT'],
         requirements: ['id' => self::ID], defaults: ['kind' => 'manufacturer', '_acl' => ['product_manufacturer:read', 'product_manufacturer:create', 'product_manufacturer:update']])]
     #[Route(path: '/unit/{id}', name: 'api.action.webwikinger_plenty.managed_unit', methods: ['PUT'],

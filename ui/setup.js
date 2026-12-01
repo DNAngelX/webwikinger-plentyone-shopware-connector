@@ -1981,6 +1981,9 @@ function referenceFailureMessage(code) {
     if (code.endsWith(':catalogue_category_custom_field_invalid')) return 'Prüfe in Shopware den technischen Namen, den Feldtyp und die Zuordnung zu Kategorien.';
     if (code === 'catalogue_category_custom_field_source_unavailable') return 'Die PlentyONE-Version stellt die Kategorie-Zusatzfelder noch nicht bereit.';
     if (code === 'catalogue_manufacturer_contacts_source_unavailable') return 'Die PlentyONE-Version stellt die Hersteller-Kontaktdaten noch nicht bereit.';
+    if (code === 'manufacturer_logo_source_unavailable') return 'Die PlentyONE-Version stellt die Herstellerlogos noch nicht bereit.';
+    if (code === 'manufacturer_logo_source_invalid') return 'Prüfe die Logo-URL am Hersteller in PlentyONE.';
+    if (code === 'manufacturer_logo_origins_required') return 'Hinterlege die HTTPS-Bildquellen für den Herstellerlogo-Import im Relay.';
     if (code === 'category_image_source_missing' || code === 'category_image_source_invalid') return 'Prüfe den Bildpfad der Kategorie in PlentyONE.';
     if (code === 'category_image_origins_required' || code.startsWith('category_image_origin_')) return 'Prüfe die freigegebene PlentyONE-Bildadresse im Relay.';
     if (code.startsWith('plenty_image_http_')) return 'Das Kategoriebild konnte von PlentyONE nicht geladen werden.';

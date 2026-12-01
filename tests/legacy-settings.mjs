@@ -32,6 +32,7 @@ const source = {
         { shippingMethodId: 10, swShippingMethodId: uid(11) },
     ],
     match_media: [{ mediaType: 'product', swMediaId: uid(21) }, { mediaType: 'category', swMediaId: uid(22) },
+        { mediaType: 'manufacturer', swMediaId: uid(24) },
         { mediaType: 'file_type_properties', swMediaId: uid(23) }],
     match_class: [{ classId: 7, swClassId: uid(70) }, { classId: 8, swClassId: uid(80) }],
     match_rules: [
@@ -152,8 +153,9 @@ for (const option of imageOptions) {
     assert.equal(activationReview[option], undefined);
 }
 const manufacturerReview = withReviewedLegacySettings(draft, preview, { reviewId: preview.reviewId,
-    ids: [id('option', 'exportManufacturerContacts')] });
+    ids: [id('option', 'exportManufacturerContacts'), id('mediaFolder', 'manufacturer')] });
 assert.equal(manufacturerReview.exportManufacturerContacts, true);
+assert.deepEqual(manufacturerReview.mappings.mediaFolder, [{ plentyId: 'manufacturer', shopwareId: uid(24) }]);
 assert.equal(status('priceContext', '8.02'), 'matched');
 assert.equal(preview.records.find(row => row.kind === 'priceContext' && row.shopwareId === uid(4)).status,
     'legacy_price_channel_unverified');

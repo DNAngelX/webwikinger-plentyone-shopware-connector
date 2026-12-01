@@ -248,6 +248,15 @@ same(true, str_contains($custom['custom_manufacturer_gpsr'], '&lt;Contact&gt;') 
 same([], ManufacturerContacts::customFields([]), 'No complete contacts leaves existing custom fields untouched');
 same(null, ManufacturerContacts::customFields([$contact, $contact]), 'Reject duplicate contact roles');
 same(null, ManufacturerContacts::customFields([array_diff_key($person, ['city' => true])]), 'Reject incomplete structured contacts');
+same(null, ProductReferenceSource::manufacturerLogo(' '), 'An empty manufacturer logo is an ordinary empty source');
+same('https://media.example.invalid/brands/logo.gif', ProductReferenceSource::manufacturerLogo('http://media.example.invalid/brands/logo.gif'),
+    'Legacy URLs are carried over through HTTPS');
+same(['issue' => 'manufacturer_logo_source_invalid'], ProductReferenceSource::manufacturerLogo('/brands/logo.svg'),
+    'Reject a logo path without an HTTPS origin');
+same(['issue' => 'manufacturer_logo_source_invalid'], ProductReferenceSource::manufacturerLogo('https://media.example.invalid/logo.png#image'),
+    'Reject fragments in logo sources');
+rejected(fn () => SetupConfiguration::normalize(array_replace($draft, ['mappings' => ['mediaFolder' => [['plentyId' => 'manufacturer',
+    'shopwareId' => 'not-a-folder-id']]]])), 'manufacturer_logo_folder_invalid');
 $costRow = ['variationId' => 91, 'productNumber' => 'COST-91', 'name' => 'Fixture cost', 'plentyTaxId' => 1,
     'priceGross' => '14.00', 'priceNet' => '12.00', 'purchasePriceGross' => '4.20', 'purchasePriceNet' => '3.50', 'stock' => 0];
 $costTaxes = [1 => str_repeat('a', 32)];

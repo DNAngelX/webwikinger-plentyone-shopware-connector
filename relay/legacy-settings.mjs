@@ -26,7 +26,7 @@ const options = { item_cross_selling: 'exportCrossSelling', variation_overwrite:
     import_all_no_active_images: 'fallbackToAllItemImages' };
 const cancellationFields = { maxStatusId: 'cancellation_status_block', customerStatusId: 'cancellation_status_by_customer',
     fallbackStatusId: 'cancellation_status_fallback' };
-const mediaKeys = new Map([['product', 'default'], ['file_type_properties', 'productFiles']]);
+const mediaKeys = new Map([['product', 'default'], ['file_type_properties', 'productFiles'], ['manufacturer', 'manufacturer']]);
 const bidirectional = new Set(['payment', 'shipping', 'channel']);
 
 function entries(data) {

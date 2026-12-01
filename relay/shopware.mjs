@@ -1007,6 +1007,22 @@ export class ShopwareAdmin {
         return result;
     }
 
+    async manufacturerLogo(id, scope, mediaId) {
+        if (!shopwareId.test(id ?? '') || !/^[a-f0-9]{64}$/.test(scope ?? '')
+            || (mediaId !== undefined && !shopwareId.test(mediaId))) {
+            throw new Error('catalogue_manufacturer_logo_input_invalid');
+        }
+        const path = '/api/_action/webwikinger-plenty/v1/catalogue-references/manufacturer/' + id + '/logo';
+        const result = await (mediaId === undefined ? this.#request(path + '?scope=' + scope)
+            : this.#request(path, { method: 'PUT', data: { scope, mediaId } }));
+        if (result?.id !== id || result.scope !== scope || typeof result.changed !== 'boolean'
+            || (result.mediaId !== null && !shopwareId.test(result.mediaId ?? ''))
+            || (mediaId !== undefined && (result.mediaId === null || (result.changed && result.mediaId !== mediaId)))) {
+            throw new Error('catalogue_manufacturer_logo_unconfirmed');
+        }
+        return result;
+    }
+
     async syncCategoryOrder(id, scope, categoryIds) {
         if (!shopwareId.test(id ?? '') || !/^[a-f0-9]{64}$/.test(scope ?? '') || !Array.isArray(categoryIds) || categoryIds.length < 1
             || categoryIds.length > 5000 || categoryIds.some(child => !shopwareId.test(child ?? '') || child === id)
@@ -1030,6 +1046,20 @@ export class ShopwareAdmin {
         const mediaId = this.#id('category-media', id, scope, folder ?? 'default', createHash('sha256').update(bytes).digest('hex'));
         const uploaded = await this.#ensureMediaFile(mediaId, 'ww-category-' + mediaId, bytes, extension, folder, beforeWrite);
         if (folder && uploaded.mediaFolderId !== folder) throw new Error('media_folder_not_confirmed');
+        return mediaId;
+    }
+
+    async ensureManufacturerLogoMedia(id, scope, bytes, extension, folder, beforeWrite) {
+        if (!shopwareId.test(id ?? '') || !/^[a-f0-9]{64}$/.test(scope ?? '')
+            || !Buffer.isBuffer(bytes) || bytes.length < 1 || bytes.length > 12_000_000
+            || !['png', 'jpg', 'webp', 'gif'].includes(extension) || !shopwareId.test(folder ?? '')) {
+            throw new Error('catalogue_manufacturer_logo_media_invalid');
+        }
+        const mediaId = this.#id('manufacturer-logo', id, scope, folder, extension, createHash('sha256').update(bytes).digest('hex'));
+        const uploaded = await this.#ensureMediaFile(mediaId, 'ww-manufacturer-' + mediaId, bytes, extension, folder, beforeWrite);
+        if (uploaded.fileExtension !== extension || uploaded.mediaFolderId !== folder) {
+            throw new Error('catalogue_manufacturer_logo_media_unconfirmed');
+        }
         return mediaId;
     }
 

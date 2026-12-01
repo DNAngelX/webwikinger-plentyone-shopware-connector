@@ -103,6 +103,17 @@ manufacturer mappings keep their own fields. Use `exportManufacturerContacts`
 in the setup draft via REST or MCP, or select the option in the legacy
 settings review. This requires PlentyONE 0.2.91 and companion 0.1.38.
 
+To fill missing manufacturer logos, add a **Medienordner** mapping with the
+PlentyONE key `manufacturer` and the target Shopware folder ID. REST and MCP
+accept `{ "plentyId": "manufacturer", "shopwareId": "<folder-id>" }` in
+`mappings.mediaFolder`, and the legacy settings review can carry over the
+same mapping. The dedicated reference-data job uses this folder for JPEG,
+PNG, WebP and GIF logos on managed manufacturers. Set `PLENTY_MEDIA_ORIGINS`
+to the approved HTTPS sources and redirect origins. URLs entered with HTTP
+are checked over HTTPS. Shopware keeps the first attached logo, including
+one assigned manually or during the transfer. Requires PlentyONE 0.2.92 and
+companion 0.1.39.
+
 To include the item categories in `plentyCategoryIds`, enter an existing
 Shopware category ID in **Shopware-Oberkategorie für Katalogkategorien** or set
 `shopwareCategoryRootId` via REST or MCP. The relay creates the required

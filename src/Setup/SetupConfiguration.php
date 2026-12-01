@@ -348,6 +348,9 @@ final class SetupConfiguration
                     : ['plentyId', 'shopwareId']);
                 $plenty = self::key($entry['plentyId'] ?? null, 'plentyId');
                 $shopware = self::key($entry['shopwareId'] ?? null, 'shopwareId');
+                if ($type === 'mediaFolder' && $plenty === 'manufacturer' && !self::isShopwareId($shopware)) {
+                    throw new InvalidArgumentException('manufacturer_logo_folder_invalid');
+                }
                 if ($productType && (filter_var($plenty, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 2147483647]]) === false
                     || preg_match('/\A[a-f0-9]{32}\z/', $shopware) !== 1)) {
                     throw new InvalidArgumentException('mappings');

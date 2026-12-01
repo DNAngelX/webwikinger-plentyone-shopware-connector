@@ -105,6 +105,44 @@ final class CatalogueReferences
         });
     }
 
+    public function manufacturerLogo(string $id, string $scope, ?string $mediaId, Context $context): array
+    {
+        return $this->database->transactional(function () use ($id, $scope, $mediaId, $context): array {
+            $binaryId = Uuid::fromHexToBytes($id);
+            $owner = $this->database->fetchOne(
+                "SELECT LOWER(HEX(scope)) FROM webwikinger_plenty_catalogue_reference WHERE kind = 'manufacturer' AND target_id = ? FOR UPDATE",
+                [$binaryId], [ParameterType::BINARY]
+            );
+            if ($owner !== $scope) {
+                return ['error' => 'catalogue_reference_scope_conflict'];
+            }
+            $current = $this->database->fetchAssociative(
+                'SELECT LOWER(HEX(media_id)) AS mediaId FROM product_manufacturer WHERE id = ? AND version_id = ? FOR UPDATE',
+                [$binaryId, Uuid::fromHexToBytes(Defaults::LIVE_VERSION)], [ParameterType::BINARY, ParameterType::BINARY]
+            );
+            if ($current === false) {
+                return ['error' => 'catalogue_manufacturer_missing'];
+            }
+            if ($mediaId === null || $current['mediaId'] !== null) {
+                return ['id' => $id, 'scope' => $scope, 'mediaId' => $current['mediaId'], 'changed' => false];
+            }
+
+            $media = $this->definitions->getRepository('media')->search(new Criteria([$mediaId]), $context)->first();
+            if ($media === null || $media->get('private') || $media->get('fileName') !== 'ww-manufacturer-' . $mediaId
+                || !in_array($media->get('mimeType'), ['image/jpeg', 'image/png', 'image/webp', 'image/gif'], true)) {
+                return ['error' => 'catalogue_manufacturer_logo_media_invalid'];
+            }
+            $manufacturers = $this->definitions->getRepository('product_manufacturer');
+            $manufacturers->update([['id' => $id, 'mediaId' => $mediaId]], $context);
+            $confirmed = $manufacturers->search(new Criteria([$id]), $context)->first();
+            if ($confirmed === null || $confirmed->get('mediaId') !== $mediaId) {
+                throw new RuntimeException('catalogue_manufacturer_logo_unconfirmed');
+            }
+
+            return ['id' => $id, 'scope' => $scope, 'mediaId' => $mediaId, 'changed' => true];
+        });
+    }
+
     private function normalizedManufacturer(array $fields): ?array
     {
         $typePrefix = 'product_manufacturer_translation.';

@@ -3,8 +3,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { referenceCategoryCustomFieldsMissing, referenceCategoryImagesMissing, referenceCategoryOrderMissing, referenceDataPlans,
-    referenceLayoutMissing, referenceManufacturerContactsMissing, referencesForProduct } from '../relay/reference-data.mjs';
+    referenceLayoutMissing, referenceManufacturerContactsMissing, referenceManufacturerLogosMissing, referencesForProduct } from '../relay/reference-data.mjs';
 import { syncCategoryImage } from '../relay/category-image.mjs';
+import { syncManufacturerLogo } from '../relay/manufacturer-logo.mjs';
 import { CategoryOrderPlans } from '../relay/category-order.mjs';
 import { ShopwareAdmin } from '../relay/shopware.mjs';
 
@@ -38,6 +39,50 @@ test('manufacturer contacts require the enabled source contract and remain scope
     assert.throws(() => referenceDataPlans(preview([withContacts([{ ...contact, postalCode: contact.postcode }])]), enabled), /catalogue_reference_plan_invalid/);
     const mapped = { ...enabled, mappings: { manufacturer: [{ plentyId: '3', shopwareId: 'a'.repeat(32) }] } };
     assert.throws(() => referenceDataPlans(preview([withContacts([contact])]), mapped), /catalogue_reference_plan_invalid/);
+});
+
+test('manufacturer logos are opt-in and only fill empty Shopware assignments', async mockContext => {
+    const folder = 'f'.repeat(32);
+    const logo = 'https://media.example.invalid/logo.gif';
+    const plan = { kind: 'manufacturer', plentyId: 3, shopwareId: 'd'.repeat(32), name: 'Example',
+        translations: [], fields: { description: null, link: null }, logo };
+    const configuration = { ...config, mappings: { ...config.mappings, mediaFolder: [{ plentyId: 'manufacturer', shopwareId: folder }] } };
+    assert.equal(referenceManufacturerLogosMissing(preview([{ ...plan, logo: null }]), configuration), false);
+    const { logo: _logo, ...oldPlan } = plan;
+    assert.equal(referenceManufacturerLogosMissing(preview([oldPlan]), configuration), true);
+    assert.equal(referenceDataPlans(preview([plan]), configuration).get(plan.shopwareId).logo, logo);
+    assert.throws(() => referenceDataPlans(preview([plan]), config), /catalogue_reference_plan_invalid/);
+    assert.throws(() => referenceDataPlans(preview([{ ...plan, logo: 'http://media.example.invalid/logo.gif' }]), configuration),
+        /catalogue_reference_plan_invalid/);
+
+    const bytes = Buffer.from('GIF89a-test');
+    const fetchLogo = mockContext.mock.method(globalThis, 'fetch', async () => new Response(bytes, { headers: { 'Content-Type': 'image/gif' } }));
+    const logoId = 'c'.repeat(32);
+    const scope = 'b'.repeat(64);
+    let current = null;
+    const calls = [];
+    const shop = {
+        async manufacturerLogo(id, owner, mediaId) {
+            assert.equal(id, plan.shopwareId); assert.equal(owner, scope);
+            if (mediaId !== undefined) { current = mediaId; calls.push('attach'); }
+            return { mediaId: current };
+        },
+        async ensureManufacturerLogoMedia(id, owner, received, extension, targetFolder, guard) {
+            assert.equal(id, plan.shopwareId); assert.equal(owner, scope);
+            assert.deepEqual(received, bytes); assert.equal(extension, 'gif'); assert.equal(targetFolder, folder);
+            await guard(); calls.push('upload'); return logoId;
+        },
+    };
+    const environment = { PLENTY_MEDIA_ORIGINS: 'https://media.example.invalid' };
+    const guard = async () => { calls.push('guard'); };
+    await syncManufacturerLogo(plan, folder, environment, shop, scope, guard);
+    await syncManufacturerLogo(plan, folder, environment, shop, scope, guard);
+    assert.deepEqual(calls, ['guard', 'upload', 'guard', 'attach']);
+    assert.equal(fetchLogo.mock.callCount(), 1);
+    current = null;
+    await assert.rejects(() => syncManufacturerLogo(plan, folder, { PLENTY_MEDIA_ORIGINS: 'https://other.example.invalid' }, shop, scope, guard),
+        /image_origin_not_allowed/);
+    assert.equal(fetchLogo.mock.callCount(), 1);
 });
 
 test('category plans order ancestors, preserve explicit anchors and reject malformed trees', () => {

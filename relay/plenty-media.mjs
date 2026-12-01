@@ -10,6 +10,7 @@ const extensions = new Map([
 function matchesImageType(bytes, extension) {
     if (extension === 'jpg') return bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]));
     if (extension === 'png') return bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+    if (extension === 'gif') return ['GIF87a', 'GIF89a'].includes(bytes.toString('ascii', 0, 6));
     return bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP';
 }
 
@@ -120,8 +121,8 @@ export async function collectImagePlans(entries, configuration, read) {
     return plans;
 }
 
-export async function downloadImage(source, allowedOrigins) {
-    return await downloadMedia(source, allowedOrigins, false);
+export async function downloadImage(source, allowedOrigins, { allowGif = false } = {}) {
+    return await downloadMedia(source, allowedOrigins, false, allowGif);
 }
 
 export async function downloadProductFile(source, allowedOrigins) {
@@ -145,7 +146,7 @@ async function fetchImage(initialUrl, allowedOrigins, signal) {
     }
 }
 
-async function downloadMedia(source, allowedOrigins, productFile) {
+async function downloadMedia(source, allowedOrigins, productFile, allowGif = false) {
     const url = new URL(source);
     const kind = productFile ? 'product_file' : 'image';
     const file = productFile ? kind : 'image_file';
@@ -155,6 +156,7 @@ async function downloadMedia(source, allowedOrigins, productFile) {
     if (!response.ok) throw new Error('plenty_' + kind + '_http_' + response.status);
     const mediaType = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
     let extension = productFile && mediaType === 'application/pdf' ? 'pdf' : extensions.get(mediaType);
+    if (allowGif && mediaType === 'image/gif') extension = 'gif';
     if (productFile && mediaType === 'application/octet-stream') extension = 'binary';
     if (!extension || !response.body) {
         await response.body?.cancel();

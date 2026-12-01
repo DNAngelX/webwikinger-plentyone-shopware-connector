@@ -3074,6 +3074,9 @@
           "shopwareId": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
           "issue": {"const": "reference_source_unavailable"},
           "position": {"type": ["integer", "null"], "minimum": -2147483648, "maximum": 2147483647, "description": "PlentyONE sibling position when category ordering is enabled."},
+          "logo": {"description": "Manufacturer logo source when a manufacturer media folder is configured.",
+            "oneOf": [{"type": "null"}, {"type": "string", "format": "uri", "pattern": "^https://", "maxLength": 2048},
+              {"type": "object", "required": ["issue"], "properties": {"issue": {"const": "manufacturer_logo_source_invalid"}}}]},
           "image": {"description": "Primary image for an enabled category image sync, null for a category without an image.",
             "oneOf": [{"type": "null"}, {"type": "object", "required": ["path"], "properties": {
               "path": {"type": "string"}, "origin": {"type": "string", "format": "uri"}}},
