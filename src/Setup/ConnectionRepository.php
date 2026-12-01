@@ -75,9 +75,7 @@ class ConnectionRepository
             $connection->revision = $revision;
             $connection->updatedAt = time();
             $connection->stateVersion = hash('sha256', $key . ':' . $expected . ':' . $revision . ':' . $next);
-            $this->save($connection);
-
-            return $this->report($saved);
+            return $this->report($this->save($connection));
         } finally {
             if ($this->cache->get($lock) === $lockOwner) {
                 $this->cache->forget($lock);
@@ -194,11 +192,14 @@ class ConnectionRepository
         return 'WebwikingerShopware:connection-state:' . $key;
     }
 
-    private function save(ConnectionState $connection): void
+    private function save(ConnectionState $connection): ConnectionState
     {
-        if (!($this->database->save($connection) instanceof ConnectionState)) {
+        $saved = $this->database->save($connection);
+        if (!$saved instanceof ConnectionState) {
             throw new RuntimeException('Connection state save unsuccessful');
         }
+
+        return $saved;
     }
 
     private function find(string $key): ?ConnectionState
