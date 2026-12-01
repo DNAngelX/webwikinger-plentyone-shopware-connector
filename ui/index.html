@@ -11,6 +11,7 @@
   <script src="domain-change.js" defer></script>
   <script src="cleanup.js" defer></script>
   <script src="setup.js" defer></script>
+  <script src="catalogue-setup-ui.js" defer></script>
   <script src="legacy-catalogue-ui.js" type="module"></script>
 </head>
 <body>
@@ -205,6 +206,36 @@
           <span id="page"></span>
           <button type="button" id="next">Weiter</button>
         </nav>
+      </section>
+      <section id="new-catalogue" class="panel catalogue" aria-labelledby="new-catalogue-heading">
+        <h2 id="new-catalogue-heading">Produktkatalog anlegen</h2>
+        <p id="new-catalogue-status" role="status">Speichere oder öffne zuerst einen Verbindungsentwurf.</p>
+        <form id="new-catalogue-form" hidden>
+          <div class="fields">
+            <label>Katalogname<input name="name" maxlength="120" placeholder="Name des Entwurfs"></label>
+            <label>Sprache der Produkttexte<input name="language" value="de" required maxlength="2" pattern="[a-z]{2}"></label>
+            <label>Lager-ID<input name="warehouseId" type="number" min="0" max="2147483647" step="1" value="0"><small>0 verwendet die Standardquelle für Bestand.</small></label>
+            <label>Artikel-IDs<input name="itemIds" placeholder="z. B. 123, 456" aria-describedby="new-catalogue-filter-help"></label>
+            <label>Sichtbare Absatzkanäle<input name="marketIds" placeholder="Herkunfts-IDs, z. B. 12.1" aria-describedby="new-catalogue-filter-help"></label>
+          </div>
+          <p id="new-catalogue-filter-help">Leere Filterfelder grenzen den Katalog nicht ein.</p>
+          <details>
+            <summary>Eigene Feldzuordnungen verwenden</summary>
+            <label>JSON-Datei mit Feldquellen<input name="mappings" type="file" accept=".json,application/json"></label>
+          </details>
+          <div class="actions reference-actions">
+            <button type="submit" id="new-catalogue-preview">Katalog prüfen</button>
+            <button type="button" id="new-catalogue-apply" hidden>Inaktiven Katalog anlegen</button>
+            <button type="button" id="new-catalogue-open" hidden>Verknüpften Entwurf öffnen</button>
+          </div>
+        </form>
+        <div id="new-catalogue-report" hidden>
+          <p id="new-catalogue-summary"></p>
+          <details>
+            <summary>Feldzuordnungen</summary>
+            <ul id="new-catalogue-mappings"></ul>
+          </details>
+        </div>
       </section>
       <section id="legacy-catalogue-migration" class="panel catalogue" aria-labelledby="legacy-catalogue-heading">
         <h2 id="legacy-catalogue-heading">Alten Katalog übernehmen</h2>

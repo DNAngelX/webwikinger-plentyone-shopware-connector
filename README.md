@@ -31,6 +31,8 @@ and verifies the deployed manifest version after the build.
 | --- | --- |
 | `GET /health` | Identifies the running plugin API and operations |
 | `GET /catalogue/template` | Native PlentyONE template ID to create a product catalogue |
+| `POST /setup/drafts/{revision}/catalogue-setup/preview` | Review a new product catalogue and its source mappings |
+| `POST /setup/drafts/{revision}/catalogue-setup/apply` | Create or reuse the reviewed inactive catalogue and save a linked draft |
 | `POST /setup/preview` | Normalized configuration, revision and prerequisites |
 | `POST /setup/drafts` | Save an immutable revision of the configuration |
 | `GET /setup/drafts` | Paginated draft list, optionally filtered by connection key |
@@ -415,7 +417,26 @@ reported in the catalogue issues and can be retried after the target product
 is present. Manual Shopware groups and manually added links are retained.
 Disabling the setting stops synchronization of the existing groups.
 
-For native PlentyONE automation, get the ID and available group keys from
+To create a catalogue for a new connection, save its draft and use **Produktkatalog anlegen**.
+Choose the product text language, stock warehouse and optional item ID or market
+filters. The review shows the proposed native field sources. If your draft uses
+contextual prices, it needs no catalogue price fields. Otherwise supply both
+`priceGross` and `priceNet` sources, or add them in the PlentyONE catalogue editor
+before running a product export. An optional JSON file can override or extend
+the proposed mappings. Its keys are destination fields and its values are
+arrays of native source objects. The API and MCP accept that same object as
+`mappings`.
+
+For automation, call `catalogue_setup_preview` and `catalogue_setup_apply`
+in MCP, or the two catalogue setup routes above. For example, submit
+`{"language":"de","warehouseId":0,"itemIds":[123]}` to the preview and submit
+the same recipe with the returned `reviewId` to apply. Open the returned
+`linkedRevision` and check its catalogue data before release. The catalogue stays
+inactive. Reapplying the same recipe reuses its catalogue and linked revision.
+Existing conflicting filters and field assignments have to be reviewed in the
+native catalogue before a retry.
+
+For direct use of the native PlentyONE API, get the ID and available group keys from
 `/catalogue/template`. Send the ID as `template` with `name` and `active: false` to
 `POST /rest/catalogs/catalogs`. Read the new catalogue's `/content`, add the
 desired sources under `mappings.<group>.fields`, and write the content back

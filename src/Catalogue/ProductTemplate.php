@@ -26,7 +26,23 @@ class ProductTemplate extends AbstractGroupedTemplateProvider
     public function getTemplateGroupContainer(): TemplateGroupContainer
     {
         $container = pluginApp(TemplateGroupContainer::class);
-        $groups = [
+        foreach (self::groups() as $groupKey => $definition) {
+            $group = pluginApp(TemplateGroup::class, [
+                'identifier' => $groupKey,
+                'label' => $definition['label'],
+            ]);
+            foreach ($definition['fields'] as $key => $label) {
+                $group->addGroupField(pluginApp(SimpleTemplateField::class, [$key, $key, $label]));
+            }
+            $container->addGroup($group);
+        }
+
+        return $container;
+    }
+
+    public static function groups(): array
+    {
+        return [
             'product' => ['label' => 'Produkt / Product', 'fields' => [
                 'variationId' => 'Varianten-ID / Variation ID',
                 'parentVariationId' => 'Hauptvarianten-ID / Parent variation ID',
@@ -46,19 +62,6 @@ class ProductTemplate extends AbstractGroupedTemplateProvider
                 'purchasePriceNet' => 'Einkaufspreis netto / Net purchase price',
             ]],
         ] + ProductDetails::GROUPS;
-
-        foreach ($groups as $groupKey => $definition) {
-            $group = pluginApp(TemplateGroup::class, [
-                'identifier' => $groupKey,
-                'label' => $definition['label'],
-            ]);
-            foreach ($definition['fields'] as $key => $label) {
-                $group->addGroupField(pluginApp(SimpleTemplateField::class, [$key, $key, $label]));
-            }
-            $container->addGroup($group);
-        }
-
-        return $container;
     }
 
     public function getFilterContainer(): CatalogFilterBuilderContainer

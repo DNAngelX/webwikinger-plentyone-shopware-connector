@@ -21,7 +21,8 @@ class ConnectionLifecycle
     public const AUTOMATION = 'automation';
     public const SHIPMENTS = 'shipment-exports';
     public const PRODUCT_MAPPINGS = 'product-mappings';
-    public const MAINTENANCE_LOCKS = [self::STATE, self::DRAFTS, self::ISSUES, self::RUNS, self::RETRIES, self::AUTOMATION,
+    public const CATALOGUES = 'catalogue-setup';
+    public const MAINTENANCE_LOCKS = [self::CATALOGUES, self::STATE, self::DRAFTS, self::ISSUES, self::RUNS, self::RETRIES, self::AUTOMATION,
         self::SHIPMENTS, self::PRODUCT_MAPPINGS];
 
     private DataBase $database;

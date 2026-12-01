@@ -7,7 +7,7 @@
     "en": "Webwikinger Shopware Connector"
   },
   "description": "Shopware 6 connector for PlentyONE",
-  "version": "0.2.54",
+  "version": "0.2.55",
   "type": "integration",
   "isClosedSource": false,
   "authorIcon": "webwikinger.png",

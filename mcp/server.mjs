@@ -219,6 +219,31 @@ server.registerTool("catalogue_template", {
     annotations: { readOnlyHint: true },
 }, () => call("catalogue/template"));
 
+const catalogueFieldKey = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/);
+const catalogueSetupSource = z.strictObject({
+    type: z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/), fieldId: catalogueFieldKey.optional(),
+    key: catalogueFieldKey.nullable().optional(), id: z.union([z.number().int().nonnegative(), catalogueFieldKey]).nullable().optional(),
+    lang: z.string().optional(), value: z.string().max(8192).nullable().optional(), isCombined: z.boolean().optional(),
+    fallbackCondition: z.string().optional(),
+});
+const catalogueSetupInput = {
+    revision: issueId, name: z.string().trim().min(1).max(120).optional(),
+    language: z.string().regex(/^[a-z]{2}$/).optional(), warehouseId: z.number().int().min(0).max(2147483647).optional(),
+    itemIds: z.array(z.number().int().positive()).max(5000).optional(), marketIds: z.array(z.number().min(0).max(1e9)).max(100).optional(),
+    mappings: z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/), z.array(catalogueSetupSource).min(1).max(16)).optional(),
+};
+server.registerTool("catalogue_setup_preview", {
+    description: "Review the default and supplied source mappings for a new inactive PlentyONE product catalogue linked to a draft.",
+    inputSchema: catalogueSetupInput,
+    annotations: { readOnlyHint: true },
+}, ({ revision, ...recipe }) => call("setup/drafts/" + revision + "/catalogue-setup/preview", recipe));
+
+server.registerTool("catalogue_setup_apply", {
+    description: "Apply a reviewed catalogue recipe, creating or reusing an inactive catalogue and saving a linked unpublished revision.",
+    inputSchema: { ...catalogueSetupInput, reviewId: issueId },
+    annotations: { destructiveHint: false, idempotentHint: true },
+}, ({ revision, ...recipe }) => call("setup/drafts/" + revision + "/catalogue-setup/apply", recipe));
+
 server.registerTool("catalogue_reference_data_preview", {
     description: "Preview the manufacturers, delivery times, units and tags needed on one native catalogue page.",
     inputSchema: { revision: issueId, page: z.number().int().min(1).max(10000).optional(),
