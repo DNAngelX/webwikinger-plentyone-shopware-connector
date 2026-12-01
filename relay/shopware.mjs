@@ -117,6 +117,17 @@ export class ShopwareAdmin {
         return order.attributes ?? order;
     }
 
+    async productNumberById(id) {
+        if (!shopwareId.test(id ?? '')) throw new Error('invalid_shopware_product_id');
+        const result = await this.#request('/api/product/' + id, { allowNotFound: true });
+        if (!result) return null;
+        const product = entityFields(result);
+        if (result?.data?.id !== id || typeof product?.productNumber !== 'string') {
+            throw new Error('unexpected_shopware_product');
+        }
+        return product.productNumber;
+    }
+
     async upsertProduct(payload, { existingOnly = false, changeParentOptions = true } = {}) {
         this.#validateProduct(payload);
         const matches = await this.#request('/api/search/product', {

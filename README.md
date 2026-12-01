@@ -193,4 +193,20 @@ applies that configuration and stores one combined report in PlentyONE. Set
 credentials as for `run-plan.mjs`. Schedule one worker per connection. On a
 Linux relay, `flock -n` can prevent overlaps when a run takes longer than its
 interval. The PlentyONE account needs the backend plugin set that contains
-the connector.
+the connector. Give the scheduler a current `PLENTY_CONNECTOR_TOKEN` or
+set `PLENTY_CONNECTOR_USERNAME` and `PLENTY_CONNECTOR_PASSWORD` through its
+secret configuration so each invocation can obtain a fresh session.
+
+## Legacy product mapping preview
+
+`node relay/legacy-product-preflight.mjs <draft-revision> <selection.json>`
+reads the legacy variation SKUs through the standard PlentyONE API and
+verifies the matching Shopware products. Use the same credentials as for the
+relay. The input contains `legacyMarketId`, `legacyAccountId` and an `items`
+array with `itemId`, `variationId` and the expected `productNumber` from the
+new catalogue for each selected product.
+
+The report proposes overrides for uniquely verified targets. It flags
+conflicts with the draft, ambiguous SKUs, missing target products and product
+number differences. Apply a reviewed subset by saving a new draft with those
+`productOverrides`. The preview never writes mappings or releases a draft.

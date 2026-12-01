@@ -13,7 +13,6 @@ if (action !== '--apply' || extra.length > 0) {
 }
 
 const connectionKey = process.env.SHOPWARE_CONNECTOR_CONNECTION_KEY;
-const token = process.env.PLENTY_CONNECTOR_TOKEN;
 const runner = fileURLToPath(new URL('./run-plan.mjs', import.meta.url));
 
 function safeError(error) {
@@ -21,11 +20,14 @@ function safeError(error) {
         ? error.message : 'released_run_failed';
 }
 
-function runPage(revision, page, withImages) {
+function runPage(revision, page, withImages, token) {
     const args = [runner, revision, '--apply', '--require-active', '--page=' + page];
     if (withImages) args.push('--images');
     return new Promise((resolve, reject) => {
-        execFile(process.execPath, args, { maxBuffer: 2_000_000 }, (error, stdout, stderr) => {
+        const env = { ...process.env, PLENTY_CONNECTOR_TOKEN: token };
+        delete env.PLENTY_CONNECTOR_PASSWORD;
+        delete env.PLENTY_CONNECTOR_USERNAME;
+        execFile(process.execPath, args, { env, maxBuffer: 2_000_000 }, (_error, stdout, stderr) => {
             if (stdout.trim() === '') {
                 const code = stderr.trim();
                 reject(new Error(/^[a-zA-Z0-9_:.]{1,140}$/.test(code) ? code : 'batch_did_not_return_results'));
@@ -45,12 +47,29 @@ function runPage(revision, page, withImages) {
     });
 }
 
+async function plentyAccessToken(origin) {
+    if (process.env.PLENTY_CONNECTOR_TOKEN) return process.env.PLENTY_CONNECTOR_TOKEN;
+    const username = process.env.PLENTY_CONNECTOR_USERNAME;
+    const password = process.env.PLENTY_CONNECTOR_PASSWORD;
+    if (!username || !password) throw new Error('missing_plenty_credentials');
+    const response = await fetch(new URL('/rest/login', origin), {
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(20000),
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password }),
+    });
+    if (!response.ok) throw new Error('plenty_login_http_' + response.status);
+    const token = (await response.json()).access_token;
+    if (typeof token !== 'string' || token === '') throw new Error('invalid_plenty_token');
+    return token;
+}
+
 try {
     const origin = new URL(process.env.PLENTY_CONNECTOR_URL ?? '');
     if (origin.protocol !== 'https:' || origin.username || origin.password || origin.search || origin.hash
-        || origin.pathname !== '/' || !keyPattern.test(connectionKey ?? '') || !token) {
+        || origin.pathname !== '/' || !keyPattern.test(connectionKey ?? '')) {
         throw new Error('invalid_released_run_configuration');
     }
+    const token = await plentyAccessToken(origin);
     const api = new URL('/rest/webwikinger-shopware/v1/', origin);
     const request = async (path, body) => {
         const headers = { Accept: 'application/json', Authorization: 'Bearer ' + token };
@@ -84,7 +103,7 @@ try {
         let interruption = null;
         try {
             while (page !== null) {
-                const batch = await runPage(revision, page, draft.configuration.jobs.images === true);
+                const batch = await runPage(revision, page, draft.configuration.jobs.images === true, token);
                 if (batch.scanned > 0 && seen.has(batch.pageFingerprint)) throw new Error('catalogue_page_repeated');
                 seen.add(batch.pageFingerprint);
                 if (batch.scanned > 0) pages++;
