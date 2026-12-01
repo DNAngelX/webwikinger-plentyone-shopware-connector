@@ -22,7 +22,7 @@ const referenceEntities = new Map([
     ['propertyGroup', 'property-group'],
 ]);
 export const referenceKinds = [...referenceEntities.keys()];
-const catalogueAssociationKinds = ['category', 'propertyOption', 'tag'];
+const catalogueAssociationKinds = ['category', 'propertyOption', 'tag', 'salesChannel'];
 const productDetailFields = [
     'manufacturerNumber', 'metaTitle', 'metaDescription', 'keywords', 'packUnit', 'packUnitPlural',
     'restockTime', 'minPurchase', 'maxPurchase', 'purchaseSteps', 'width', 'height', 'length', 'weight',
@@ -862,7 +862,8 @@ export class ShopwareAdmin {
         if (!shopwareId.test(id ?? '') || typeof productNumber !== 'string' || productNumber === '' || productNumber.length > 64
             || !/^[a-f0-9]{64}$/.test(scope ?? '') || kinds.length === 0
             || kinds.some(kind => !catalogueAssociationKinds.includes(kind) || !Array.isArray(groups[kind])
-                || groups[kind].length > 100 || groups[kind].some(target => !shopwareId.test(target ?? '')))) {
+                || groups[kind].length > (kind === 'salesChannel' ? 250 : 100)
+                || groups[kind].some(target => !shopwareId.test(target ?? '')))) {
             throw new Error('catalogue_association_input_invalid');
         }
         const path = '/api/_action/webwikinger-plenty/v1/products/' + id + '/catalogue-associations';
@@ -870,7 +871,9 @@ export class ShopwareAdmin {
         if (result?.productId !== id || result.scope !== scope || Object.keys(result.groups ?? {}).length !== kinds.length
             || kinds.some(kind => {
                 const expected = [...new Set(groups[kind])].sort();
-                return JSON.stringify(result.groups[kind]?.ids) !== JSON.stringify(expected);
+                const group = result.groups[kind];
+                return JSON.stringify(group?.ids) !== JSON.stringify(expected) || (kind === 'salesChannel'
+                    && (!Array.isArray(group.restrictedIds) || group.restrictedIds.some(id => !expected.includes(id))));
             })) {
             throw new Error('catalogue_association_write_unconfirmed');
         }

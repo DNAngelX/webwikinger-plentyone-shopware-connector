@@ -21,6 +21,7 @@ class CatalogueService
     private ContextualPrices $contextualPrices;
     private VariantOptionSource $variantOptions;
     private AdvancedPriceSource $advancedPrices;
+    private ProductVisibilitySource $visibility;
 
     public function __construct(
         CatalogRepositoryContract $catalogues,
@@ -30,7 +31,8 @@ class CatalogueService
         CrossSellingSource $crossSelling,
         ContextualPrices $contextualPrices,
         VariantOptionSource $variantOptions,
-        AdvancedPriceSource $advancedPrices
+        AdvancedPriceSource $advancedPrices,
+        ProductVisibilitySource $visibility
     ) {
         $this->catalogues = $catalogues;
         $this->exports = $exports;
@@ -40,6 +42,7 @@ class CatalogueService
         $this->contextualPrices = $contextualPrices;
         $this->variantOptions = $variantOptions;
         $this->advancedPrices = $advancedPrices;
+        $this->visibility = $visibility;
     }
 
     public function preview(
@@ -91,9 +94,13 @@ class CatalogueService
         }
         $variantMappings = array_column($configuration['mappings']['variantOption'] ?? [], 'shopwareId', 'plentyId');
         $attributeGroups = $configuration['variantAttributeGroups'] ?? [];
+        $productVisibility = !$priceStock && !$imagesOnly && ($configuration['exportProductVisibility'] ?? false);
         if (!$priceStock && !$imagesOnly) {
             $rows = $this->variantOptions->enrich($request, $rows, $variantMappings, $overrides, null, $attributeGroups);
             $rows = $this->dynamicProperties->enrich($request, $rows, array_keys($references['dynamicPropertyRules']));
+            if ($productVisibility) {
+                $rows = $this->visibility->enrich($request, $rows, $configuration['channelAssignments'], $overrides);
+            }
             if (($configuration['exportCrossSelling'] ?? false) && $sourceKey !== null) {
                 $rows = $this->crossSelling->enrich($request, $rows, $sourceKey, $overrides);
             }
@@ -116,6 +123,9 @@ class CatalogueService
         }
         if (!$priceStock && !$imagesOnly && ($configuration['exportCrossSelling'] ?? false) && $sourceKey !== null) {
             $result['exportCrossSelling'] = true;
+        }
+        if ($productVisibility) {
+            $result['productVisibilitySource'] = 'variationMarkets';
         }
         if ($selected !== null) {
             $result['job'] = 'price-stock';
@@ -143,6 +153,7 @@ class CatalogueService
         $advancedPrices = !$imagesOnly && ($selected === null || $selected['prices']) && isset($configuration['advancedPrices']);
         $variantMappings = array_column($configuration['mappings']['variantOption'] ?? [], 'shopwareId', 'plentyId');
         $attributeGroups = $configuration['variantAttributeGroups'] ?? [];
+        $productVisibility = !$priceStock && !$imagesOnly && ($configuration['exportProductVisibility'] ?? false);
         $entries = [];
         $products = [];
         foreach ($export->getResult() as $page) {
@@ -167,6 +178,9 @@ class CatalogueService
             if (!$priceStock && !$imagesOnly) {
                 $rows = $this->variantOptions->enrich($request, $rows, $variantMappings, $overrides, $targets, $attributeGroups);
                 $rows = $this->dynamicProperties->enrich($request, $rows, array_keys($references['dynamicPropertyRules']), $targets);
+                if ($productVisibility) {
+                    $rows = $this->visibility->enrich($request, $rows, $configuration['channelAssignments'], $overrides, $targets);
+                }
                 if ($configuration['exportCrossSelling'] ?? false) {
                     $rows = $this->crossSelling->enrich($request, $rows, $sourceKey, $overrides, $targets);
                 }
@@ -251,6 +265,9 @@ class CatalogueService
         }
         if (!$priceStock && !$imagesOnly && ($configuration['exportCrossSelling'] ?? false)) {
             $result['exportCrossSelling'] = true;
+        }
+        if ($productVisibility) {
+            $result['productVisibilitySource'] = 'variationMarkets';
         }
         if ($selected !== null) {
             $result['job'] = 'price-stock';

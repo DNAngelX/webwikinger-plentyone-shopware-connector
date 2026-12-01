@@ -70,6 +70,13 @@ final class ProductPreview
         $details = $priceStock === null ? ProductDetails::inspect($row, $references) : ['fields' => [], 'issues' => [], 'unmapped' => []];
         $purchasePriceIssue = null;
         if ($priceStock === null) {
+            if (array_key_exists('_visibilityChannels', $row)) {
+                if (is_array($row['_visibilityChannels'])) {
+                    $details['fields']['catalogueAssociations']['salesChannel'] = $row['_visibilityChannels'];
+                } else {
+                    $issues[] = 'product_visibility_source_unavailable';
+                }
+            }
             $gross = $row['purchasePriceGross'] ?? null;
             $net = $row['purchasePriceNet'] ?? null;
             $purchaseCurrency = $references['purchasePriceCurrencyId'] ?? null;
@@ -98,6 +105,7 @@ final class ProductPreview
             'issues' => array_merge($issues, $details['issues']),
         ] + ($details['unmapped'] === [] ? [] : ['unmappedDynamicProperties' => $details['unmapped']])
             + (isset($crossSelling['issue']) ? ['crossSellingIssue' => $crossSelling['issue']] : [])
+            + ($priceStock === null && isset($row['_visibilityChannels']) ? ['shopwareSalesChannelIds' => $row['_visibilityChannels']] : [])
             + ($pendingOptions === [] ? [] : ['optionProvisioning' => $pendingOptions])
             + ($purchasePriceIssue === null ? [] : ['purchasePriceIssue' => $purchasePriceIssue]), $details['fields']];
     }
@@ -180,7 +188,8 @@ final class ProductPreview
             if ($id !== null && array_key_exists($id, $overrides) && $overrides[$id] === null) {
                 $entry['excluded'] = true;
                 $entry['issues'] = [];
-                unset($entry['unmappedDynamicProperties'], $entry['crossSellingIssue'], $entry['purchasePriceIssue'], $entry['optionProvisioning']);
+                unset($entry['unmappedDynamicProperties'], $entry['crossSellingIssue'], $entry['shopwareSalesChannelIds'],
+                    $entry['purchasePriceIssue'], $entry['optionProvisioning']);
                 $entries[$index] = $entry;
                 continue;
             }

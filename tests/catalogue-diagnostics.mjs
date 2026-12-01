@@ -15,6 +15,8 @@ assert.deepEqual(productFailed.map(({ variationId, phase, errors }) => [variatio
     [7, 'validation', []], [7, 'product', ['mapped_product_number_mismatch']], [8, 'validation', ['name_required']],
 ]);
 assert.equal(productFailed[2].productNumber, '');
+const visibilityWarning = catalogueObservations([row], { confirmed: [{ id: row.shopwareProductId, visibilityRestricted: true }], failed: [] }, new Set());
+assert.deepEqual(visibilityWarning.find(entry => entry.phase === 'product').errors, [{ code: 'product_visibility_manually_restricted' }]);
 
 const mediaWaiting = catalogueObservations([row], { job: 'images', confirmed: [], failed: [], images: { failed: [] } }, new Set());
 assert.deepEqual(mediaWaiting.map(result => result.phase), ['validation']);

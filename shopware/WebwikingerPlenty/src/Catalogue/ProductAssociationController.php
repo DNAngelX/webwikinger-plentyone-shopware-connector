@@ -38,7 +38,7 @@ final class ProductAssociationController
             return new JsonResponse(['error' => 'catalogue_association_input_invalid'], 400);
         }
         foreach ($groups as $kind => $ids) {
-            if (!is_array($ids) || !array_is_list($ids) || count($ids) > 100) {
+            if (!is_array($ids) || !array_is_list($ids) || count($ids) > ($kind === 'salesChannel' ? 250 : 100)) {
                 return new JsonResponse(['error' => 'catalogue_association_input_invalid', 'kind' => $kind], 400);
             }
             foreach ($ids as $id) {

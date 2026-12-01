@@ -80,6 +80,17 @@ including manufacturers, delivery times, units, categories, property selections
 and tags. Adding, editing or bulk-removing assignments updates the
 draft. Save it and release its revision to apply those changes to the relay.
 
+Enable **Sichtbarkeit in Shopware** in the connection or set
+`exportProductVisibility` through REST or MCP to publish products in mapped
+sales channels. The product preview shows the channels selected from the
+PlentyONE variation markets. The relay adds full Shopware visibility for a
+missing assignment after confirming the product and removes obsolete links it
+created. Existing direct Shopware links keep their visibility level and are
+listed as catalogue warnings when that level limits where the product can
+appear. Shopware variants without direct assignments inherit visibility from
+their parent. This option requires PlentyONE 0.2.43 and Shopware companion
+0.1.19. The product must also be active and meet the channel's stock rules.
+
 Under **Produkte und Ausschlüsse**, a variation can point to an existing
 Shopware product with the same product number, or be excluded from product
 and image transfer. The catalogue preview shows the planned target IDs.
@@ -134,7 +145,7 @@ The authenticated Shopware API prefix is `/api/_action/webwikinger-plenty/v1`.
 | `PUT /orders/{orderId}/payment-status` | Reconcile the state of the verified transaction without creating captures or refunds. Requires companion 0.1.17. |
 | `GET /orders/{orderId}/source-documents/{sourceId}` | Read the matching native document ID and stored PDF checksum. Requires companion 0.1.16. |
 | `PUT /orders/{orderId}/source-documents/{sourceId}` | Attach an existing `application/pdf` file to the confirmed order. Requires companion 0.1.16. |
-| `PUT /products/{productId}/catalogue-associations` | Apply the supplied category, property option or tag groups for a confirmed live product and a connector scope. Requires companion 0.1.6 or later. |
+| `PUT /products/{productId}/catalogue-associations` | Apply the supplied category, property option, tag or sales-channel groups for a confirmed live product and a connector scope. Sales-channel visibility requires companion 0.1.19. |
 
 Use the existing Shopware order read and update permissions. Queueing the
 same order twice preserves a single entry. Repeat confirmation with the same

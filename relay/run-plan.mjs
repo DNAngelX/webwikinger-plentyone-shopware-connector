@@ -178,10 +178,11 @@ try {
     }
     if (priceStock) query.set('job', 'price-stock');
     const exportCrossSelling = draft.configuration.exportCrossSelling === true;
+    const exportVisibility = !priceStock && !imagesOnly && draft.configuration.exportProductVisibility === true;
     const attributeGroups = new Map((draft.configuration.variantAttributeGroups ?? []).map(row => [row.attributeId, row.shopwareGroupId]));
     const nativeOptions = draft.configuration.mappings?.variantOption?.length > 0 || attributeGroups.size > 0;
     const provisionOptions = !priceStock && !imagesOnly && attributeGroups.size > 0;
-    if (imagesOnly && (draft.configuration.dynamicProperties?.length || exportCrossSelling || priceContexts.length
+    if (imagesOnly && (draft.configuration.dynamicProperties?.length || exportCrossSelling || draft.configuration.exportProductVisibility || priceContexts.length
         || nativeOptions || Array.isArray(advancedPrices) || purchaseCurrency)) {
         query.set('job', 'images');
     }
@@ -189,6 +190,7 @@ try {
     if (page !== null) query.set('page', String(page));
     const previewPath = api + 'setup/drafts/' + revision + '/catalogue-preview?' + query;
     const expectedSources = [
+        ...(exportVisibility ? [['productVisibilitySource', 'variationMarkets', 'product_visibility_source_unavailable']] : []),
         ...(!priceStock && !imagesOnly && exportCrossSelling ? [['exportCrossSelling', true, 'cross_selling_source_unavailable']] : []),
         ...(!priceStock && !imagesOnly && nativeOptions ? [['variantOptionSource', 'attributes', 'variant_option_source_unavailable']] : []),
         ...(provisionOptions ? [['variantOptionProvisioning', true, 'variant_option_source_unavailable']] : []),
@@ -219,6 +221,13 @@ try {
     if (advanced && (preview.products.length !== preview.validCount
         || preview.products.some(product => !Array.isArray(product.advancedPrices)))) {
         throw new Error('advanced_price_source_unavailable');
+    }
+    if (exportVisibility) {
+        const assignments = new Set(draft.configuration.channelAssignments.map(row => row.shopwareSalesChannelId));
+        if (preview.products.length !== preview.validCount || preview.products.some(product => {
+            const channels = product.catalogueAssociations?.salesChannel;
+            return !Array.isArray(channels) || channels.some(id => !assignments.has(id));
+        })) throw new Error('product_visibility_plan_invalid');
     }
     if (!imagesOnly && preview.products.some(product => product.purchasePrices !== undefined
         && (!purchasePrices || !Array.isArray(product.purchasePrices) || product.purchasePrices.length !== 1
@@ -393,7 +402,8 @@ try {
                             catalogueAssociations.propertyOption = [...options];
                         }
                         await beforeWrite();
-                        await shopware.syncCatalogueAssociations(saved, associationScope, catalogueAssociations);
+                        const applied = await shopware.syncCatalogueAssociations(saved, associationScope, catalogueAssociations);
+                        if (applied.salesChannel?.restrictedIds.length) saved.visibilityRestricted = true;
                     }
                     if (exportCrossSelling && crossSelling !== undefined) {
                         crossSellingPlans.push({ ...saved, variationId: sourceVariations.get(id), plan: crossSelling });

@@ -8,8 +8,10 @@ const scope = 'a'.repeat(64);
 const product = { id: 'b'.repeat(32), productNumber: 'LINK-01' };
 const tag = 'c'.repeat(32);
 const admin = new ShopwareAdmin(origin, 'test-access-token');
-const groups = { category: [], tag: [tag, tag] };
-const confirmed = { category: { ids: [], added: 0, removed: 1 }, tag: { ids: [tag], added: 1, removed: 0 } };
+const channel = 'f'.repeat(32);
+const groups = { category: [], tag: [tag, tag], salesChannel: [channel] };
+const confirmed = { category: { ids: [], added: 0, removed: 1 }, tag: { ids: [tag], added: 1, removed: 0 },
+    salesChannel: { ids: [channel], added: 0, removed: 0, restrictedIds: [channel] } };
 const originalFetch = globalThis.fetch;
 let response = Response.json({ productId: product.id, scope, groups: confirmed });
 let calls = 0;
@@ -29,6 +31,9 @@ try {
     response = Response.json({ error: 'catalogue_association_scope_conflict', kind: 'tag' }, { status: 409 });
     await assert.rejects(admin.syncCatalogueAssociations(product, scope, groups), /409:catalogue_association_scope_conflict:tag/);
     response = Response.json({ productId: product.id, scope, groups: { category: { ids: [] } } });
+    await assert.rejects(admin.syncCatalogueAssociations(product, scope, groups), /catalogue_association_write_unconfirmed/);
+    response = Response.json({ productId: product.id, scope, groups: { ...confirmed,
+        salesChannel: { ...confirmed.salesChannel, restrictedIds: [tag] } } });
     await assert.rejects(admin.syncCatalogueAssociations(product, scope, groups), /catalogue_association_write_unconfirmed/);
 } finally {
     globalThis.fetch = originalFetch;

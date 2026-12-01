@@ -65,6 +65,7 @@ const connectionActivate = document.getElementById('connection-activate');
 const connectionPause = document.getElementById('connection-pause');
 const warningLabels = {
     catalogue_required: 'Für den Produktjob fehlt ein Katalog.',
+    product_visibility_job_required: 'Aktiviere für die Sichtbarkeit den Job Produkte.',
     channel_assignment_required: 'Es fehlt eine Zuordnung von Verkaufskanal und Herkunft.',
     media_folder_mapping_required: 'Für den Bilderjob fehlt die Zuordnung eines Medienordners.',
     order_import_settings_required: 'Für den Bestellimport fehlen Standort, Lager, Startstatus oder Systemwährung.',
@@ -81,6 +82,7 @@ const catalogueIssueLabels = {
     name_required: 'Der Produktname fehlt.',
     tax_mapping_required: 'Für diesen Steuersatz fehlt die Shopware-Zuordnung.',
     valid_price_required: 'Brutto- oder Nettopreis fehlt oder ist ungültig.',
+    product_visibility_source_unavailable: 'Die Märkte der Variante konnten in PlentyONE nicht vollständig gelesen werden.',
     purchase_price_pair_invalid: 'Gib für den Einkaufspreis sowohl den Brutto- als auch den Nettobetrag an.',
     stock_invalid: 'Der Bestand muss eine ganze Zahl ab null sein.',
     variant_options_required: 'Für diese Variante fehlen die Shopware-Optionen.',
@@ -811,6 +813,7 @@ function configuration() {
         ...(priceContexts.length ? { priceContexts: normalizedPriceContexts(channel) } : {}),
         ...(fields.has('manageAdvancedPrices') ? { advancedPrices: normalizedAdvancedPrices() } : {}),
         ...(fields.has('exportCrossSelling') ? { exportCrossSelling: true } : {}),
+        ...(fields.has('exportProductVisibility') ? { exportProductVisibility: true } : {}),
         ...(fields.has('exportShipments') ? { exportShipments: true } : {}),
         ...(Object.keys(orderStatusExports).length ? { orderStatusExports } : {}),
         ...(orderDocumentExports.length ? { orderDocumentExports } : {}),
@@ -951,6 +954,7 @@ async function openDraft(revision) {
         }
         showTransportOptions();
         form.elements.namedItem('exportCrossSelling').checked = config.exportCrossSelling === true;
+        form.elements.namedItem('exportProductVisibility').checked = config.exportProductVisibility === true;
         form.elements.namedItem('exportShipments').checked = config.exportShipments === true;
         for (const input of form.querySelectorAll('input[name^=orderStatus_]')) {
             input.value = config.orderStatusExports?.[input.name.slice('orderStatus_'.length)] ?? '';
@@ -1113,6 +1117,13 @@ async function checkCatalogue(job) {
             } else {
                 issues.textContent = 'Exportdaten vollständig';
                 issues.className = 'catalogue-ok';
+            }
+            if (!entry.excluded && entry.issues.length === 0 && Array.isArray(entry.shopwareSalesChannelIds)) {
+                const visibility = document.createElement('p');
+                const count = entry.shopwareSalesChannelIds.length;
+                visibility.textContent = count === 0 ? 'Kein Verkaufskanal aus der Verbindung zugeordnet.'
+                    : count === 1 ? 'Sichtbarkeit für einen Verkaufskanal geplant.' : 'Sichtbarkeit für ' + count + ' Verkaufskanäle geplant.';
+                issues.append(visibility);
             }
             if (!entry.excluded && entry.optionProvisioning?.length) {
                 const pending = document.createElement('p');

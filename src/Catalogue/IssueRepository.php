@@ -281,7 +281,8 @@ class IssueRepository
     private function severity(array $errors): string
     {
         foreach ($errors as $error) {
-            if (preg_match('/\A(?:plenty|shopware)_(?:image_)?http_(?:429|5[0-9]{2})(?::|\z)/', $error['code']) !== 1) {
+            if ($error['code'] !== 'product_visibility_manually_restricted'
+                && preg_match('/\A(?:plenty|shopware)_(?:image_)?http_(?:429|5[0-9]{2})(?::|\z)/', $error['code']) !== 1) {
                 return 'error';
             }
         }

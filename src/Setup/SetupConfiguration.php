@@ -17,7 +17,8 @@ final class SetupConfiguration
     {
         $allowed = ['connectionKey', 'label', 'shopwareUrl', 'transport', 'plentyClientId', 'catalogueId',
             'channelAssignments', 'mappings', 'jobs', 'productOverrides', 'orderImport', 'orderStatusExports', 'orderDocumentExports', 'priceCurrencyId',
-            'dynamicProperties', 'exportCrossSelling', 'exportShipments', 'priceContexts', 'advancedPrices', 'purchasePriceCurrencyId', 'variantAttributeGroups'];
+            'dynamicProperties', 'exportCrossSelling', 'exportProductVisibility', 'exportShipments', 'priceContexts', 'advancedPrices',
+            'purchasePriceCurrencyId', 'variantAttributeGroups'];
         self::assertKeys($input, $allowed);
         $transport = $input['transport'] ?? 'direct';
         if (!in_array($transport, ['direct', 'lanRelay'], true)) {
@@ -47,13 +48,20 @@ final class SetupConfiguration
         if ($attributeGroups !== []) {
             $configuration['variantAttributeGroups'] = $attributeGroups;
         }
-        foreach (['exportCrossSelling', 'exportShipments'] as $field) {
+        foreach (['exportCrossSelling', 'exportProductVisibility', 'exportShipments'] as $field) {
             $enabled = array_key_exists($field, $input) ? $input[$field] : false;
             if (!is_bool($enabled)) {
                 throw new InvalidArgumentException($field);
             }
             if ($enabled) {
                 $configuration[$field] = true;
+            }
+        }
+        if ($configuration['exportProductVisibility'] ?? false) {
+            foreach ($configuration['channelAssignments'] as $assignment) {
+                if (!self::isShopwareId($assignment['shopwareSalesChannelId'])) {
+                    throw new InvalidArgumentException('channelAssignments');
+                }
             }
         }
         if (array_key_exists('orderImport', $input)) {
@@ -106,6 +114,9 @@ final class SetupConfiguration
         }
         if ($configuration['channelAssignments'] === []) {
             $warnings[] = 'channel_assignment_required';
+        }
+        if (($configuration['exportProductVisibility'] ?? false) && !$configuration['jobs']['products']) {
+            $warnings[] = 'product_visibility_job_required';
         }
         if ($configuration['jobs']['images'] && $configuration['mappings']['mediaFolder'] === []) {
             $warnings[] = 'media_folder_mapping_required';

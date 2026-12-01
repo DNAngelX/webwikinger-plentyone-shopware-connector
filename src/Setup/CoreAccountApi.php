@@ -73,6 +73,11 @@ class CoreAccountApi
         return $this->get($request, 'pim/variations?itemsPerPage=25&with=base.crossSelling&ids=' . rawurlencode(implode(',', $variationIds)));
     }
 
+    public function variationMarkets(Request $request, array $variationIds): array
+    {
+        return $this->get($request, 'pim/variations?itemsPerPage=50&with=markets&ids=' . rawurlencode(implode(',', $variationIds)));
+    }
+
     public function variationAttributeValues(Request $request, array $variationIds): array
     {
         return $this->get($request, 'pim/variations?itemsPerPage=25&with=attributeValues&ids=' . rawurlencode(implode(',', $variationIds)));

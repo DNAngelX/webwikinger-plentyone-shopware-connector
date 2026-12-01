@@ -1651,6 +1651,7 @@
                     "variantOptionSource": { "const": "attributes", "description": "Variant options can be resolved from native PlentyONE attribute value mappings." },
                     "variantOptionProvisioning": { "const": true, "description": "The preview can plan missing Shopware variant options." },
                     "exportCrossSelling": { "const": true, "description": "This plan includes Cross-Selling for main variations." },
+                    "productVisibilitySource": { "const": "variationMarkets", "description": "Product sales channels were planned from PlentyONE variation markets and the connection assignments." },
                     "job": { "const": "price-stock" },
                     "selected": { "type": "object", "properties": {
                       "stocks": { "type": "boolean" }, "prices": { "type": "boolean" }
@@ -1676,6 +1677,7 @@
                             "type": "string"
                           },
                           "shopwareProductId": { "type": "string", "pattern": "^[a-f0-9]{32}$" },
+                          "shopwareSalesChannelIds": {"type": "array", "maxItems": 250, "items": {"type": "string", "pattern": "^[a-f0-9]{32}$"}},
                           "excluded": { "type": "boolean" },
                           "crossSellingIssue": {"type": "string", "description": "Cross-Selling planning issue. The base product can still be exported."},
                           "purchasePriceIssue": {"type": "string", "description": "Purchase prices are present without a configured currency."},
@@ -1757,7 +1759,8 @@
                             "properties": {
                               "category": {"$ref": "#/components/schemas/ShopwareAssociationIds"},
                               "propertyOption": {"$ref": "#/components/schemas/ShopwareAssociationIds"},
-                              "tag": {"$ref": "#/components/schemas/ShopwareAssociationIds"}
+                              "tag": {"$ref": "#/components/schemas/ShopwareAssociationIds"},
+                              "salesChannel": {"type": "array", "maxItems": 250, "items": {"type": "string", "pattern": "^[a-f0-9]{32}$"}}
                             },
                             "additionalProperties": false
                           },
@@ -2344,6 +2347,7 @@
             "additionalProperties": false
           },
           "exportCrossSelling": {"type": "boolean", "default": false, "description": "Synchronize PlentyONE item recommendations for main variations."},
+          "exportProductVisibility": {"type": "boolean", "default": false, "description": "Maintain Shopware product visibility according to PlentyONE variation markets and configured channel assignments."},
           "exportShipments": {"type": "boolean", "default": false, "description": "Transfer verified PlentyONE shipment information in order runs."},
           "orderStatusExports": {
             "type": "object", "description": "PlentyONE status IDs that enable each order or delivery status export action.",

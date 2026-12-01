@@ -8,6 +8,7 @@ const imageIdentityIssues = new Set([
 export function catalogueObservations(entries, summary, mediaObserved) {
     const confirmed = new Set(summary.confirmed.map(row => row.id));
     const failed = new Map(summary.failed.map(row => [row.id, row.code]));
+    const restricted = new Set([...summary.confirmed, ...summary.failed].filter(row => row.visibilityRestricted).map(row => row.id));
     const imageErrors = new Map();
     for (const error of summary.images?.failed ?? []) {
         const group = imageErrors.get(error.productId) ?? [];
@@ -39,7 +40,9 @@ export function catalogueObservations(entries, summary, mediaObserved) {
         add(identity, job, 'validation', reasons.map(code => ({ code })));
         if (confirmed.has(id) || failed.has(id)) {
             const phase = job === 'images' ? 'media' : 'product';
-            if (job !== 'images' || failed.has(id)) add(identity, job, phase, failed.has(id) ? [{ code: failed.get(id) }] : []);
+            const errors = [...(failed.has(id) ? [{ code: failed.get(id) }] : []),
+                ...(restricted.has(id) ? [{ code: 'product_visibility_manually_restricted' }] : [])];
+            if (job !== 'images' || failed.has(id)) add(identity, job, phase, errors);
         }
         if (mediaObserved.has(id) || imageErrors.has(id)) add(identity, 'images', 'media', imageErrors.get(id) ?? []);
     }

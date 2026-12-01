@@ -69,6 +69,7 @@ const configuration = z.strictObject({
         listPriceId: z.number().int().min(1).max(2147483647).nullable().optional(),
     })).max(100).optional(),
     exportCrossSelling: z.boolean().optional(),
+    exportProductVisibility: z.boolean().optional(),
     exportShipments: z.boolean().optional(),
     orderStatusExports: z.partialRecord(orderStatusAction, z.number().positive()).optional(),
     orderDocumentExports: z.array(orderDocumentType).max(4).optional(),

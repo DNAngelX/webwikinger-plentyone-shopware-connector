@@ -50,6 +50,7 @@ const issueActions = {
     name_required: 'Ordne den Produktnamen im Katalog zu.',
     tax_mapping_required: 'Ergänze die Steuerzuordnung in der Verbindung.',
     valid_price_required: 'Prüfe die Brutto- und Nettopreisfelder im Katalog.',
+    product_visibility_source_unavailable: 'Die Märkte der Variante konnten in PlentyONE nicht vollständig gelesen werden. Prüfe die Variante und wiederhole den Produktlauf.',
     purchase_price_pair_invalid: 'Prüfe die beiden Einkaufspreisfelder im Katalog.',
     stock_invalid: 'Prüfe den Bestandswert und seine Zuordnung.',
     variant_options_required: 'Ergänze die Option der Variante.',
@@ -57,6 +58,7 @@ const issueActions = {
     parent_export_excluded: 'Nimm die Hauptvariante in den Export auf.',
 };
 const issueMessages = {
+    product_visibility_manually_restricted: 'Mindestens ein zugeordneter Verkaufskanal nutzt in Shopware eine eingeschränkte Sichtbarkeit. Prüfe die Sichtbarkeit am Produkt.',
     mapped_product_number_mismatch: 'Die zugeordnete Produkt-ID gehört in Shopware zu einer anderen Artikelnummer. Prüfe die Produktzuordnung.',
     product_number_already_assigned: 'Die Artikelnummer ist bereits in Shopware vergeben. Prüfe die Produktzuordnung.',
     parent_not_confirmed: 'Die Hauptvariante fehlt in Shopware. Prüfe ihren Export und ihre Zuordnung.',
@@ -141,9 +143,9 @@ function issueExplanation(code) {
     if (code === 'dynamic_property_option_write_unconfirmed') {
         return 'Shopware hat die automatische Eigenschaftsoption nicht bestätigt. Prüfe die Zielgruppe und starte den Lauf erneut.';
     }
-    const association = /:(catalogue_association_target_missing|catalogue_association_scope_conflict):(category|propertyOption|tag)$/.exec(code);
+    const association = /:(catalogue_association_target_missing|catalogue_association_scope_conflict):(category|propertyOption|tag|salesChannel)$/.exec(code);
     if (association) {
-        const label = productReferenceLabels[association[2]];
+        const label = association[2] === 'salesChannel' ? 'Verkaufskanal' : productReferenceLabels[association[2]];
         return association[1] === 'catalogue_association_target_missing'
             ? 'Für „' + label + '“ fehlt das zugeordnete Ziel in Shopware. Prüfe die Zuordnung.'
             : 'Eine andere Verbindung verwaltet diese Zuordnung für „' + label + '“. Prüfe, welche Verbindung den Artikel führen soll.';

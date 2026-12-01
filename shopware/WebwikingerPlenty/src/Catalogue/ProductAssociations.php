@@ -8,6 +8,7 @@ namespace Webwikinger\Plenty\Catalogue;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
 use RuntimeException;
+use Shopware\Core\Content\Product\Aggregate\ProductVisibility\ProductVisibilityDefinition;
 use Shopware\Core\Framework\Api\Sync\SyncBehavior;
 use Shopware\Core\Framework\Api\Sync\SyncOperation;
 use Shopware\Core\Framework\Api\Sync\SyncService;
@@ -20,6 +21,7 @@ final class ProductAssociations
         'category' => ['product_category', 'category_id', 'categoryId', 'category'],
         'propertyOption' => ['product_property', 'property_group_option_id', 'optionId', 'property_group_option'],
         'tag' => ['product_tag', 'tag_id', 'tagId', 'tag'],
+        'salesChannel' => ['product_visibility', 'sales_channel_id', 'salesChannelId', 'sales_channel'],
     ];
 
     public function __construct(private readonly Connection $database, private readonly SyncService $sync)
@@ -49,7 +51,8 @@ final class ProductAssociations
                 if (!$this->hasTargets($targetTable, $desired, $version)) {
                     return ['error' => 'catalogue_association_target_missing', 'kind' => $kind];
                 }
-                $present = $this->existing($entity, $column, $keys, $types);
+                $visibility = $kind === 'salesChannel' ? $this->visibilityRows($keys, $types) : null;
+                $present = $visibility === null ? $this->existing($entity, $column, $keys, $types) : array_keys($visibility);
                 $ownership = $this->ownership($keys, $types, $kind);
                 foreach ($desired as $id) {
                     if (isset($ownership[$id]) && $ownership[$id] !== $scope) {
@@ -60,14 +63,26 @@ final class ProductAssociations
                 $additional = array_values(array_diff($desired, $present));
                 $forgotten = array_values(array_diff($owned, $desired));
                 $obsolete = array_values(array_intersect($forgotten, $present));
+                if ($visibility !== null) {
+                    // A manually replaced or narrowed row should survive when the connector releases its assignment.
+                    $obsolete = array_values(array_filter($obsolete, static fn (string $channel): bool =>
+                        $visibility[$channel]['id'] === self::visibilityId($productId, $channel, $scope)
+                        && $visibility[$channel]['visibility'] === ProductVisibilityDefinition::VISIBILITY_ALL));
+                }
                 foreach (['upsert' => $additional, 'delete' => $obsolete] as $action => $targets) {
                     if ($targets === []) {
                         continue;
                     }
                     $payload = [];
                     foreach ($targets as $id) {
-                        $payload[] = ['productId' => $productId, 'productVersionId' => $version, $field => $id]
+                        $assignment = ['productId' => $productId, 'productVersionId' => $version, $field => $id]
                             + ($kind === 'category' ? ['categoryVersionId' => $version] : []);
+                        if ($kind === 'salesChannel') {
+                            $rowId = ['id' => self::visibilityId($productId, $id, $scope)];
+                            $assignment = $action === 'delete' ? $rowId : $assignment + $rowId
+                                + ['visibility' => ProductVisibilityDefinition::VISIBILITY_ALL];
+                        }
+                        $payload[] = $assignment;
                     }
                     $operations[] = new SyncOperation($kind . '_' . $action, $entity, $action, $payload);
                 }
@@ -81,9 +96,18 @@ final class ProductAssociations
             $confirmed = [];
             foreach ($changes as $kind => $change) {
                 [$entity, $column] = self::KINDS[$kind];
-                $present = $this->existing($entity, $column, $keys, $types);
+                $visibility = $kind === 'salesChannel' ? $this->visibilityRows($keys, $types) : null;
+                $present = $visibility === null ? $this->existing($entity, $column, $keys, $types) : array_keys($visibility);
                 if (array_diff($change['desired'], $present) !== [] || array_intersect($change['obsolete'], $present) !== []) {
                     throw new RuntimeException('catalogue_association_write_unconfirmed');
+                }
+                if ($visibility !== null) {
+                    foreach ($change['additional'] as $channel) {
+                        if ($visibility[$channel]['id'] !== self::visibilityId($productId, $channel, $scope)
+                            || $visibility[$channel]['visibility'] !== ProductVisibilityDefinition::VISIBILITY_ALL) {
+                            throw new RuntimeException('catalogue_association_write_unconfirmed');
+                        }
+                    }
                 }
                 foreach ($change['new'] as $id) {
                     $this->database->insert('webwikinger_plenty_product_link', [
@@ -101,10 +125,32 @@ final class ProductAssociations
                 }
                 $confirmed[$kind] = ['ids' => $change['desired'],
                     'added' => count($change['additional']), 'removed' => count($change['obsolete'])];
+                if ($visibility !== null) {
+                    $confirmed[$kind]['restrictedIds'] = array_values(array_filter($change['desired'], static fn (string $channel): bool =>
+                        $visibility[$channel]['visibility'] !== ProductVisibilityDefinition::VISIBILITY_ALL));
+                }
             }
 
             return ['productId' => $productId, 'scope' => $scope, 'groups' => $confirmed];
         });
+    }
+
+    private function visibilityRows(array $keys, array $types): array
+    {
+        $rows = $this->database->fetchAllAssociativeIndexed(
+            'SELECT LOWER(HEX(sales_channel_id)) AS channel, LOWER(HEX(id)) AS id, visibility FROM product_visibility
+             WHERE product_id = ? AND product_version_id = ? FOR UPDATE', $keys, $types
+        );
+        foreach ($rows as $channel => $row) {
+            $rows[$channel]['visibility'] = (int) $row['visibility'];
+        }
+
+        return $rows;
+    }
+
+    private static function visibilityId(string $productId, string $channel, string $scope): string
+    {
+        return substr(hash('sha256', 'webwikinger-visibility:' . $productId . ':' . $channel . ':' . $scope), 0, 32);
     }
 
     private function existing(string $entity, string $column, array $keys, array $types): array

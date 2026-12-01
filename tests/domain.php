@@ -7,6 +7,7 @@ use WebwikingerShopware\Jobs\RunReport;
 use WebwikingerShopware\Setup\SetupConfiguration;
 use WebwikingerShopware\Setup\DomainChange;
 use WebwikingerShopware\Catalogue\ProductPreview;
+use WebwikingerShopware\Catalogue\ProductVisibilitySource;
 use WebwikingerShopware\Catalogue\IssueInput;
 use WebwikingerShopware\Catalogue\RetryInput;
 use WebwikingerShopware\Jobs\AutomationInput;
@@ -17,6 +18,7 @@ require __DIR__ . '/../src/Setup/SetupConfiguration.php';
 require __DIR__ . '/../src/Setup/DomainChange.php';
 require __DIR__ . '/../src/Media/ImageWork.php';
 require __DIR__ . '/../src/Catalogue/ProductPreview.php';
+require __DIR__ . '/../src/Catalogue/ProductVisibilitySource.php';
 require __DIR__ . '/../src/Catalogue/ProductDetails.php';
 require __DIR__ . '/../src/Catalogue/ProductLinks.php';
 require __DIR__ . '/../src/Catalogue/PropertyValues.php';
@@ -113,6 +115,28 @@ $costRow = ['variationId' => 91, 'productNumber' => 'COST-91', 'name' => 'Fixtur
     'priceGross' => '14.00', 'priceNet' => '12.00', 'purchasePriceGross' => '4.20', 'purchasePriceNet' => '3.50', 'stock' => 0];
 $costTaxes = [1 => str_repeat('a', 32)];
 $costReferences = ['purchasePriceCurrencyId' => $purchaseCurrency];
+$visibilityAssignments = [
+    ['plentyReferrerId' => 6.1, 'shopwareSalesChannelId' => $shipmentChannel],
+    ['plentyReferrerId' => 8, 'shopwareSalesChannelId' => str_repeat('c', 32)],
+];
+$visibilityInput = ['isLastPage' => true, 'entries' => [
+    ['id' => 91, 'markets' => [['marketId' => '6.10'], ['marketId' => 0], ['marketId' => 17]]],
+    ['id' => 92, 'markets' => []], ['id' => 93, 'markets' => [['marketId' => null]]],
+]];
+$visibility = ProductVisibilitySource::plan([91, 92, 93, 94], $visibilityInput, $visibilityAssignments);
+same([91 => [$shipmentChannel], 92 => [], 93 => null], $visibility, 'Separate assigned, explicitly empty and unverified variation markets');
+same([], ProductVisibilitySource::plan([91, 92, 93], array_replace($visibilityInput, ['isLastPage' => false]), $visibilityAssignments),
+    'Incomplete pages cannot remove product visibility');
+same([], ProductVisibilitySource::plan([91], $visibilityInput, $visibilityAssignments), 'Reject extraneous variation market records');
+$visibilityPlan = ProductPreview::batch([$costRow + ['_visibilityChannels' => $visibility[91]]], $costTaxes, $purchaseCurrency, 'visibility-probe');
+same(['salesChannel' => [$shipmentChannel]], $visibilityPlan['products'][0]['catalogueAssociations'], 'Send selected sales channels in a product plan');
+$visibilityEmpty = ProductPreview::batch([$costRow + ['_visibilityChannels' => []]], $costTaxes, $purchaseCurrency, 'visibility-probe');
+same(['salesChannel' => []], $visibilityEmpty['products'][0]['catalogueAssociations'], 'An empty source explicitly clears connector-owned visibilities');
+same(['product_visibility_source_unavailable'], ProductPreview::check($costRow + ['_visibilityChannels' => null], $costTaxes)['issues'],
+    'Unreadable visibility source blocks that product instead of clearing its channels');
+same($normalized, SetupConfiguration::normalize($draft + ['exportProductVisibility' => false]), 'Visibility opt-out preserves existing draft revision');
+same(true, SetupConfiguration::normalize($draft + ['exportProductVisibility' => true, 'channelAssignments' => $visibilityAssignments])['exportProductVisibility'],
+    'Visibility is part of the normalized draft');
 $cost = ProductPreview::batch([$costRow], $costTaxes, $purchaseCurrency, 'purchase-probe', [], null, $costReferences);
 same([['currencyId' => $purchaseCurrency, 'gross' => 4.2, 'net' => 3.5, 'linked' => false]], $cost['products'][0]['purchasePrices'],
     'Map purchase prices separately from retail');
